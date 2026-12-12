@@ -36,9 +36,16 @@ CROPS = {
     "ice_berry":   {"season": "Winter", "grow": 9,  "sell": 150, "seed": 170, "regrow": 4, "color": (170, 214, 250), "premium": True},
 }
 
+from .core.content import CROP_DATA
+VALLEY = {key: spec["label"] for key, spec in CROP_DATA.items()}
+for key, spec in CROP_DATA.items():
+    CROPS[key] = dict(season="Summer" if key == "tomato" else "Spring",
+                      grow=spec["grow"], sell=spec["sell"], seed=spec["seed"],
+                      regrow=0, color=tuple(spec["color"]))
+
 # crops that count as FRUIT for artisan goods (jam / wine); everything else is a
 # vegetable (pickles / juice)
-FRUITS = {"melon", "tomato", "blueberry", "cranberry", "frost_melon",
+FRUITS = {"naiwa_fruit", "melon", "tomato", "blueberry", "cranberry", "frost_melon",
           "strawberry", "starfruit", "grape", "ice_berry"}
 
 

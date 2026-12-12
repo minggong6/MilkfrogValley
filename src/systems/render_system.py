@@ -66,7 +66,7 @@ _T_RUINS = getattr(_wm, "RUINS", "u")
 from .. import assets, festival, weather, lighting, homeiso
 from .. import world as _world_mod
 from .. import furniture as F
-from .. import fishing
+from .. import fishing, farm_art
 
 
 class RenderMixin:
@@ -74,6 +74,14 @@ class RenderMixin:
 
     # ---------- draw ----------
     def draw(self):
+        if self.meme.active:
+            self.meme.draw(self.screen)
+            pygame.display.flip()
+            return
+        if self.state == "showcase":
+            self._state_draw_showcase()
+            pygame.display.flip()
+            return
         # online: a farmer in another area is hidden from this screen
         parked = getattr(self, "_draw_parked", None)
         if parked is None:
@@ -88,6 +96,11 @@ class RenderMixin:
         self.screen.fill((18, 18, 22))
         if self.state == "menu":
             self.menu.draw(self.screen)
+            pygame.display.flip()
+            return
+
+        if self.state == "dance":
+            self._state_draw_dance()
             pygame.display.flip()
             return
 
@@ -162,8 +175,11 @@ class RenderMixin:
         elif self.state == "storage":
             self.storage.draw(self.screen)
         elif self.state == "sleep":
-            self.ui.draw_center_banner(self.screen, "Sleeping...",
-                                       f"{self.time.date_str()}   {self.time.clock_str()}")
+            from ..wood import text, panel
+            from ..farm_hud import SEASONS
+            panel(self.screen,(435,310,410,100),"paper")
+            text(self.screen,"今天先睡了，明天接着皮",(640,345),23,"#64341e","center",True)
+            text(self.screen,f"{SEASONS[self.time.season]} {self.time.day} 日  ·  06:00",(640,378),18,"#774026","center")
         else:
             self._run_state("draw")                         # domain custom states
         # toasts go on top of the modal menus above (the HUD hook pass skips
@@ -196,13 +212,9 @@ class RenderMixin:
         reserved (hud_reserve) and last frame's item tags / area card."""
         out = []
         if self.state == "play":
-            out += [pygame.Rect(0, 0, 232, 204),                       # minimap card
-                    pygame.Rect(404, 0, 472, 106),                     # both hotbars
-                    pygame.Rect(SCREEN_W - 298, 0, 298, 118),          # clock card
-                    pygame.Rect(0, SCREEN_H - 132, 270, 132),          # player panels
-                    pygame.Rect(SCREEN_W - 270, SCREEN_H - 132, 270, 132)]
-        if getattr(self, "in_sync", False):                    # the In Sync pill's spot
-            out.append(pygame.Rect(SCREEN_W // 2 - 64, 98, 128, 32))
+            out += [pygame.Rect(0, 0, 245, 165),
+                    pygame.Rect(1030, 0, 250, 165),
+                    pygame.Rect(0, SCREEN_H - 100, SCREEN_W, 100)]
         f = getattr(self, "hud_reserved", None)
         if f:
             out += f()
@@ -614,6 +626,8 @@ class RenderMixin:
                         pygame.draw.rect(surf, dark, (rx + TILE - 4, ry, 4, TILE))
                     if is_water(gx - 1, gy) and gx > 0:
                         pygame.draw.rect(surf, dark, (rx, ry, 4, TILE))
+        if area.name == AREA_FARM:
+            farm_art.carpet(surf, area, season)
         try:
             surf = surf.convert()
         except Exception:
@@ -657,6 +671,8 @@ class RenderMixin:
                 sx, sy = rx + 8 + hh % 30, ry + 8 + (hh >> 5) % 30
                 pygame.draw.line(scr, (255, 255, 255), (sx - 3, sy), (sx + 3, sy), 1)
                 pygame.draw.line(scr, (255, 255, 255), (sx, sy - 3), (sx, sy + 3), 1)
+        if area.name == AREA_FARM:
+            farm_art.flourishes(self)
         # worked soil with furrows (dry / wet), over the cached ground
         an = area.name
         watered = self.world.watered
@@ -677,11 +693,16 @@ class RenderMixin:
         occ = self._occ = []
         # buildings (baseline = the sprite's bottom tile row)
         for (bx, by, bw, bh, wall, roof, label) in area.buildings:
-            spr = assets.building_sprite(bw * TILE, bh * TILE, wall, roof, label)
+            if area.name == AREA_FARM and (bw,bh) == (5,4):
+                spr = farm_art.cottage(label == "Coop", self.time.season == "Winter")
+            else:
+                spr = assets.building_sprite(bw * TILE, bh * TILE, wall, roof, label)
             occ.append(((by + bh) * TILE, spr,
                         (bx * TILE - cam.x, by * TILE - cam.y)))
         # interaction props (bed, shipping bin, market stall)
         for (kind, gx, gy) in getattr(area, "props", []):
+            if area.name == AREA_FARM and (kind.startswith("cobble") or kind == "windmill"):
+                continue
             spr = assets.prop_sprite(kind)
             oy = spr.get_height() - TILE
             pos = (gx * TILE - cam.x, gy * TILE - cam.y - oy)
@@ -840,8 +861,10 @@ class RenderMixin:
             px = sx * TILE - cam.x
             py = sy * TILE - cam.y
             self.screen.blit(assets.signpost_sprite(), (px, py))
-            lab = self.ui.tiny.render(to.upper(), True, (40, 28, 18))
-            self.screen.blit(lab, (px + TILE // 2 - lab.get_width() // 2, py + 13))
+            from ..farm_hud import LOCATIONS
+            from ..wood import text
+            dest = "农场" if to == "farm" else LOCATIONS.get(to,to.upper())
+            text(self.screen,dest,(px+TILE//2,py+17),12,"#412617","center",True)
         # crops
         for (an, gx, gy), crop in self.world.crops.items():
             if an != area.name:
@@ -894,8 +917,11 @@ class RenderMixin:
             if x0 - 1 <= gx <= x1 and y0 - 1 <= gy <= y1 + 1:
                 scr.blit(tshadow, (gx * TILE - cam.x + 1, gy * TILE - cam.y + TILE - 10))
             ti = int(self.anim_t * 2 + gx * 0.5 + gy * 0.3) % len(tframes)
-            occ.append(((gy + 1) * TILE, tframes[ti],
-                        (gx * TILE - cam.x, (gy - 1) * TILE - cam.y)))
+            spr = (farm_art.tree(self.time.season, (gx+gy)%5)
+                   if area.name == AREA_FARM else tframes[ti])
+            occ.append(((gy + 1) * TILE, spr,
+                        (gx * TILE - cam.x + (TILE - spr.get_width()) // 2,
+                         (gy + 1) * TILE - cam.y - spr.get_height())))
         # mine ladder
         if area.name == AREA_MINE and area.ladder:
             lx, ly = area.ladder
@@ -997,8 +1023,7 @@ class RenderMixin:
                 "quest": ("?", (130, 195, 235)), "swing": ("~", (170, 226, 150)),
                 "bench": ("+", (246, 170, 200))}
         near_only = ("swing", "bench")
-        hud_top = [pygame.Rect(0, 0, 232, 204), pygame.Rect(404, 0, 472, 106),
-                   pygame.Rect(SCREEN_W - 298, 0, 298, 118)]
+        hud_top = [pygame.Rect(0, 0, 245, 165), pygame.Rect(1030,0,250,165)]
         # kept apart from hud_reserve (a bubble must not dodge its own last
         # frame); floating texts avoid these via _popup_avoid_rects
         prompt_rects = self._prompt_rects_last = []
@@ -1158,7 +1183,7 @@ class RenderMixin:
         if self.world.current == AREA_HOME:
             return []
         cam = self.cam
-        return [pygame.Rect(int(p.x - cam.x) - 22, int(p.y - cam.y) - 40, 44, 56)
+        return [pygame.Rect(int(p.x - cam.x) - 34, int(p.y - cam.y) - 72, 68, 88)
                 for p in self.players]
 
     def _hud_faded(self, rect, alpha, draw_fn):
@@ -1182,49 +1207,8 @@ class RenderMixin:
         layer.set_alpha(255)      # NOT None: that drops SRCALPHA blending on pygame-ce
 
     def draw_hud(self):
-        # custom overlay states (decor mode, journal...) show the real gold at
-        # once so the clock card never disagrees with the overlay's own readout
-        self.ui.draw_top(self.screen, self.time, self.gold, getattr(self, "weather", None),
-                         tomorrow=getattr(self, "weather_tomorrow", None),
-                         snap=self.state not in ("play", "shop", "sleep"))
-        prs = self._player_screen_rects()
-        self._hud_player_rects = prs
-        # hotbar strips (top centre): see-through while a farmer is under them
-        hb = pygame.Rect(SCREEN_W // 2 - 280, 0, 560, 104)
-        if any(hb.colliderect(r) for r in prs):
-            self._hud_faded(hb, 90, lambda s: (self.ui.draw_hotbar(s, self.players[0], 0),
-                                               self.ui.draw_hotbar(s, self.players[1], 1)))
-        else:
-            self.ui.draw_hotbar(self.screen, self.players[0], 0)
-            self.ui.draw_hotbar(self.screen, self.players[1], 1)
-        # player panels (bottom corners) + the fortune/buff row above them
-        for side in (0, 1):
-            pr = pygame.Rect(0 if side == 0 else SCREEN_W - 272, SCREEN_H - 128, 272, 128)
-            if any(pr.colliderect(r) for r in prs):
-                self._hud_faded(pr, 110, lambda s, side=side:
-                                self.ui.draw_player_panel(s, self.players[side], side))
-            else:
-                self.ui.draw_player_panel(self.screen, self.players[side], side)
-        # area name -- derived from the area id itself (new areas show up free);
-        # the mine appends its current depth. Shown as the minimap header (the
-        # bottom-centre strip now belongs to the message feed).
-        cur = self.world.current
-        label = f"MINE  LV.{self.world.mine_level}" if cur == AREA_MINE else cur.upper()
-        mm = pygame.Rect(0, 0, 228, 202)            # minimap card (top-left)
-        if any(mm.colliderect(r) for r in prs):
-            self._hud_faded(mm, 110, lambda s: self.ui.draw_minimap(
-                s, self.world.area, self.players, self.npcs, label))
-        else:
-            self.ui.draw_minimap(self.screen, self.world.area, self.players, self.npcs, label)
-        if self.world.current == AREA_HOME and self.state == "play":
-            self._draw_build_banner()
-        if self.fishing_banner:
-            self._draw_fishing_banner()
-        offs = self._draw_fortune_badges()
-        for idx in (0, 1):
-            self.ui.draw_buffs(self.screen, self.players[idx], idx, offs.get(idx, 0))
-        self._draw_sync_pip()
-        self.ui.draw_messages(self.screen, avoid=prs)
+        from .. import farm_hud
+        farm_hud.draw(self)
 
     def _draw_transition(self):
         """Warp transition: a soft iris that opens on the two farmers (Core
@@ -1288,41 +1272,6 @@ class RenderMixin:
             used[idx] = w + 6
         return used
 
-    def _draw_sync_pip(self):
-        """Small centred 'In Sync' heart chip shown while both farmers are close
-        (see SocialMixin.update_coop_bond). Pure visual feedback for the bond."""
-        if not getattr(self, "in_sync", False) or self.state != "play":
-            return                  # never peeking out from behind a dialogue box
-        from .. import ui_kit
-        label = self.ui.small.render("In Sync", True, (255, 226, 234))
-        pad = 12
-        w = 18 + label.get_width() + pad * 2
-        h = 24
-        x = SCREEN_W // 2 - w // 2
-        y = 136 if self.world.current == AREA_HOME else 102    # below both hotbars
-        # a farmer standing right under the pill (e.g. the Town / Forest arrival
-        # at the top edge): tuck it just above the bottom feed instead, or hide it
-        # a farmer standing right under the pill (e.g. the Town / Forest
-        # arrival at the top edge): hide it for now rather than jumping it to
-        # the middle of the field, where it read like a stray world label
-        prs = getattr(self, "_hud_player_rects", None) or []
-        if any(pygame.Rect(x, y, w, h).colliderect(r) for r in prs):
-            return
-        self.hud_reserve(pygame.Rect(x, y, w, h))
-        pulse = (math.sin(self.anim_t * 4) + 1) * 0.5
-        # fill and outline share one radius (the square fill used to poke out)
-        ui_kit.pill(self.screen, (x, y, w, h), (70, 30, 46), (255, 150, 180), alpha=210)
-        hx = x + pad + 5
-        hy = y + h // 2 - 3            # heart's visual centre is below its lobes
-        r = 4 + int(pulse * 1.5)
-        col = (255, 120, 150)
-        pygame.draw.circle(self.screen, col, (hx - 3, hy - 1), r)
-        pygame.draw.circle(self.screen, col, (hx + 3, hy - 1), r)
-        pygame.draw.polygon(self.screen, col,
-                            [(hx - r - 2, hy), (hx + r + 2, hy), (hx, hy + r + 4)])
-        ui_kit.blit_text(self.screen, self.ui.small, "In Sync", (255, 226, 234),
-                         (hx + 11, y + h // 2), align="left")
-
     def _draw_fishing_banner(self):
         txt, col, t = self.fishing_banner
         pulse = (math.sin(self.anim_t * 6) + 1) * 0.5
@@ -1341,14 +1290,8 @@ class RenderMixin:
         self.hud_reserve(pygame.Rect(x, y, w, h))
 
     def _draw_build_banner(self):
-        # thin bar in the gap between the hotbars and the room top
-        pulse = (math.sin(self.anim_t * 4) + 1) * 0.5
-        try:
-            from ..settings import BUILD_KEY
-        except Exception:
-            BUILD_KEY = pygame.K_b
-        from .. import ui_kit
-        # the one world-prompt style: [B] Decorate - Furniture Shop
-        r = ui_kit.key_pill(self.screen, key_label(BUILD_KEY), "Decorate  -  Furniture Shop",
-                            (SCREEN_W // 2, 117 + int(pulse * 1.5)), fnt=ui_kit.font(15, True))
+        from ..wood import text, panel
+        from ..settings import BUILD_KEY
+        r = panel(self.screen,(515,111,250,42),"paper")
+        text(self.screen,f"{key_label(BUILD_KEY)}  布置小屋 · 买家具",r.center,18,"#61351e","center")
         self.hud_reserve(r)

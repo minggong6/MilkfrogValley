@@ -94,6 +94,10 @@ def tree_sprite(season=None):
 
 
 def tilled_tile(wet=False, season=None):
+    from ..core.content import picture
+    image = picture("tiles/watered.png" if wet else "tiles/tilled.png", (TILE,TILE))
+    if image:
+        return image
     """Worked soil tile with furrows (dry = warm tan, wet = dark and glossy)."""
     key = ("tilled", bool(wet))
     if key in _cache:
@@ -310,6 +314,10 @@ def crop_sprite(stage, color=(120, 180, 90), dead=False):
     """Growing-crop foliage on a tilled tile (48x48, feet at the bottom).
     stage 0 = sprout, 1 = young, 2 = budding, 3 = full (the renderer adds the
     produce icon on top when ready). ``color`` tints the buds."""
+    from ..core.content import picture
+    external = picture("crops/dead.png" if dead else f"crops/stage-{stage}.png", (TILE,TILE))
+    if external:
+        return external
     key = ("crop", int(stage), tuple(color), bool(dead))
     if key in _cache:
         return _cache[key]

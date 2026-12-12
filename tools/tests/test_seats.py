@@ -3,9 +3,11 @@ every rotation, depth order of seated players on single pieces AND merged
 sofa/bench groups, the merged sofa model itself, and the x-ray ghost.
 
 Pixel checks draw the room with homeiso.draw_room (no day/night overlay), so
-a seated player's shirt pixels can be compared exactly with their frame.
+each visible part of a seated player's cutout can be compared with its corresponding texels.
 
 run(g, check, H) is called by tools/smoke_test.py (s_domain_tests)."""
+from unittest.mock import patch
+
 import pygame
 
 
@@ -24,19 +26,9 @@ def run(g, check, H):
     FRONT = ((0, 1), (-1, 0), (0, -1), (1, 0))       # rot -> side the seat faces
     scr = g.screen
 
-    def shirt(p):
-        return tuple(chars.resolve_appearance(p.appearance)[3])
-
-    def hair(p):
-        return tuple(chars.resolve_appearance(p.appearance)[2])
-
-    # a furniture colour well away from both farmers' shirts and hair
-    def far_color():
-        taken = [shirt(p) for p in g.players] + [hair(p) for p in g.players]
-        return max(range(len(F.PALETTE)),
-                   key=lambda i: min(sum(abs(a - b) for a, b in zip(F.PALETTE[i][1], t))
-                                     for t in taken))
-    CI = far_color()
+    # A contrasting cushion makes an incorrectly layered pink or yellow
+    # cutout easy to distinguish from the backrest, regardless of facing.
+    CI = next(i for i, (name, _) in enumerate(F.PALETTE) if name == "Navy")
 
     def layout(pieces):
         g.world.home_furniture = list(pieces)
@@ -61,7 +53,10 @@ def run(g, check, H):
         return s
 
     def draw():
-        homeiso.draw_room(g)
+        # The companion stays by the doorway when the fixture teleports the
+        # players. Exclude it so only the furniture can occlude a sitter.
+        with patch.object(g, "_home_actors_dog", return_value=[]):
+            homeiso.draw_room(g)
 
     def frame_rect(p):
         """(screen rect, frame) of a seated player's body frame."""
@@ -75,20 +70,33 @@ def run(g, check, H):
         return pygame.Rect(isx - fr.get_width() // 2, isy - st - chars.SEATED_HIP_Y,
                            *fr.get_size()), fr
 
-    def share(p, color, rows=None):
-        """Fraction of the frame's `color` pixels (rows < `rows`) that show
-        exactly that colour on screen right now."""
+    def share(p, part):
+        """Fraction of head or lower-torso pixels still showing their own texture."""
         r, fr = frame_rect(p)
+        assert scr.get_rect().contains(r), r
+        # Both complete cutouts have their head in the top third. The band
+        # just above the hip tests the actual cushion/backrest intersection.
+        # The sofa back is 14px above its seat, with the upper edge moving
+        # down the screen by several pixels due to isometric projection.
+        if part == "head":
+            rows = range(r.h // 3)
+        else:
+            assert part == "torso"
+            rows = range(chars.SEATED_HIP_Y - 10, homeiso.GHOST_CUT)
         want = seen = 0
-        for y in range(rows or fr.get_height()):
-            for x in range(fr.get_width()):
-                c = fr.get_at((x, y))
-                if c.a == 255 and tuple(c)[:3] == color:
-                    want += 1
-                    if r.collidepoint(r.x + x, r.y + y) and \
-                            tuple(scr.get_at((r.x + x, r.y + y)))[:3] == color:
-                        seen += 1
-        assert want, "frame has no pixels of that colour"
+        for y in rows:
+            for x in range(r.w):
+                src = fr.get_at((x, y))
+                # Smoothscale leaves even the solid interior at alpha 250..253.
+                # Ignore translucent edges and allow only the maximum background
+                # contribution for this texel plus one rounding step.
+                if src.a < 250:
+                    continue
+                want += 1
+                got = scr.get_at((r.x + x, r.y + y))
+                if all(abs(got[i] - src[i]) <= 256 - src.a for i in range(3)):
+                    seen += 1
+        assert want > 20, (part, "not enough solid texture pixels", want)
         return seen / want
 
     try:
@@ -108,7 +116,7 @@ def run(g, check, H):
                             if d in ((0, 1), (1, 0)):
                                 # camera-facing: the torso must be in FRONT of
                                 # the seat's own cushions / backrest
-                                v = share(p, shirt(p), homeiso.GHOST_CUT)
+                                v = share(p, "torso")
                                 assert v > 0.85, (kind, rot, cell, idx, round(v, 2))
                             out.append(kind[:3] + str(rot))
             return f"{len(out)} sits drawn"
@@ -122,14 +130,14 @@ def run(g, check, H):
             s = sit(0, (8, 2), (0, -1))
             assert s and s[0] is q and abs(s[1] - 8.5) < 1e-6, s
             draw()
-            v = share(g.players[0], shirt(g.players[0]), homeiso.GHOST_CUT)
-            assert v > 0.9, f"torso hidden: {v:.2f} of shirt pixels visible"
+            v = share(g.players[0], "torso")
+            assert v > 0.9, f"torso hidden: {v:.2f} of torso pixels visible"
             # rot 3's far (lower-y) cushion had the same bug
             q = F.Placed("sofa", 6, 4, 3, CI)
             layout([q])
             sit_front(1, q, (6, 4))
             draw()
-            v3 = share(g.players[1], shirt(g.players[1]), homeiso.GHOST_CUT)
+            v3 = share(g.players[1], "torso")
             assert v3 > 0.85, f"rot3 far cushion torso hidden: {v3:.2f}"
             return f"torso visible {v:.2f} / rot3 {v3:.2f}"
         check("seats: default sofa left cushion shows the torso", default_sofa_left_cushion)
@@ -171,8 +179,8 @@ def run(g, check, H):
                     sit_front(1, ps[1], cells[-1])
                     draw()
                     for p in g.players:
-                        v = share(p, shirt(p), homeiso.GHOST_CUT)
-                        h = share(p, hair(p))
+                        v = share(p, "torso")
+                        h = share(p, "head")
                         away = (p.fx, p.fy) in ((0, -1), (-1, 0))
                         if kind == "sofa" and away:
                             # behind the backrest: torso hidden (ghosted, not
@@ -281,7 +289,7 @@ def run(g, check, H):
             assert changed, "no ghost painted over the hidden torso"
             assert all(y < homeiso.GHOST_CUT and fr.get_at((x, y)).a for x, y in changed), \
                 "ghost outside the upper-body silhouette"
-            assert share(p, hair(p)) > 0.95, "ghost washed over the visible head"
+            assert share(p, "head") > 0.95, "ghost washed over the visible head"
             return f"{len(changed)} x-rayed px"
         check("seats: x-ray ghost only on hidden upper body", ghost_upper_body_only)
     finally:

@@ -1,0 +1,97 @@
+"""Verify that the in-game characters use the original PNGs, with no fallbacks."""
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+
+
+def check():
+    from PIL import Image, ImageOps, ImageDraw
+    import pygame as pg
+    from scripts.character_assets import cutout, SOURCES, raw_image, square_portrait
+    from src.character_images import IMAGES, HEROES, REACTIONS, check_textures, sprite, portrait
+    from src.dance import MOVES
+    from src.entities import Player
+    from src.settings import P1_KEYS
+    from src.naiwa_poses import _frame
+    from src.showcase import CLIPS
+    from src.npc import NPC_DATA, asset_key
+    from src.village_art import RESIDENTS
+    from src.guests import GUESTS
+
+    pg.init()
+    pg.display.set_mode((300, 180))
+    assert check_textures()
+    used = set(RESIDENTS.values()) | {asset_key(k) for k in NPC_DATA}
+    used.update(row["asset"] for row in GUESTS.values())
+    assert used | set(HEROES) | {"naigou", "naimao"} <= REACTIONS.keys()
+    assert set(REACTIONS.values()) <= {row[0] for row in CLIPS}
+
+    def pixels(surface):
+        return pg.image.tobytes(surface, "RGBA")
+
+    def original(name):
+        return raw_image((IMAGES / "raw" / (name + ".webp")).read_bytes(), SOURCES[name])
+
+    # Compare what Pygame actually loads with each png and with the source cutout.
+    for key in SOURCES:
+        raw = original(key)
+        img = cutout(raw, key)
+        if key == "naiwa_portrait":
+            assert pixels(portrait("naiwa")) == square_portrait(img).tobytes()
+            continue
+        with Image.open(IMAGES / (key + ".png")) as full:
+            assert full.size == img.size and full.tobytes() == img.tobytes(), key
+        assert pixels(portrait(key)) == square_portrait(img).tobytes(), key
+        with Image.open(IMAGES / (key + "_sprite.png")) as world:
+            assert pixels(sprite(key)) == world.tobytes(), key
+            assert world.height == 68 and world.width == round(68*img.width/img.height)
+            assert img.resize(world.size, Image.Resampling.LANCZOS).tobytes() == world.tobytes(), key
+
+    for side, actor in enumerate(HEROES):
+        p = Player(actor, P1_KEYS, {"naiwa": side}, 2, 2)
+        cam = SimpleNamespace(x=0, y=0)
+        surface = pg.Surface((256, 256), pg.SRCALPHA)
+        for direction, axis in (("up", (0, -1)), ("right", (1, 0)), ("down", (0, 1)), ("left", (-1, 0))):
+            p.dirname, (p.fx, p.fy) = direction, axis
+            p.moving = False
+            with Image.open(IMAGES / f"{actor}_{direction}_sprite.png") as img:
+                assert pixels(sprite(actor, facing=direction)) == img.tobytes()
+                if direction == "left":
+                    assert ImageOps.mirror(img).tobytes() == pixels(sprite(actor, facing="right"))
+            p.draw(surface, cam)
+            p.moving = True
+            rendered = set()
+            for step in range(8):
+                surface.fill((0, 0, 0, 0))
+                p.anim_t = step/2
+                p.draw(surface, cam)
+                rendered.add(pixels(surface))
+            assert len(rendered) >= 4
+            for t, angle in ((.125, 6), (.375, -6)):
+                pic, dy = _frame(side, "walk", t, direction, 68)
+                assert dy == 4
+                movement = -2
+                base = sprite(actor, facing=direction)
+                scaled = pg.transform.smoothscale(base, (base.get_width()+1, 68+movement))
+                assert pixels(pg.transform.rotozoom(scaled, angle, 1.)) == pixels(pic)
+        for name in MOVES:
+            p.meme_name, p.meme_t = name, .4
+            surface.fill((0, 0, 0, 0))
+            p.draw(surface, cam)
+            assert pg.mask.from_surface(surface).count() > 350, name
+
+    # A closed pale region must be kept even when it matches the background.
+    scene = Image.new("RGB", (19, 19), "#f6f6f6")
+    ImageDraw.Draw(scene).rectangle((3, 3, 15, 15), outline="#ac7542", width=2)
+    clean = cutout(scene)
+    assert clean.size == (13, 13) and clean.getpixel((6, 6))[3] == 255
+    print("PASS originals, sprite and portrait pixels, player facings, walk, emotes and reactions")
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.update(APPDATA=tmp, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+        check()

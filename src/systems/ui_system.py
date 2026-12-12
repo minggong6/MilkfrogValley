@@ -34,25 +34,25 @@ except Exception:                      # pragma: no cover
 # flavour subtitle per area id (title itself derives from the id). Unknown /
 # future areas fall back to a generic line, so new areas work with no edits.
 AREA_SUBTITLES = {
-    "farm": "Our little patch of earth",
-    "town": "Market square & friendly faces",
-    "forest": "Whispering pines and hidden paths",
-    "beach": "Salt breeze & seashells",
-    "temple": "A quiet place to breathe",
-    "coop": "Clucks, moos & fresh hay",
-    "home": "Home, sweet home",
-    "mine": "Deeper, darker, shinier",
-    "meadow": "Wildflowers as far as the eye can see",
-    "mistcity": "Stay close. Mind the fog.",
+    "farm":"种瓜得瓜，种啥吃啥",
+    "town":"今天的瓜，现摘现聊",
+    "forest":"小心松鼠查岗",
+    "beach":"海风包邮，贝壳自取",
+    "temple":"心静自然凉",
+    "coop":"全村第一个打鸣的部门",
+    "home":"窝里躺平，明日再卷",
+    "mine":"往下走，别挖穿了",
+    "meadow":"花粉过敏的请绕行",
+    "mistcity":"能见度低，跟紧队友",
 }
-_GENERIC_SUB = "A new place to explore together"
+_GENERIC_SUB = "来都来了，逛一圈吧"
 
 _CARD_SECS = 2.2
 _TOAST_IN = 0.35
 _TOAST_OUT = 0.4
 _TOAST_TITLE_MAX = 330      # px: title column cap (card is right-anchored)
 _TOAST_W = 420              # every toast card has the same width (tidy right edge)
-_TOAST_Y0 = 120             # first card: 8 px below the clock card
+_TOAST_Y0 = 162             # first card: 8 px below the clock card
 # toasts are shown (and their timers run) only while the world is on screen;
 # while a panel / cut-scene is open they wait, then slide in when it closes
 _TOAST_LIVE_STATES = ("play", "casting", "reeling", "decor")
@@ -146,18 +146,11 @@ class UIMixin:
             subs = [self.ui.small.render(ln, True, (232, 228, 240)) for ln in lines]
         ss = subs[0] if subs else None
         w = max(_TOAST_W, max([x.get_width() for x in tsurfs + subs]) + 86)
-        sub_y = max(33, 9 + th + 3)                 # 33 = the classic one-line layout
-        h = max(48, th + 22) if not subs else sub_y + lh * len(subs) + 13
+        sub_y = max(39, 16 + th + 3)                 # 33 = the classic one-line layout
+        h = max(48, th + 22) if not subs else sub_y + lh * len(subs) + 19
         card = pygame.Surface((w, h), pygame.SRCALPHA)
-        # body: dark plum with a soft top sheen + coloured left rail
-        pygame.draw.rect(card, (34, 28, 46, 236), card.get_rect(), border_radius=12)
-        # top sheen on its own layer, blended in (drawing it straight onto the
-        # SRCALPHA card replaced the body alpha and made the top see-through)
-        sheen = pygame.Surface((w - 8, max(8, min(h // 2 - 2, th + 4))), pygame.SRCALPHA)
-        pygame.draw.rect(sheen, (255, 255, 255, 18), sheen.get_rect(), border_radius=10)
-        card.blit(sheen, (4, 3))
-        pygame.draw.rect(card, (*col, 255), card.get_rect(), 2, border_radius=12)
-        pygame.draw.rect(card, (*col, 255), (0, 8, 5, h - 16), border_radius=3)
+        from ..wood import panel
+        panel(card,card.get_rect(),"dark")
         # icon inside a glowing medallion
         cy = h // 2
         card.blit(assets.hud.glow(26, col, 120), (36 - 26, cy - 26))
@@ -184,7 +177,7 @@ class UIMixin:
                 r = 9 if k % 2 == 0 else 4
                 pts.append((36 + math.cos(a) * r, cy + math.sin(a) * r))
             pygame.draw.polygon(card, col, pts)
-        ty = 9 if ss else (h - th) // 2
+        ty = 16 if ss else (h - th) // 2
         for s in tsurfs:
             card.blit(s, (62, ty))
             ty += s.get_height() - 2
@@ -197,6 +190,9 @@ class UIMixin:
         emoji... -- in the first system face that has it (records.song_face,
         the record player's picker; glyphs no face has are dropped). None when
         Consolas draws it all, so plain toasts keep their own fonts."""
+        if any("\u3400" <= ch <= "\u9fff" for ch in text):
+            from ..wood import font
+            return font(size, bold), text
         if not text or all(ord(c) < 0x7F for c in text):
             return None
         try:
@@ -327,29 +323,16 @@ class UIMixin:
         area = str(data.get("area") or getattr(self.world, "current", "") or "")
         if not area:
             return
-        title = area.replace("_", " ").title()
-        sub = AREA_SUBTITLES.get(area, _GENERIC_SUB)
-        if area == "mine":
-            biome = getattr(getattr(self.world, "area", None), "biome", None)
-            lvl = getattr(self.world, "mine_level", None)
-            bits = []
-            if lvl is not None:
-                bits.append(f"Level {lvl}")
-            if biome:
-                bits.append(str(biome).replace("_", " ").title())
-            if bits:
-                sub = "  -  ".join(bits)
-        self._area_card = [title, sub, 0.0]
+        from ..farm_hud import location
+        self._area_card = [location(self), AREA_SUBTITLES.get(area,_GENERIC_SUB),0.0]
 
     def _on_update_ui_card(self, dt):
         if getattr(self, "_card_welcome", False):
             self._card_welcome = False
             if not getattr(self, "_area_card", None):
                 area = str(getattr(self.world, "current", "") or "")
-                tm = self.time
                 if area:
-                    self._area_card = [area.replace("_", " ").title(),
-                                       f"{tm.season} {tm.day}  -  Year {tm.year}", 0.0]
+                    self._on_event_ui_card("warp", {"area":area})
         c = getattr(self, "_area_card", None)
         if c:
             # held while the warp iris is still opening, so the card lands on
@@ -373,8 +356,8 @@ class UIMixin:
             self._sel_prev[idx] = key
             if key != prev and entry:
                 try:
-                    from ..inventory import Inventory
-                    label = Inventory.label(entry)
+                    from ..farm_hud import selected_name
+                    label = selected_name(p)
                 except Exception:
                     label = str(entry[-1]).replace("_", " ").title()
                 tags[idx] = [label, entry, 0.0]
@@ -396,6 +379,8 @@ class UIMixin:
             if idx >= len(self.players):
                 continue
             p = self.players[idx]
+            if getattr(p, "meme_name", None):
+                continue
             a = min(1.0, age / 0.12, (1.6 - age) / 0.4)
             if a <= 0:
                 continue
@@ -403,24 +388,19 @@ class UIMixin:
             cache = self.__dict__.setdefault("_seltag_cache", {})
             surf = cache.get(key)
             if surf is None:
-                txt = self.ui.small.render(label, True, (255, 250, 236))
-                w, h = txt.get_width() + 34, 24
-                surf = pygame.Surface((w, h), pygame.SRCALPHA)
-                col = (235, 110, 100) if idx == 0 else (100, 150, 235)
-                pygame.draw.rect(surf, (30, 24, 38, 225), (0, 0, w, h), border_radius=8)
-                pygame.draw.rect(surf, col, (0, 0, w, h), 2, border_radius=8)
-                try:
-                    ic = pygame.transform.smoothscale(assets.hotbar_icon(entry), (18, 18))
-                    surf.blit(ic, (5, 3))
-                except Exception:
-                    pass
-                surf.blit(txt, (27, (h - txt.get_height()) // 2))
+                from ..wood import panel, text, font
+                w, h = font(15).size(label)[0]+50,36
+                surf = pygame.Surface((w,h),pygame.SRCALPHA)
+                panel(surf,surf.get_rect(),"paper")
+                icon = pygame.transform.scale(assets.hotbar_icon(entry),(20,20))
+                surf.blit(icon,(10,8))
+                text(surf,label,(34,h//2),15,"#502d20","midleft")
                 if len(cache) > 64:
                     cache.clear()
                 cache[key] = surf
             rise = int(6 * _ease_out(age / 0.25))
             sx = int(p.x - cam.x - surf.get_width() / 2)
-            sy = int(p.y - cam.y - TILE * 1.45 - rise)
+            sy = int(p.y - cam.y - 108 - rise)
             placed.append([surf, sx, sy, a, int(p.y - cam.y) + 20])   # + feet y
         # two farmers side by side: push overlapping tags apart horizontally
         if len(placed) == 2:
@@ -435,10 +415,8 @@ class UIMixin:
                 ov = (left[1] + left[0].get_width()) - right[1] + 4
                 left[1] -= ov // 2 + ov % 2
                 right[1] += ov // 2
-        # keep tags off the bottom player panels + their fortune/buff row
-        panel_top = SCREEN_H - 128
-        panels = (pygame.Rect(8, panel_top, 256, 128),
-                  pygame.Rect(SCREEN_W - 264, panel_top, 256, 128))
+        panel_top = SCREEN_H - 134
+        panels = (pygame.Rect(0,panel_top,SCREEN_W,134),)
         self._seltag_last = []                         # screen rects (read by test_ui)
         for tag in placed:
             surf, sx, sy, a, feet = tag
@@ -470,40 +448,18 @@ class UIMixin:
             self.screen.blit(surf, (sx, sy))
 
     def _area_card_surf(self, title, sub):
-        """The title screen's parchment ribbon ("~ Farm ~") with the subtitle
-        on a cream strip under it -- solid, so it reads on snow, sand or
-        water alike (cached per title/subtitle)."""
-        from .. import ui_kit as K
-        cache = self.__dict__.setdefault("_card_cache", {})
-        surf = cache.get((title, sub))
-        if surf is not None:
-            return surf
-        big = self._ui_font(34)
-        tt = f"~ {title} ~"
-        sf = self._ui_font(16)
-        tw, th = big.size(tt)
-        sw = sf.size(sub)[0] if sub else 0
-        rib_w, rib_h = tw + 72, th + 14
-        w = max(rib_w + 48, sw + 60)                 # + room for the ribbon tails
-        strip_h = sf.get_height() + 12 if sub else 0
-        h = rib_h + 10 + (strip_h - 4 if sub else 0) + 4
-        surf = pygame.Surface((w, h), pygame.SRCALPHA)
-        if sub:                                      # subtitle strip, tucked under the ribbon
-            strip = pygame.Rect(0, 0, sw + 40, strip_h)
-            strip.midtop = (w // 2, rib_h - 2)
-            shadow = strip.move(0, 3)
-            pygame.draw.rect(surf, (40, 20, 30, 70), shadow, border_radius=10)
-            pygame.draw.rect(surf, K.CREAM, strip, border_radius=10)
-            pygame.draw.rect(surf, K.RIBBON_LINE, strip, 2, border_radius=10)
-            K.blit_text(surf, sf, sub, K.INK_SOFT, (strip.centerx, strip.centery + 2))
-        sh = pygame.Rect(0, 0, rib_w, rib_h)
-        sh.center = (w // 2, rib_h // 2 + 4)
-        pygame.draw.rect(surf, (40, 20, 30, 70), sh, border_radius=8)
-        K.ribbon(surf, big, tt, (w // 2, rib_h // 2 + 1))
-        if len(cache) > 24:
-            cache.clear()
-        cache[(title, sub)] = surf
-        return surf
+        from ..wood import text, panel, font
+        cache = self.__dict__.setdefault("_card_cache",{})
+        if (title,sub) not in cache:
+            w=max(212,font(16).size(sub)[0]+40,font(22).size(title)[0]+40)
+            surf=pygame.Surface((w,80),pygame.SRCALPHA)
+            panel(surf,surf.get_rect(),"paper")
+            text(surf,title,(w//2,29),22,"#6c3422","center",True)
+            text(surf,sub,(w//2,54),16,"#704626","center")
+            if len(cache)>24:
+                cache.clear()
+            cache[title,sub]=surf
+        return cache[title,sub]
 
     def area_card_rect(self):
         """Screen rect the area title card will occupy this frame (or None).
@@ -521,13 +477,13 @@ class UIMixin:
             return None
         surf = self._area_card_surf(title, sub)
         w, h = surf.get_size()
-        cx = SCREEN_W // 2 - w // 2
-        cy = 190 if self.world.current == "home" else 150      # below the home build banner
+        cx = 14
+        cy = 185
         # never cover a farmer who just arrived (Town / Forest spawn at the top
         # edge) nor a HUD bar another domain reserved (egg hunt, boss bar...):
         # step lower on screen until the spot is free
         blockers = self._ui_player_rects() + self.hud_reserved()
-        for cand in (cy, 250, 330, 420):
+        for cand in (cy, 276, 367, 458):
             if not any(pygame.Rect(cx, cand - 14, w, h + 18).colliderect(r) for r in blockers):
                 cy = cand
                 break
@@ -562,7 +518,7 @@ class UIMixin:
         if self.world.current == "home":
             return []
         cam = self.cam
-        return [pygame.Rect(int(p.x - cam.x) - 22, int(p.y - cam.y) - 40, 44, 56)
+        return [pygame.Rect(int(p.x - cam.x) - 34, int(p.y - cam.y) - 72, 68, 88)
                 for p in self.players]
 
     # ================================================================ journal
@@ -744,10 +700,12 @@ class UIMixin:
         # title on the cover
         # title on the menus' parchment ribbon, centred on the cover's top
         # edge; the two farmers' names on the cover's right
-        K.ribbon(scr, self._ui_font(24), "Journal", (SCREEN_W // 2, by + 6))
-        names = " & ".join(getattr(p, "name", f"P{i + 1}") for i, p in enumerate(self.players))
-        K.blit_text(scr, self.ui.small, names, (236, 206, 160),
-                    (bx + frame.get_width() - 44, by + 27), align="right")
+        from .. import wood
+        K.ribbon(scr, wood.font(24,True), "奶娃谷日志", (SCREEN_W // 2, by+6))
+        wood.text(scr,"奶娃 和 奶粉",(bx+frame.get_width()-44,by+27),17,wood.CREAM,"midright")
+        titles={"Guide":"玩法指南","Achievements":"成就","Collection":"收藏",
+                "Farm":"农场","Friends":"村民","Bundles":"山谷修复","Places":"地点",
+                "Mist City":"雾城","Stats":"统计"}
         # ---- ribbon tabs across the top of the page ----
         self._jr_rects = []
         n = len(tabs)
@@ -769,11 +727,9 @@ class UIMixin:
                              2, border_radius=8)
             if active:                                 # open into the page
                 pygame.draw.rect(scr, K.CREAM, (x + 4, page.y - 2, tw - 8, 6))
-            lab = t["title"]
-            f = K.fit_font(lab, tw - 16, (16, 15, 14, 13, 12), bold=True)
-            lab = K.ellipsize(f, lab, tw - 12)
-            K.blit_text(scr, f, lab, K.INK if active else K.INK_SOFT,
-                        (x + tw // 2, y + (h + 4) // 2))
+            lab = titles.get(t["title"],t["title"])
+            wood.text(scr, K.ellipsize(wood.font(17,active),lab,tw-12),
+                      (x+tw//2,y+(h+4)//2),17,K.INK if active else K.INK_SOFT,"center",active)
             self._jr_rects.append((pygame.Rect(x + 2, y, tw - 4, h), i))
         # ---- page content (clipped, slides in on a flip) ----
         tab = tabs[self._jr_idx]
@@ -820,11 +776,9 @@ class UIMixin:
             scr.blit(sw, (sweep_x - 20, page.y))
             scr.set_clip(prev_clip)
         # ---- footer ----
-        hint = (f"{key_label(P1_KEYS['prev'])}/{key_label(P1_KEYS['next'])}  or  "
-                f"{key_label(P2_KEYS['prev'])}/{key_label(P2_KEYS['next'])}  or  arrows: turn page"
-                f"      {key_label(JOURNAL_KEY)} / ESC: close")
+        hint = f"左右方向键翻页      点击标签切换      {key_label(JOURNAL_KEY)} / Esc 返回"
         foot_y = page.bottom + (by + frame.get_height() - 10 - page.bottom) // 2 + 2
-        K.blit_text(scr, self.ui.small, hint, (236, 214, 176), (SCREEN_W // 2, foot_y))
+        wood.text(scr,hint,(SCREEN_W//2,foot_y),16,wood.CREAM,"center")
         K.blit_text(scr, self._ui_font(13), f"{self._jr_idx + 1} / {n}", (236, 214, 176),
                     (bx + frame.get_width() - 44, foot_y), align="right")
 
@@ -840,74 +794,44 @@ class UIMixin:
         return w
 
     def _journal_draw_guide(self, surf, rect):
-        from .. import ui_kit as K
-        f, sm = self.ui.font, self.ui.small
-        head = self._ui_font(20)
-        colw = rect.w // 2 - 20
-        # --- left half: controls for both players ---
-        x, y = rect.x + 10, rect.y + 6
-        surf.blit(head.render("Controls", True, K.INK), (x, y))
-        y += 34
-        pcol = K.P_COL
-        for pi, (lbl, keys) in enumerate((("Player 1", P1_KEYS), ("Player 2", P2_KEYS))):
-            cx = x + pi * (colw // 2 + 10)
-            surf.blit(f.render(lbl, True, pcol[pi]), (cx, y))
-            yy = y + 28
-            for act, name in KEY_ACTIONS:
-                if act not in keys:
-                    continue
-                surf.blit(sm.render(name, True, K.INK), (cx, yy + 3))
-                self._keycap(surf, cx + 92, yy, key_label(keys[act]))
-                yy += 25
-        y = y + 28 + 25 * len(KEY_ACTIONS) + 12
-        surf.blit(f.render("Everyone", True, K.SPROUT), (x, y))
-        y += 28
-        shared = [("Inventory", pygame.K_i), ("Journal", JOURNAL_KEY),
-                  ("Build / Decor", BUILD_KEY), ("Pause / menu", pygame.K_ESCAPE),
-                  ("Fullscreen", pygame.K_F11)]
-        for i, (name, code) in enumerate(shared):
-            cx = x + (i % 2) * (colw // 2 + 10)
-            cy = y + (i // 2) * 25
-            surf.blit(sm.render(name, True, K.INK), (cx, cy + 3))
-            self._keycap(surf, cx + 132, cy, key_label(code))
-        # --- right half: quick tips (a thin rule separates the halves) ---
-        mid = rect.x + rect.w // 2 + 8
-        pygame.draw.line(surf, K.WELL_LINE, (mid, rect.y + 8), (mid, rect.bottom - 12), 2)
-        x2 = mid + 24
-        y2 = rect.y + 6
-        surf.blit(head.render("Farmer's Tips", True, K.INK), (x2, y2))
-        y2 += 36
-        tips = [
-            "Till soil with the hoe, plant seeds, then water every day.",
-            "Sleep in your bed to start a new day (and save the game).",
-            "Rain waters crops for you - enjoy a lazy morning!",
-            "Stand close together to get In Sync: hearts + a little energy.",
-            f"Emote: {key_label(P1_KEYS.get('emote', pygame.K_f))} for P1, "
-            f"{key_label(P2_KEYS.get('emote', pygame.K_SLASH))} for P2. Gift your partner: "
-            "face them holding an item and press Use.",
-            f"{key_label(BUILD_KEY)} on the farm: outdoor decor. {key_label(BUILD_KEY)} "
-            "at home: furniture.",
-            "Ship crops and goods to earn gold, then upgrade your tools.",
-            "Break rocks in the mine for ore; take the ladder deeper.",
-            "Talk to villagers every day - gifts make friends faster.",
-            "Food gives buffs: watch the little icons above your panel.",
-            "New tabs appear in this journal as you play.",
-        ]
-        maxw = rect.right - x2 - 10
-        for tip in tips:
-            words, line, lines = tip.split(), "", []
-            for w_ in words:
-                cand = (line + " " + w_).strip()
-                if sm.size(cand)[0] <= maxw - 18:
-                    line = cand
-                else:
-                    lines.append(line)
-                    line = w_
-            lines.append(line)
-            pygame.draw.circle(surf, K.HEART, (x2 + 5, y2 + 8), 4)
-            for ln in lines:
-                surf.blit(sm.render(ln, True, K.INK), (x2 + 18, y2))
-                y2 += 19
-            y2 += 8
-            if y2 > rect.bottom - 20:
-                break
+        from .. import assets
+        from ..wood import text, INK, LEAF
+        from ..naiwa_poses import pose
+        from ..farm_hud import ACCENT
+        x,y = rect.x+10, rect.y+6
+        mid=rect.centerx+8
+        pygame.draw.line(surf,"#d09252",(mid,y+3),(mid,rect.bottom-8),2)
+        actions={"up":"向上","down":"向下","left":"向左","right":"向右",
+                 "action":"使用 / 交谈","prev":"上一件","next":"下一件","emote":"表情动作"}
+        for i,keys in enumerate((P1_KEYS,P2_KEYS)):
+            col=x+i*258
+            text(surf,f"P{i+1}   "+("奶娃","奶粉")[self.skin(i)],(col,y+16),22,ACCENT[i],"midleft",True)
+            for j,(act,_) in enumerate(KEY_ACTIONS):
+                cy=y+57+j*31
+                text(surf,actions.get(act,act),(col,cy),17,INK,"midleft")
+                self._keycap(surf,col+115,cy-10,key_label(keys[act]))
+        text(surf,"两人共用",(x,y+311),20,LEAF,"midleft",True)
+        shared=[("农场手册",pygame.K_h),("双人背包",pygame.K_i),
+                ("斗舞",pygame.K_g),("布置场景",BUILD_KEY),("按住看地图",pygame.K_m),
+                ("日志",JOURNAL_KEY),("暂停",pygame.K_ESCAPE),("全屏",pygame.K_F11)]
+        for j,(desc,k) in enumerate(shared):
+            col=x+(j%2)*258
+            cy=y+351+(j//2)*33
+            text(surf,desc,(col,cy),17,INK,"midleft")
+            self._keycap(surf,col+115,cy-10,key_label(k))
+        left=mid+30
+        text(surf,"奶娃的摸鱼指南",(left,y+16),22,INK,"midleft",True)
+        tips=[("hoe","先锄地，后播种","面向空地，依次选锄头、种子和水壶。"),
+              ("watering_can","作物也要喝水","每天浇一次，下雨就休假。过夜后作物生长。"),
+              ("carrot","胡萝卜两天就熟","面向成熟作物按使用键，去小麦商店卖掉。"),
+              ("wood","出门靠朋友","两人靠近可恢复体力，手持物品能给对方送礼。"),
+              ("naiwa_fruit","整活也得讲默契","试试两人一起做表情，累了就回农场睡觉。")]
+        for j,(name,head,body) in enumerate(tips):
+            cy=y+65+j*68
+            image=assets.tool_icon(name) if j<2 else assets.item_icon(name)
+            surf.blit(pygame.transform.scale(image,(37,37)),(left,cy-7))
+            text(surf,head,(left+54,cy),18,LEAF,"midleft",True)
+            text(surf,body,(left+54,cy+26),16,INK,"midleft")
+        for i in range(2):
+            im=pose(i,("dab","wave")[i],self.anim_t)
+            surf.blit(im,(left+122+118*i,y+385))

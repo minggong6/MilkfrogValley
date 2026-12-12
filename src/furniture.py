@@ -582,11 +582,12 @@ def _draw_base(item_id, color, t=TILE, on=True):
         pygame.draw.circle(s, (96, 180, 110), (w // 2 + 4, h // 2 + 1), 3)
         pygame.draw.rect(s, wood, (w // 2 - 2, h - 12, 4, 8))                          # stand
     elif item_id == "cat_tower":
-        pygame.draw.rect(s, (200, 180, 150), (w // 2 - 3, 10, 6, h - 16))             # carpet post
-        pygame.draw.rect(s, color, (w // 2 - 11, 7, 22, 6), border_radius=2)          # top platform
-        pygame.draw.rect(s, color, (w // 2 - 1, h - 13, 13, 5), border_radius=2)      # lower shelf
-        pygame.draw.circle(s, (120, 110, 100), (w // 2, 5), 4)                        # napping cat
-        pygame.draw.circle(s, (120, 110, 100), (w // 2 + 4, 4), 2)                    # ear
+        from .character_images import portrait
+        pygame.draw.rect(s, (200, 180, 150), (w // 2 - 3, 20, 6, h - 26))
+        pygame.draw.rect(s, color, (w // 2 - 11, 17, 22, 6), border_radius=2)
+        pygame.draw.rect(s, color, (w // 2 - 1, h - 13, 13, 5), border_radius=2)
+        cat = portrait("naimao", size=18)
+        s.blit(cat, cat.get_rect(midbottom=(w // 2, 18)))
     elif item_id == "standing_fan":
         pygame.draw.rect(s, (150, 152, 160), (w // 2 - 1, h // 2, 3, h // 2 - 6))      # pole
         pygame.draw.rect(s, (120, 122, 130), (w // 2 - 6, h - 7, 12, 3))              # base

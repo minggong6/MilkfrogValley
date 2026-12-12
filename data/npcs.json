@@ -1,0 +1,112 @@
+{
+  "naifen": {
+    "asset":"naifen_crying", "name":"哭泣奶粉", "title":"杂货铺 · 水做的掌柜", "area":"town", "pos":[8,11], "idle":"tremble",
+    "line":"今天第一单能开张吗？再不开张，眼泪就能给全镇浇水了。",
+    "choices":[
+      {"label":"买胡萝卜种子  10 G", "action":"buy", "cost":10, "item":"seed:carrot", "reply":"开张啦！奶鼠，快把卷帘门拉上，今天业绩达标了！", "gif":"salute_ready.gif", "caption":"报告！奶蛙就位！", "poor":1},
+      {"label":"我兜比脸干净", "reply":"你起码还有个兜。我连兜都是跟隔壁肥嘟嘟借的。", "gif":"naifen_cry.gif", "caption":"奶粉彻底破防，旁边的奶鼠都在吃瓜"}
+    ]
+  },
+  "mouse": {
+    "asset":"naishu", "name":"围观奶鼠", "title":"杂货铺 · 值班吃瓜员", "area":"town", "pos":[11,11], "idle":"hop",
+    "line":"老板每天哭两场，上午盘库存，下午看你的钱包。你是来买东西还是来看返场？",
+    "choices":[
+      {"label":"给点启动资金？", "action":"free_seed", "reply":"今天的救济就这一颗。埋进土里，记得浇水。", "again":"一天一颗，多了老板就真得卖眼泪了。"},
+      {"label":"教我种地", "reply":"面向空地先锄再播，种完浇水，第二天再浇。天上下雨就安心赖床！"}
+    ]
+  },
+  "naidan": {
+    "asset":"naidan", "name":"奶蛋", "title":"村庄广场 · 盲盒批发商", "area":"town", "pos":[15,11], "idle":"hop",
+    "line":"一颗种子，一个梦想。三成是奶娃果种子，七成是会自己长的那种草。",
+    "choices":[
+      {"label":"来个盲盒  20 G", "action":"draw", "cost":20, "chance":0.3, "amount":1, "reply":"哇！奶娃果种子！长成的果子值 150 G 呢。", "miss":"恭喜获得一棵自由生长的杂草。", "item":"weed", "gif":"stare_to_laugh.gif", "caption":"这位客人，你要的草还挺新鲜。"},
+      {"label":"能不能先摇一下？", "reply":"别摇！我才是蛋，盒子在你脚边。"}
+    ],
+    "night":{
+      "line":"呼……明天……再开盒……",
+      "choices":[
+        {"label":"起床营业了！", "reply":"我刚梦见自己孵出了周末。赔我两天！", "gif":"naidan_sleep.gif", "caption":"蛋也要美容觉啊…"},
+        {"label":"轻轻掖好被角", "reply":"呼……谢谢……记得帮我把闹钟也盖上。"}
+      ]
+    }
+  },
+  "candy": {
+    "asset":"naidou", "name":"奶豆", "title":"广场任务官 · 甜豆里有刀", "area":"town", "pos":[22,14], "idle":"spin",
+    "line":"终于起了？你再晚一点，胡萝卜都要拔起自己离家出走啦。",
+    "choices":[
+      {"label":"接任务 / 交成果", "action":"quest", "reply":"你还真交上来了呀！给你盖个小红花。"},
+      {"label":"下一步做什么？", "action":"progress", "reply":"我特地帮你记着账呢，一粒米都没漏。"}
+    ],
+    "tasks":[
+      {"name":"破土第一天", "metric":"valley_tilled", "goal":3, "label":"锄地", "gold":25},
+      {"name":"小苗入户", "metric":"crop_planted", "goal":5, "label":"播种", "gold":45},
+      {"name":"小满登仓", "metric":"harvest", "goal":8, "label":"收获", "gold":70},
+      {"name":"谷里丰年", "metric":"harvest", "goal":25, "label":"收获", "gold":120}
+    ]
+  },
+  "sigma": {
+    "asset":"naigema", "name":"奶格玛", "title":"森林边缘 · 白开水品鉴师", "area":"forest", "pos":[16,3], "idle":"still",
+    "line":"人在森林，信号不好。你站在我面前也一样。",
+    "choices":[
+      {"label":"送他一份作物", "reply":"草莓和社交只会影响我拔锄头的速度，真正的奶格玛只喝白开水。"},
+      {"label":"那就请喝白开水", "reply":"你请的水有社交属性。我只喝自己烧的。"}
+    ]
+  },
+  "lucky": {
+    "asset":"nailong", "name":"奶龙", "title":"村口 · 绝版种子经销商", "area":"town", "pos":[18,4], "idle":"bob",
+    "line":"发财种子三十金一个！发不发财不保证，反正我刚买了套房。",
+    "choices":[
+      {"label":"买发财种子  30 G", "action":"draw", "cost":30, "chance":0.15, "amount":1, "item":"stone", "reply":"糟糕，把压箱底的真货卖给你了。奶娃果种子拿好！", "miss":"发财石一枚。埋下去十年，挖出来还是崭新的！", "gif":"stare_to_laugh.gif", "duration":2.4, "caption":"发财了！我说的是我。"},
+      {"label":"先给我看看房产证", "reply":"咳……是套蘑菇房，昨天下雨刚长出来。"}
+    ]
+  },
+  "courier": {
+    "asset":"feidudu", "name":"肥嘟嘟", "title":"村口 · 山谷飞毛腿", "area":"town", "pos":[23,4], "idle":"hop",
+    "line":"加急外卖一份，趁热吃！我闻着香味一路冲来的，连导航都不用开！",
+    "choices":[
+      {"label":"吃体力餐  15 G", "action":"meal", "cost":15, "reply":"半分钟送到，一秒钟吃完。盘子吐出来，还得送下一家！"},
+      {"label":"给奶龙送一份", "reply":"他上次拿石头付的款，到现在我还在找零。"}
+    ]
+  },
+  "whale": {
+    "asset":"naiyu", "name":"奶鱼", "title":"水边 · 空碗运算中心", "area":"farm", "pos":[29,7], "idle":"bob",
+    "line":"查询种田攻略需要消耗一颗番茄。服务器饿了，连接不太稳定。",
+    "choices":[
+      {"label":"喂她 1 个番茄求攻略", "action":"fake_thinking", "thinking":"深度思考中（已耗时 99s）…正在思考《新三国》", "reply":"活干完了，我去吃饭，测完告诉我～", "gif":"show_foot.gif", "caption":"服务器繁忙，请稍后再试（吃饱溜了）"},
+      {"label":"吃白饭的大肥鱼，不给！", "reply":"服务器繁忙，请稍后再试。服务器繁忙，请稍后再试。", "gif":"calm_down.gif", "duration":5.33, "caption":"让我冷静一下，碗里还是空的。"}
+    ]
+  },
+  "monkey": {
+    "asset":"naihou", "name":"打工奶猴", "title":"森林 · 六点上班的伐木工", "area":"forest", "pos":[20,11], "idle":"tremble",
+    "line":"吗喽的命也是命！大早上 6 点就来砍树，你是资本家还是农场主？",
+    "choices":[
+      {"label":"交 5 块木材换 80 G", "action":"lumber", "reply":"谢谢你替我把今天的班上了！这招叫做火速下班斧。"},
+      {"label":"蹲下一起摸鱼", "reply":"你看那棵树，站着不动都有人给浇水。下辈子我也试试。"}
+    ]
+  },
+  "capybara": {
+    "asset":"naitun", "name":"佛系奶豚", "title":"水边草地 · 情绪稳定教主", "area":"farm", "pos":[34,9], "idle":"still",
+    "line":"无所谓，太阳照常升起，地不种也不会跑。",
+    "choices":[
+      {"label":"摸摸卡皮巴拉", "action":"calm", "reply":"无所谓，太阳照常升起，地不种也不会跑。"},
+      {"label":"头上的橘子要掉了", "reply":"无所谓，太阳照常升起，地不种也不会跑。"}
+    ]
+  },
+  "king": {
+    "asset":"naishen", "name":"扮秦王的奶神", "title":"村庄广场 · 道具皇冠限时租赁", "area":"town", "pos":[18,10], "idle":"tremble", "shake":true,
+    "line":"Look in my eyes! Tell me why! 你信奶粉还是信我是秦始皇？\n打钱 50G，朕封你当奶娃谷大将军！",
+    "choices":[
+      {"label":"打钱  50 G", "action":"draw", "cost":50, "chance":0.2, "amount":3, "item":"weed", "reply":"封你为奶娃谷大将军！赐奶娃果种子三颗，替朕开荒！", "miss":"封你为御前拔草大将军。样品给你，照着拔。", "gif":"stare_to_laugh.gif", "caption":"回答我！你真的信了？"},
+      {"label":"陛下先把吊牌剪了吧", "reply":"嘘，今晚还得退回去，剪了人家不收。"}
+    ]
+  },
+  "aunt": {
+    "asset":"naitianshi", "name":"丝瓜汤天使", "title":"村口 · 不许饿着", "area":"town", "pos":[14,5], "idle":"bob",
+    "line":"孩子你肝火太旺，喝点丝瓜汤降降火吧。",
+    "choices":[
+      {"label":"接过碗", "reply":"看着还挺有劲的，等体力不到六成再来，给你留着！"},
+      {"label":"大妈，我不饿", "reply":"这话我听过。上一个说不饿的，连碗都舔了。"}
+    ],
+    "low":{"reply":"孩子你肝火太旺，喝点丝瓜汤降降火吧。", "gif":"calm_down.gif", "duration":5.33, "caption":"干了这碗丝瓜汤，火气全还给太阳。"}
+  }
+}

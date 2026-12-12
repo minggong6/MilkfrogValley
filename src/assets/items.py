@@ -82,7 +82,18 @@ def _draw_crop(s, crop):
     col = CROPS[crop]["color"]
     lt, dk = _lt(col), _dk(col)
     form = CROP_FORM.get(crop, "fruit")
-    if form == "root":
+    if crop == "sunflower":
+        pygame.draw.line(s, "#42814a", (14,13),(14,26),3)
+        pygame.draw.ellipse(s, "#67a447", (14,18,9,5))
+        for dx,dy in ((0,7),(5,5),(7,0),(5,-5),(0,-7),(-5,-5),(-7,0),(-5,5)):
+            pygame.draw.circle(s, col, (14+dx,11+dy),4)
+        pygame.draw.circle(s, "#844224",(14,11),6)
+        pygame.draw.circle(s, "#ba7131",(13,10),3)
+    elif crop == "naiwa_fruit":
+        from ..naiwa_art import farmer
+        s.blit(pygame.transform.scale(farmer(0), (27,27)),(0,1))
+        pygame.draw.ellipse(s, "#498a46",(14,0,9,5))
+    elif crop == "carrot" or form == "root":
         pygame.draw.polygon(s, col, [(14, 8), (21, 15), (14, 25), (7, 15)])
         pygame.draw.line(s, dk, (14, 11), (14, 23), 1)
         for lx in (10, 14, 18):
@@ -391,7 +402,14 @@ def item_icon(item_id):
     if key in _cache:
         return _cache[key]
     s = _ic()
-    if item_id in ITEM_PAINTERS:
+    from ..core.content import picture, ITEMS
+    external = picture("items/" + item_id.replace(":", "_") + ".png", s.get_size())
+    if external:
+        s.blit(external, (0, 0))
+    elif item_id in ITEMS:
+        from ..offline_art import trinket
+        trinket(s, item_id)
+    elif item_id in ITEM_PAINTERS:
         ITEM_PAINTERS[item_id](s)
     elif item_id in icon_art.ITEM_ART:              # redrawn core items (see icon_art)
         icon_art.ITEM_ART[item_id](s)

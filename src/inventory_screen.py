@@ -1,10 +1,10 @@
 """Inventory / hotbar-arrange screen (press I) -- CO-OP edition.
 
 Owner: "UI & Rendering" chat. Both players arrange their own 10 locked hotbar
-slots AT THE SAME TIME in two stacked panes:
+slots AT THE SAME TIME in two side-by-side panes:
 
-    P1 (top pane):    WASD moves the cursor, SPACE picks / places
-    P2 (bottom pane): arrows move the cursor, ENTER picks / places
+    P1 (left pane):    WASD moves the cursor, SPACE picks / places
+    P2 (right pane): arrows move the cursor, ENTER picks / places
     (key maps follow P1_KEYS / P2_KEYS, so rebinding carries over)
     mouse:            click slots in either pane; wheel scrolls the pane
                       under the pointer.  I or ESC drops held picks, then closes.
@@ -25,16 +25,20 @@ directly (rule: read from self.* / call methods, never poke inventory data).
 import math
 import pygame
 
-from . import assets
+from . import assets, wood
+from .farm_hud import inset, ACCENT
+from .character_images import HEROES, portrait
+from .ui import key_label
+from .valley import item_name, NAMES
 from . import ui_kit as K
 from .settings import (SCREEN_W, SCREEN_H, GOLD, UI_BG, UI_BORDER, WHITE,
                        P1_KEYS, P2_KEYS)
 
 HOT = 10                      # locked hotbar slot count
-CELL = 52                     # hotbar cell size (pane is half-height)
-BP_CELL = 56                  # backpack grid cell
-BP_X = 60
-PANE_H = SCREEN_H // 2
+CELL = 46
+STRIDE = 53
+PANE_H = 540
+PANE_W = 598
 
 
 class _Pane:
@@ -49,10 +53,12 @@ class _Pane:
         self.cursor = ("hot", 0)      # ("hot", i) or ("bp", i)
         self.held = None              # picked-up source, same shape as cursor
         self.bp_top = 0               # backpack scroll (row index)
-        self.vis_rows = 2             # refreshed each draw (for cursor-follow)
+        self.vis_rows = 3             # refreshed each draw (for cursor-follow)
         self._hot_rects = []
         self._bp_rects = []
-        self.cols = max(1, (SCREEN_W - BP_X * 2 - 20) // BP_CELL)
+        self.cols = HOT
+        self.x = 32 + pi * 618
+        self.y0 = 95
 
     # ---- player / inventory access ----
     @property
@@ -96,6 +102,8 @@ class _Pane:
         if target is None:
             return
         if self.held is None:
+            if target[0] == 'hot' and target[1] >= len(self._hotbar()):
+                return
             self.held = target
             return
         if self.held == target:
@@ -145,7 +153,7 @@ class _Pane:
         return False
 
     def wheel(self, pos, dy):
-        if self.y0 <= pos[1] < self.y0 + PANE_H:
+        if pygame.Rect(self.x, self.y0, PANE_W, PANE_H).collidepoint(pos):
             self.bp_top = max(0, self.bp_top - dy)
             return True
         return False
@@ -228,145 +236,109 @@ class _Pane:
         detail = f"x{qty}" + (f"  -  sells {price}g each" if price else "")
         return lab, detail
 
-    def _draw_cursor_name(self, surf, y, right=SCREEN_W - 40):
-        entry = self._cursor_entry()
-        if entry is None:
-            return
-        cache = self.__dict__.setdefault("_name_cache", {})
-        key = (tuple(entry), self.inv.count(entry[1]) if entry[0] == "item" and self.inv else 0)
-        s = cache.get(key)
-        if s is None:
-            ui_ = self.g.ui
-            lab, detail = self._entry_info(entry)
-            t1 = K.font(18, True).render(lab, True, K.INK)
-            t2 = K.font(14).render(detail, True, K.INK_SOFT)
-            s = pygame.Surface((t1.get_width() + t2.get_width() + 14, t1.get_height()),
-                               pygame.SRCALPHA)
-            s.blit(t1, (0, 0))
-            # share the name's baseline
-            s.blit(t2, (t1.get_width() + 14, K.font(18, True).get_ascent() - K.font(14).get_ascent()))
-            if len(cache) > 64:
-                cache.clear()
-            cache[key] = s
-        # ``y`` is the header row's centre line; right edge = the grid's right edge
-        f = K.font(18, True)
-        top = y - f.get_ascent() + (f.metrics("H")[0][3] + 1) // 2
-        surf.blit(s, (right - s.get_width(), top))
+    def _slot(self, surf, x, y, entry, position):
+        r = pygame.Rect(x, y, CELL, CELL)
+        held = self.held == position
+        chosen = self.cursor == position
+        if chosen or held:
+            wood.bevel(surf, r.inflate(6,6), ACCENT[self.pi] if chosen else "#4c7e2b")
+        fill = "#fff4b3" if chosen else "#c0e479" if held else "#edb86f" if entry else "#f5ce8b"
+        inset(surf, r, fill, "#8b4d29" if entry or chosen else "#cf8c45")
+        if entry:
+            icon = pygame.transform.scale(assets.hotbar_icon(entry),(34,34))
+            surf.blit(icon,icon.get_rect(center=r.center))
+            if entry[0] == "item":
+                count = str(self.inv.count(entry[1]))
+                badge = pygame.Rect(0,0,max(16,len(count)*9+4),16)
+                badge.bottomright = r.bottomright
+                pygame.draw.rect(surf,wood.INK,badge)
+                wood.text(surf,count,badge.center,14,wood.CREAM,"center")
+        if chosen:
+            x,y=r.midtop
+            pygame.draw.polygon(surf,wood.INK,[(x-8,y-11),(x+8,y-11),(x,y-2)])
+            pygame.draw.polygon(surf,"#ffcc41",[(x-5,y-10),(x+5,y-10),(x,y-5)])
+        return r
 
-    # ---- draw ----
-    def _slot(self, surf, x, y, size, entry, selected, held):
-        """A recessed parchment slot (ui_kit.well look); gold rim = cursor,
-        warm wood rim = the picked-up item."""
-        r = pygame.Rect(x, y, size, size)
-        if held:
-            pygame.draw.rect(surf, (255, 222, 150), r, border_radius=8)
-            pygame.draw.rect(surf, K.WOOD, r, 3, border_radius=8)
-        elif selected:
-            pygame.draw.rect(surf, K.HILITE, r, border_radius=8)
-            pygame.draw.rect(surf, K.GOLD_RIM, r, 3, border_radius=8)
-        else:
-            # a shade deeper than ui_kit.WELL so pale icons (bone, diamond,
-            # quartz) still stand out against the slot
-            pygame.draw.rect(surf, (232, 211, 176), r, border_radius=8)
-            pygame.draw.rect(surf, (204, 176, 140), r, 2, border_radius=8)
-        if entry is None:
+    def _selection(self, surf, x, y):
+        from .systems.shop_system import unit_sell_value
+        from .crops import CROPS
+        entry=self._cursor_entry()
+        rect=wood.panel(surf,(x,y,536,75),"paper")
+        if not entry:
+            wood.text(surf,"空位",rect.center,18,"#91613a","center")
             return
-        ico = assets.hotbar_icon(entry)
-        ico = pygame.transform.scale(ico, (size - 14, size - 14))
-        surf.blit(ico, (x + 7, y + 5))
-        if entry[0] == "item" and self.inv is not None:
-            cnt = K.outlined(K.font(11, True), str(self.inv.count(entry[1])), K.INK, K.CREAM_HI, 1)
-            surf.blit(cnt, (x + size - cnt.get_width() - 2, y + size - cnt.get_height() - 1))
+        kind, key=entry
+        label, _ = self._entry_info(entry)
+        label = item_name(key,label)
+        if kind=="tool":
+            detail = {"hoe":"朝空地挥一下，把草坪变成田。",
+                      "watering_can":"给耕地浇水，作物睡一觉就会长大。",
+                      "axe":"砍树收集木材，交给木木换金币。",
+                      "fishing_rod":"朝水面甩竿，看好浮漂。",
+                      "pickaxe":"开矿破石，也能铲掉作物。",
+                      "sword":"进矿洞时随身带着。"}[key]
+            tier=self.player.tool_tiers.get(key,0)
+            if tier:
+                label+=f"  Lv.{tier}"
+        else:
+            detail=f"持有 {self.inv.count(key)} 份"
+            if key.startswith("seed:") and key[5:] in CROPS:
+                detail+=f"     浇水 {CROPS[key[5:]]['grow']} 天后成熟"
+            elif unit_sell_value(self.player,key)>0:
+                detail+=f"     今日卖价 {unit_sell_value(self.player,key)} G / 份"
+        s=pygame.transform.scale(assets.hotbar_icon(entry),(42,42))
+        surf.blit(s,(x+17,y+15))
+        wood.text(surf,K.ellipsize(wood.font(19,True),label,395),(x+73,y+26),19,wood.INK,"midleft",True)
+        wood.text(surf,detail,(x+73,y+50),16,"#71472c","midleft")
 
     def draw(self, surf):
-        ui_ = self.g.ui
-        y0 = self.y0
-        p = self.player
-        name = getattr(p, "name", "?") if p is not None else "?"
-        accent = K.P_COL[self.pi % 2]
-        cols = self.cols
-        grid_w = cols * BP_CELL - 6
-        gx0 = (SCREEN_W - grid_w) // 2                 # backpack grid, centred
-        # the top pane sits under the ribbon title; the bottom one under the
-        # divider -- both then share the same inner rhythm
-        top = y0 + (46 if self.pi == 0 else 18)
-        hc = top + 16                                  # header row centre line
-        # header: face medallion + "P1 - name" (player colour) ... cursor item name
-        mx = gx0 + 14
-        try:
-            pygame.draw.circle(surf, K.WELL, (mx, hc), 14)
-            fr = (getattr(p, "frames", None) or {}).get("down", [None])[0]
-            if fr is not None:
-                face = assets.hud.face_icon(fr, 24)
-                clip = surf.get_clip()
-                surf.set_clip(pygame.Rect(mx - 13, hc - 13, 26, 26))
-                surf.blit(face, (mx - face.get_width() // 2, hc - 12))
-                surf.set_clip(clip)
-            pygame.draw.circle(surf, accent, (mx, hc), 14, 2)
-        except Exception:
-            pass
-        K.blit_text(surf, K.font(18, True), f"{self.tag} - {name}", accent,
-                    (mx + 24, hc), align="left")
-        # the full name of whatever the cursor is on (the grid is icons only)
-        self._draw_cursor_name(surf, hc, gx0 + grid_w)
-
-        # hotbar row (10 locked slots, centred)
+        x, y = self.x, self.y0
+        accent = ACCENT[self.pi]
+        wood.panel(surf,(x,y,PANE_W,PANE_H))
+        offset = x+37
+        face = portrait(HEROES[self.g.skin(self.pi)], 86)
+        pygame.draw.ellipse(surf,"#d6a75c",(x+38,y+88,67,9))
+        surf.blit(face,(x+27,y+7))
+        wood.text(surf,NAMES[self.g.skin(self.pi)],(x+126,y+39),26,wood.INK,"midleft",True)
+        wood.text(surf,self.tag,(x+195,y+40),20,accent,"midleft",True)
+        labels=[key_label(self.keys[a]) for a in ("up","left","down","right")]
+        moves="方向键" if labels==["UP","LEFT","DOWN","RIGHT"] else " ".join(labels)
+        action=key_label(self.keys["action"])
+        action={"RETURN":"回车","SPACE":"空格"}.get(action,action)
+        hint=K.ellipsize(wood.font(16),f"{moves} 移动    {action} 拿起或放下",410)
+        wood.text(surf,hint,(x+126,y+74),16,"#734023","midleft")
+        if self.held:
+            wood.panel(surf,(x+413,y+23,150,36),"green")
+            wood.text(surf,"选择交换位置",(x+488,y+41),16,wood.CREAM,"center")
         hot = self._hotbar()
-        hy = top + 38
-        total_w = HOT * (CELL + 6) - 6
-        hx0 = SCREEN_W // 2 - total_w // 2
-        self._hot_rects = []
-        numf = K.font(11, True)
-        for i in range(HOT):
-            x = hx0 + i * (CELL + 6)
-            entry = hot[i] if i < len(hot) else None
-            self._slot(surf, x, hy, CELL, entry,
-                       self.cursor == ("hot", i), self.held == ("hot", i))
-            surf.blit(numf.render(str((i + 1) % 10), True, K.INK_FAINT), (x + 5, hy + 3))
-            self._hot_rects.append((pygame.Rect(x, hy, CELL, CELL), i))
-
-        # backpack grid (everything not on the hotbar)
         bp = self._backpack()
-        by = hy + CELL + 32
-        K.blit_text(surf, K.font(14, True), f"BACKPACK  ({len(bp)})", K.SPROUT,
-                    (gx0, by - 14), align="left")
-        rows_total = max(1, math.ceil(len(bp) / cols)) if bp else 0
-        limit = min(y0 + PANE_H - 14, SCREEN_H - 24)
-        grid_h = limit - by
-        self.vis_rows = max(1, (grid_h + 6) // BP_CELL)
-        self.bp_top = max(0, min(self.bp_top, max(0, rows_total - self.vis_rows)))
-        start = self.bp_top
-        end = min(rows_total, start + self.vis_rows)
-        if not bp:
-            area = pygame.Rect(gx0, by, grid_w, self.vis_rows * BP_CELL - 6)
-            pygame.draw.rect(surf, (244, 230, 204), area, border_radius=10)
-            pygame.draw.rect(surf, K.WELL_LINE, area, 2, border_radius=10)
-            K.blit_text(surf, K.font(15), "Backpack is empty - forage, fish and mine to fill it!",
-                        K.INK_SOFT, area.center)
-        else:
-            # faint empty cells fill the visible rows, so the grid reads as a bag
-            for r_ in range(self.vis_rows):
-                for c in range(cols):
-                    pygame.draw.rect(surf, (244, 232, 208),
-                                     (gx0 + c * BP_CELL, by + r_ * BP_CELL, BP_CELL - 6, BP_CELL - 6),
-                                     border_radius=8)
+        wood.text(surf,"快捷栏",(offset,y+116),18,wood.INK,"midleft",True)
+        wood.text(surf,f"{len(hot)} / {HOT}",(x+560,y+116),16,accent,"midright")
+        self._hot_rects = []
+        for i in range(HOT):
+            rect=self._slot(surf,offset+i*STRIDE,y+143,hot[i] if i<len(hot) else None,("hot",i))
+            self._hot_rects.append((rect,i))
+        wood.text(surf,"随身物品",(offset,y+220),18,wood.INK,"midleft",True)
+        wood.text(surf,f"共 {len(bp)} 种",(x+560,y+220),16,accent,"midright")
+        rows=math.ceil(len(bp)/self.cols)
+        self.bp_top=min(self.bp_top,max(0,rows-self.vis_rows))
         self._bp_rects = []
-        for idx in range(start * cols, min(len(bp), end * cols)):
-            r = idx // cols - start
-            c = idx % cols
-            x = gx0 + c * BP_CELL
-            y = by + r * BP_CELL
-            self._slot(surf, x, y, BP_CELL - 6, bp[idx],
-                       self.cursor == ("bp", idx), self.held == ("bp", idx))
-            self._bp_rects.append((pygame.Rect(x, y, BP_CELL - 6, BP_CELL - 6), idx))
-        if rows_total > self.vis_rows:
-            ui_.draw_scrollbar(surf, gx0 + grid_w + 8, by,
-                               self.vis_rows * BP_CELL - 6, rows_total, self.vis_rows, start,
-                               track=K.WELL_LINE, thumb_col=K.WOOD)
-        if not self.can_arrange:
-            K.blit_text(surf, K.font(11, True),
-                        "(arranging activates once the inventory API is wired in Core)",
-                        K.WARN, (gx0, limit + 4), align="left")
+        for row in range(self.vis_rows):
+            for col in range(self.cols):
+                i=(self.bp_top+row)*self.cols+col
+                rect=self._slot(surf,offset+col*STRIDE,y+247+row*STRIDE,
+                                bp[i] if i<len(bp) else None,("bp",i))
+                if i<len(bp):
+                    self._bp_rects.append((rect,i))
+        if rows>self.vis_rows:
+            self.g.ui.draw_scrollbar(surf,x+568,y+247,151,rows,self.vis_rows,self.bp_top,
+                                     track=K.WELL_LINE,thumb_col=K.WOOD)
+        if not bp:
+            msg=("背包空空，先去薅两根胡萝卜。" if not self.pi else "家里没余粮，肚子倒是很有余量。")
+        else:
+            msg="把随身物品换到快捷栏，就能直接使用。"
+        wood.text(surf,msg,(x+37,y+421),16,"#844422","midleft")
+        self._selection(surf,x+31,y+440)
 
 
 class InventoryScreen:
@@ -410,6 +382,7 @@ class InventoryScreen:
                 return
 
     def _close(self):
+        self._bg = None
         if self.on_close:
             self.on_close()
         else:
@@ -420,31 +393,16 @@ class InventoryScreen:
 
     # ---- draw ----
     def draw(self, surf):
-        bg = getattr(self, "_bg", None)
-        if bg is None:                       # soft warm dusk gradient (built once)
-            bg = self._bg = pygame.Surface((SCREEN_W, SCREEN_H))
-            for y in range(0, SCREEN_H, 4):
-                f = y / SCREEN_H
-                pygame.draw.rect(bg, (int(70 - 18 * f), int(52 - 14 * f), int(52 - 10 * f)),
-                                 (0, y, SCREEN_W, 4))
-        surf.blit(bg, (0, 0))
-        # ONE parchment card for both players, ribbon title on its top edge
-        card = pygame.Rect(16, 24, SCREEN_W - 32, SCREEN_H - 32)
-        K.draw_card(surf, card)
+        if getattr(self, "_bg", None) is None:
+            self.g.draw_world()
+            self._bg = self.g.screen.copy()
+            wood.dim(self._bg,147)
+        surf.blit(self._bg,(0,0))
+        wood.panel(surf,(466,18,348,70),"wood")
+        wood.text(surf,"双人背包",(640,53),29,wood.INK,"center",True)
         for pane in self.panes:
             pane.draw(surf)
-        K.ribbon(surf, K.font(24, True), "Inventory", (card.centerx, card.y + 2))
-        from .ui import key_label as _kl
-        def mv(keys):
-            labs = [_kl(keys[a]) for a in ("up", "left", "down", "right")]
-            return "".join(labs) if all(len(x) == 1 for x in labs) else "/".join(labs)
-        hint = (f"P1: {mv(P1_KEYS)} + {_kl(P1_KEYS['action'])}      "
-                f"P2: {mv(P2_KEYS)} + {_kl(P2_KEYS['action'])}      "
-                "click / wheel: mouse      I or ESC: close")
-        # the controls line sits ON the divider between the two players
-        hf = K.font(12, True)
-        hw = hf.size(hint)[0]
-        cx, cy = SCREEN_W // 2, PANE_H
-        pygame.draw.line(surf, K.WELL_LINE, (card.x + 24, cy), (cx - hw // 2 - 14, cy), 2)
-        pygame.draw.line(surf, K.WELL_LINE, (cx + hw // 2 + 14, cy), (card.right - 24, cy), 2)
-        K.blit_text(surf, hf, hint, K.INK_SOFT, (cx, cy))
+        wood.panel(surf,(294,651,692,46),"dark")
+        note = ("再次选择同一格取消     I / Esc 放回物品" if any(p.held for p in self.panes)
+                else "鼠标点击可交换位置     滚轮翻页     I / Esc 返回农场")
+        wood.text(surf,note,(640,674),18,wood.CREAM,"center")

@@ -27,7 +27,8 @@ except Exception:                      # pragma: no cover - defensive
     MACHINES, SUPPLIES, GOODS, GOOD_SOURCE = {}, {}, {}, {}
 
 # Flat sell prices for raw materials not covered by another pricing table.
-SELL = {"stone": 5, "wood": 5, "copper": 60, "iron": 120, "gold_ore": 300}
+from ..core.content import ITEMS
+SELL = {**{k:v["sell"] for k,v in ITEMS.items()}, "stone": 5, "wood": 5, "copper": 60, "iron": 120, "gold_ore": 300}
 
 # Daily market "hot item": one crop / fish / artisan good sells +50% today.
 # Picked deterministically from the date (no save key needed) by ShopMixin.

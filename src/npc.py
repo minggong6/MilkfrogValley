@@ -5,11 +5,12 @@ in ``story_data.py`` (pure data); the Story mixin (systems/story_system.py)
 spawns scheduled villagers, runs heart events and attaches ``npc.game`` so
 dialogue / gifts can read the clock, weather and birthdays.
 """
+from functools import lru_cache
 import math
 import random
 import pygame
 from .settings import TILE
-from . import assets
+from .character_images import sprite, shadow
 from . import story_data as SD
 
 _DIR = {(0, 1): "down", (0, -1): "up", (-1, 0): "left", (1, 0): "right"}
@@ -37,25 +38,32 @@ NPC_DATA = {
                 "lines": SD.LINES["Luna"]["any"]},
 }
 
-LOOKS = {"Mira": ("ponytail", 7, 1), "Tomas": ("short", 0, 3), "Elya": ("bun", 2, 2),
-         "Luang Por": ("bald", 0, 3)}    # shaved head, as a monk should be
-for _n in SD.NEW_VILLAGERS:
-    LOOKS[_n] = SD.VILLAGERS[_n]["looks"]
-
+# Dialogue and relationship data keep the original identifiers. The same family
+# key serves map views, friend cards, the gallery and the dialogue portrait.
+_IMAGES = {
+    "Mira": "naitu", "Tomas": "naixiong", "Elya": "naidou_big", "Luang Por": "naishen",
+    "Fah": "naicha", "Somchai": "naiyu", "Kai": "naixiang", "Luna": "naitu_paint",
+}
 GIFT_POINTS = {"love": 60, "like": 35, "neutral": 15, "dislike": -20}
 
 
-def npc_skin(name):
-    return assets.SKIN_TONES[LOOKS.get(name, ("short", 0, 2))[2] % len(assets.SKIN_TONES)]
+def asset_key(name):
+    return _IMAGES.get(name, "naiwa")
 
 
+def speaker_key(message):
+    for name, key in _IMAGES.items():
+        if message.startswith((SD.display(name) + ":", name + ":", name + " ")):
+            return key
+    return None
+
+
+@lru_cache(maxsize=16)
 def npc_frames(name, arms=True):
-    """Walk frames; arms="umbrella" = one hand up, gripping an umbrella."""
-    style, hair_i, skin_i = LOOKS.get(name, ("short", 0, 2))
-    return assets.player_frames(npc_skin(name), style,
-                                assets.HAIR_COLORS[hair_i % len(assets.HAIR_COLORS)],
-                                NPC_DATA.get(name, {}).get("color", (160, 160, 170)),
-                                arms)
+    """Facing views for the existing gallery and story-system API."""
+    key = asset_key(name)
+    return {facing: [sprite(key, height=TILE, facing=facing)]
+            for facing in ("down", "right", "up", "left")}
 
 
 class NPC:
@@ -278,16 +286,15 @@ class NPC:
     umbrella = None
 
     def draw(self, surf, cam):
-        surf.blit(assets.shadow(), (self.x - cam.x - 13, self.y - cam.y + 4))
-        frame_i = int(self.anim_t) % 4 if self.moving else 0
-        bob = 0 if self.moving else int(math.sin(self.idle_t * 3) * 1.5)
-        pos = (self.x - TILE / 2 - cam.x, self.y - TILE / 2 - 12 - cam.y + bob)
-        if self.umbrella is None:
-            surf.blit(self.frames[self.dirname][frame_i], pos)
-        else:
-            self._draw_with_umbrella(surf, pos, frame_i)
-        hx = int(self.x - cam.x)
-        hy = int(self.y - cam.y - 30 + math.sin(self.idle_t * 2) * 2)
+        hx, feet = round(self.x - cam.x), round(self.y - cam.y) + 10
+        shadow(surf, hx, feet)
+        image = sprite(asset_key(self.name), self.idle_t, height=68, facing=self.dirname,
+                       motion="walk" if self.moving else "still")
+        body = image.get_rect(midbottom=(hx, feet))
+        if self.umbrella is not None:
+            self._draw_with_umbrella(surf, body)
+        surf.blit(image, body)
+        hy = body.top - (30 if self.umbrella is not None else 9)
         if self.react is not None:
             self._draw_react(surf, hx, hy - 10)
         elif self.event_ready:
@@ -307,32 +314,15 @@ class NPC:
             pygame.draw.circle(surf, (230, 90, 110), (hx + 3, hy), 3)
             pygame.draw.polygon(surf, (230, 90, 110), [(hx - 6, hy + 1), (hx + 6, hy + 1), (hx, hy + 8)])
 
-    def _draw_with_umbrella(self, surf, pos, frame_i):
-        """Walk frame with one hand up on the shaft; the canopy rides over the
-        head, leaning a touch toward the gripping hand. Seen from behind the
-        shaft is in FRONT of the villager, so it all goes under the body."""
-        from . import story_art
-        from .assets import chars
-        d = self.dirname
-        fr = npc_frames(self.name, "umbrella")[d][frame_i]
-        step = -1 if frame_i in (1, 3) else 0
-        hx, hy = chars.UMBRELLA_HAND[d]
-        hand = (int(pos[0] + hx), int(pos[1] + hy + step))
-        lean = {"down": 8, "up": 4, "left": -11, "right": 11}[d]
-        sway = int(round(math.sin(self.idle_t * 2.2 + self.x * 0.01)))
-        can = story_art.umbrella_canopy(self.umbrella)
-        top = (int(pos[0] + TILE / 2 + lean + sway), int(pos[1] + 1 + step))
-
-        def umbrella():
-            pygame.draw.line(surf, (96, 74, 62), (top[0], top[1] - 12), hand, 2)
-            surf.blit(can, (top[0] - can.get_width() // 2, top[1] - 20))
-        if d == "up":
-            umbrella()
-            surf.blit(fr, pos)
-            return
-        surf.blit(fr, pos)
-        umbrella()
-        pygame.draw.circle(surf, npc_skin(self.name), hand, 3)     # fingers over the shaft
+    def _draw_with_umbrella(self, surf, body):
+        """Keep the existing rain prop behind the character, clear of the face."""
+        from .story_art import umbrella_canopy
+        canopy = umbrella_canopy(self.umbrella)
+        dx = -1 if self.dirname == "left" else 1
+        x = body.centerx + 13 * dx
+        top = (x, body.top - 1)
+        pygame.draw.line(surf, (96, 74, 62), top, (x, body.centery + 8), 2)
+        surf.blit(canopy, canopy.get_rect(midbottom=top))
 
     def _draw_react(self, surf, hx, hy):
         """Gift reaction emote: love = big heart, like = music note,

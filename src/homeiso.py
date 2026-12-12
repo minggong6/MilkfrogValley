@@ -267,94 +267,21 @@ def top_lift(pl):
     return int(abs(math.sin(t2 * 22)) * 3 * math.exp(-t2 * 9))
 
 
-# seat-front distance from the seat centre per kind (tile units): the knees
-# land a touch PAST it, so the shins hang just clear of the seat's edge
-_SEAT_EDGE = {"chair": 0.30, "stool": 0.30, "piano_bench": 0.30, "bench": 0.34,
-              "sofa": 0.36, "armchair": 0.36}
-_KNEE_OVER = 0.06               # knees overhang the front edge (real sitting)
-_LEG_HALF = 0.062               # half-width of one leg, across the lap
-_LEG_GAP = 0.085                # leg centre offset from the body's mid-line
-# the trousers/shoes as lit 3D boxes: a notch lighter than the flat standing
-# sprite's PANTS/SHOE so the lap's top face and the shin sides still read
-_LEG_COL = (78, 68, 98)
-_SHOE_COL = (56, 48, 64)
-
-
-def _leg_boxes(sx, sy, st, f, kind):
-    """The seated legs as real tile-space boxes (thigh along the seat, shin
-    straight down in front of the knee, shoe on the floor): [(x0,y0,x1,y1,z0,
-    z1,color)], far leg first. `f` = the facing (unit grid vector)."""
-    knee = _SEAT_EDGE.get(kind, 0.30) + _KNEE_OVER
-    if f == (0, 1):
-        knee -= 0.06            # camera-facing sitters already slid forward
-    lx, ly = abs(f[1]), abs(f[0])               # lateral axis (toward camera = +)
-    # chibi shins are short: on a tall seat the feet dangle a little above the
-    # floor (cute, and it reads as SITTING); on low seats they rest on it
-    foot = max(0, st - 12)
-
-    def rect(a0, a1, b0, b1):
-        """Box spanning a0..a1 along the facing and b0..b1 across it."""
-        xs = [sx + f[0] * a + lx * b for a in (a0, a1) for b in (b0, b1)]
-        ys = [sy + f[1] * a + ly * b for a in (a0, a1) for b in (b0, b1)]
-        return min(xs), min(ys), max(xs), max(ys)
-
-    out = []
-    for side in (-1, 1):                         # -lateral leg is the far one
-        c = side * _LEG_GAP
-        b0, b1 = c - _LEG_HALF, c + _LEG_HALF
-        out.append(rect(knee - 0.11, knee + 0.06, b0 - 0.01, b1 + 0.01)
-                   + (foot, foot + 3, _SHOE_COL))
-        out.append(rect(knee - 0.09, knee, b0, b1) + (foot + 3, st, _LEG_COL))
-        out.append(rect(-0.04, knee, b0, b1) + (st, st + 4, _LEG_COL))
-    return out
-
-
-def _draw_leg_boxes(scr, ox, oy, boxes):
-    def P(a, b):
-        return proj(ox, oy, a, b)
-    for x0, y0, x1, y1, z0, z1, col in boxes:
-        isofurn._box(scr, P, x0, y0, x1, y1, z1 - z0, col, base=z0)
-
-
 def _sitter_ops(scr, ox, oy, p, sx, sy, st, kind="chair"):
-    """[(bbox, draw-fn), ...] ops for a seated player, slotted into the seat
-    piece's OWN depth-sorted parts: backrest behind the body, armrests / the
-    front edge over the hips. The pose follows the room's diagonals (see
-    chars._draw_seated): an upper-body sprite on top of 3D leg boxes. When the
-    player faces AWAY ('up'/'left') the legs hang on the FAR side, so they are
-    a separate op that sorts before the seat -- the seat hides the shins and
-    only the feet peek out underneath.
-    Each fn carries a .role ('body' / 'legs' / 'ghost') for tests & callers."""
+    """Place the complete character cutout between cushion and armrests."""
     d = ("up" if p.fy < 0 else "down" if p.fy > 0
          else "left" if p.fx < 0 else "right")
-    fx = 1 if d == "right" else -1 if d == "left" else 0
-    fy = 1 if d == "down" else -1 if d == "up" else 0
+    fx, fy = p.fx, p.fy
     isx, isy = proj(ox, oy, sx, sy)
-    top_left = (isx - chars.seated_frames(p.appearance)[d].get_width() // 2,
-                isy - st - chars.SEATED_HIP_Y)
-    legs = _leg_boxes(sx, sy, st, (fx, fy), kind)
+    torso = chars.seated_frames(p.appearance)[d]
+    top_left = (isx - torso.get_width() // 2, isy - st - chars.SEATED_HIP_Y)
     away = d in ("up", "left")
 
     def body():
-        if not away:                            # lap + shins in front: under the
-            _draw_leg_boxes(scr, ox, oy, legs)  # torso, which then rests its
-        scr.blit(chars.seated_frames(p.appearance)[d], top_left)   # hands on them
+        scr.blit(torso, top_left)
+
     body.role = "body"
     ops = []
-    if away:
-        def legs_fn():
-            _draw_leg_boxes(scr, ox, oy, legs)
-        legs_fn.role = "legs"
-        # the shins' real box, clipped at the seat's front edge so every seat
-        # part sorts in front of it (the far chair legs too)
-        edge = _SEAT_EDGE.get(kind, 0.30)
-        knee = edge + _KNEE_OVER
-        w = _LEG_GAP + _LEG_HALF + 0.01
-        if fy:
-            lb = (sx - w, sy - knee - 0.07, sx + w, sy - edge)
-        else:
-            lb = (sx - knee - 0.07, sy - w, sx - edge, sy + w)
-        ops.append((lb + (0, st), legs_fn))
     # the body sits ON the cushion (z starts at the seat top, so the cushion
     # cleanly z-sorts below it).
     # small leggy seats: the sitter's box must OVERLAP the thin legs (so they sort
@@ -426,7 +353,7 @@ def _ghost_frame(appearance, d, fill_a=176, line_a=190):
         edge.to_surface(img, setcolor=(44, 34, 58, line_a), unsetcolor=None)
         for i, k in enumerate(GHOST_FADE):         # soft fade into the seat
             img.fill((255, 255, 255, int(255 * k)),
-                     pygame.Rect(0, GHOST_CUT - 1 - i, w, 1),
+                     pygame.Rect(0, cut.h - 1 - i, w, 1),
                      special_flags=pygame.BLEND_RGBA_MULT)
         mask = pygame.mask.from_surface(src).overlap_mask(
             pygame.mask.Mask(cut.size, fill=True), (0, 0))
@@ -562,6 +489,27 @@ def draw_room(game, build=False, players=True):
             isofurn.draw(scr, Pf, pl.gx, pl.gy, fw, fh, pl.kind, pl.color,
                          pl.rot, on=pl.on)
 
+    # Two farmers can share a tile after sleep. Separate only the drawn
+    # silhouettes so a co-op partner never disappears behind the first one.
+    shifts = {}
+    if players and len(game.players) == 2 and not any(
+            getattr(p, "sitting", None) for p in game.players):
+        a, b = game.players
+        x1, y1 = Pf(a.x / 48, a.y / 48)
+        x2, y2 = Pf(b.x / 48, b.y / 48)
+        overlap = max(0, 44 - abs(x1 - x2)) * max(0, 1 - abs(y1 - y2) / 38)
+        nudge = round(overlap / 2) * (1 if x1 > x2 else -1)
+        shifts = {id(a): nudge, id(b): -nudge}
+
+    if not build:
+        from .wood import panel, text, CREAM
+        # The two warp cells lie on the room's lower left rim.
+        for w in area.warps:
+            outline(scr, ox, oy, w["gx"], w["gy"], 1, 1, "#ffee90", 2, "#c06436")
+        dx, dy = Pf(7, 9)
+        r = panel(scr, (dx-117, dy+16, 133, 39), "green")
+        text(scr, "出门去农场", r.center, 17, CREAM, "center", True)
+
     # soft contact shadows under every solid piece + the players, drawn over
     # the rugs but under the furniture itself. pygame.draw on a SRCALPHA layer
     # WRITES alpha (no blending), so overlapping shadows never double-darken.
@@ -583,7 +531,7 @@ def draw_room(game, build=False, players=True):
                 continue                # seated: the furniture's shadow covers it
             pt = proj(ox, oy, p.x / 48.0, p.y / 48.0)
             pygame.draw.ellipse(sh, (24, 20, 34, 44),
-                                (pt[0] - 10, pt[1] - 5, 20, 10))
+                                (pt[0] - 10 + shifts.get(id(p), 0), pt[1] - 5, 20, 10))
     scr.blit(sh, (0, 0))
 
     # players seated on furniture are rendered INSIDE their seat's part list
@@ -664,7 +612,7 @@ def draw_room(game, build=False, players=True):
         gx, gy, kind, col, fw, fh, lay, obj, rot = it
         if lay == "player":
             isx, isy = proj(ox, oy, gx, gy)     # feet -> same iso point, no shift
-            obj.draw(scr, _Cam(obj.x - isx, obj.y - isy))
+            obj.draw(scr, _Cam(obj.x - isx - shifts.get(id(obj), 0), obj.y - isy))
         elif lay == "group":
             # merged seats: sitters are depth-sorted INTO the group's parts,
             # exactly like a single piece (away-facing bodies behind the

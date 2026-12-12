@@ -2,35 +2,32 @@
 character creator (cream card, wooden rim, folded ribbon title, gold row
 highlight), plus text helpers that keep labels optically centred.
 
-Every full-screen page / modal panel should draw with these so the whole game
-reads as one set.  The in-world HUD (clock card, hotbar, minimap) keeps its
-dark-plum cards; only panels you *open* are parchment.
-
-Nothing here imports game modules, so any file may import it.
+Common panels use the same pixel-art frames as the farm and title screen.
 """
 import math
 import pygame
+from . import wood
 
 # ---- palette --------------------------------------------------------------
-WOOD = (138, 94, 64)
-WOOD_DK = (104, 68, 46)
+WOOD = (146, 75, 36)
+WOOD_DK = (80, 45, 32)
 CREAM = (250, 238, 212)
 CREAM_HI = (255, 250, 238)
-WELL = (240, 224, 194)          # recessed parchment: value boxes, list rows, tracks
-WELL_LINE = (214, 190, 160)     # thin rules / well outlines
+WELL = (249, 210, 143)          # recessed parchment: value boxes, list rows, tracks
+WELL_LINE = (198, 137, 70)     # thin rules / well outlines
 INK = (74, 44, 36)              # main text on parchment
 INK_SOFT = (128, 92, 70)        # secondary text
 INK_FAINT = (176, 150, 128)     # placeholders / disabled
 SPROUT = (92, 150, 70)          # markers, section heads
 LEAF = (122, 182, 92)           # progress fills / ON
-GOLD_RIM = (214, 160, 70)       # selection rim
-HILITE = (252, 226, 164)        # selection band
+GOLD_RIM = (190, 100, 41)       # selection rim
+HILITE = (255, 205, 99)        # selection band
 WARN = (196, 72, 60)
 GOLD_TXT = (170, 116, 30)       # gold amounts on parchment
 HEART = (228, 128, 150)
 RIBBON = (250, 236, 206)
 RIBBON_LINE = (196, 140, 100)
-RIBBON_TAIL = (206, 150, 110)
+RIBBON_TAIL = (179, 88, 41)
 P_COL = [(206, 92, 80), (78, 118, 200)]   # player 1 / player 2 accents
 
 CONTINUE_HINT = "SPACE / RETURN  -  continue"
@@ -131,12 +128,8 @@ def card_surface(w, h, radius=18):
     s = _CACHE.get(key)
     if s is None:
         s = pygame.Surface((w + 8, h + 10), pygame.SRCALPHA)
-        pygame.draw.rect(s, (40, 20, 30, 90), (7, 9, w, h), border_radius=radius)   # shadow
-        pygame.draw.rect(s, WOOD, (4, 2, w, h), border_radius=radius)                # rim
-        pygame.draw.rect(s, WOOD_DK, (4, 2, w, h), 2, border_radius=radius)
-        ir = max(4, radius - 5)
-        pygame.draw.rect(s, CREAM, (11, 9, w - 14, h - 14), border_radius=ir)
-        pygame.draw.rect(s, CREAM_HI, (19, 13, w - 30, 4), border_radius=2)          # sheen
+        wood.bevel(s, (7, 9, w, h), (40, 20, 30, 90), 5)
+        wood.panel(s, (4, 2, w, h))
         _CACHE[key] = s
     return s
 
@@ -174,8 +167,7 @@ def ribbon(surf, fnt, title, center, color=INK):
                    (rib.right - 4, ry + rh + 6), (rib.right + 22, ry + rh + 6),
                    (rib.right + 12, ry + rh // 2 + 6)]
         pygame.draw.polygon(surf, RIBBON_TAIL, pts)
-    pygame.draw.rect(surf, RIBBON, rib, border_radius=6)
-    pygame.draw.rect(surf, RIBBON_LINE, rib, 2, border_radius=6)
+    wood.panel(surf, rib, "wood")
     blit_text(surf, fnt, title, color, rib.center)
     return rib
 
@@ -194,8 +186,8 @@ def modal(surf, rect, title=None, title_font=None, dim_alpha=None):
 
 def well(surf, rect, hot=False, radius=8):
     """Recessed parchment box (value boxes, list rows, input fields)."""
-    pygame.draw.rect(surf, CREAM_HI if hot else WELL, rect, border_radius=radius)
-    pygame.draw.rect(surf, GOLD_RIM if hot else WELL_LINE, rect, 2, border_radius=radius)
+    wood.bevel(surf,rect,GOLD_RIM if hot else WELL_LINE)
+    wood.bevel(surf,pygame.Rect(rect).inflate(-4,-4),CREAM_HI if hot else WELL)
 
 
 def row_cursor(surf, band, t=0.0):
@@ -224,14 +216,8 @@ def button(surf, rect, label, selected=False, fnt=None, t=0.0):
     """Parchment button with a wooden rim (the title menu's look, static)."""
     rect = pygame.Rect(rect)
     fnt = fnt or font(18, True)
-    sh = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
-    pygame.draw.rect(sh, (40, 20, 30, 80), sh.get_rect(), border_radius=12)
-    surf.blit(sh, (rect.x + 2, rect.y + 4))
-    pygame.draw.rect(surf, WOOD, rect, border_radius=12)
-    face = (255, 224, 150) if selected else CREAM
-    inner = rect.inflate(-6, -6)
-    pygame.draw.rect(surf, face, inner, border_radius=9)
-    pygame.draw.rect(surf, CREAM_HI, (inner.x + 5, inner.y + 3, inner.w - 10, 3), border_radius=2)
+    wood.bevel(surf,rect.move(0,3),WOOD_DK)
+    wood.panel(surf,rect,"active" if selected else "paper")
     blit_text(surf, fnt, label, INK if selected else (110, 78, 60), rect.center)
     return rect
 
@@ -242,8 +228,8 @@ def tabs(surf, rects, labels, active, fnt_sizes=(16, 14, 13, 12, 11, 10), t=0.0)
     for i, (r, lab) in enumerate(zip(rects, labels)):
         r = pygame.Rect(r)
         on = i == active
-        pygame.draw.rect(surf, WOOD, r, border_radius=8)
-        pygame.draw.rect(surf, (255, 224, 150) if on else WELL, r.inflate(-4, -4), border_radius=6)
+        wood.bevel(surf,r,WOOD)
+        wood.bevel(surf,r.inflate(-4,-4),HILITE if on else WELL)
         f = fit_font(lab, r.w - 10, fnt_sizes, bold=True)
         blit_text(surf, f, ellipsize(f, lab, r.w - 8), INK if on else INK_SOFT, r.center)
 

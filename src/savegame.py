@@ -3,12 +3,11 @@ r"""JSON save/load for game progress and settings -- crash-safe and update-safe.
 WHERE SAVES LIVE
 ----------------
 Saves are stored in a stable per-user folder OUTSIDE the game directory:
-  Windows : %APPDATA%\HarvestDuo\
-  Linux   : ~/.local/share/HarvestDuo/   (or $XDG_DATA_HOME)
+  Windows : %APPDATA%\NaiwaValley-0.4\
+  Linux   : ~/.local/share/NaiwaValley-0.4/   (or $XDG_DATA_HOME)
 This is the important fix: updating or replacing the game folder can no longer
 wipe your progress, because the save isn't inside the game folder anymore.
-The first time this version runs, any old save sitting next to main.py is
-migrated into the new folder automatically (one time only).
+First launch imports a copy of the previous Naiwa Valley farm.
 
 FILES
 -----
@@ -35,7 +34,7 @@ def _user_dir():
     if not base:
         base = os.environ.get("XDG_DATA_HOME") or \
             os.path.join(os.path.expanduser("~"), ".local", "share")
-    d = os.path.join(base, "HarvestDuo")
+    d = os.path.join(base, "NaiwaValley-0.4")
     try:
         os.makedirs(d, exist_ok=True)
         return d
@@ -53,23 +52,22 @@ SETTINGS_PATH = os.path.join(_DIR, "settings.json")
 
 
 def _migrate_once():
-    """Move a pre-existing in-folder save into the new location, exactly once."""
-    if _DIR == _GAME_ROOT:
-        return                                             # nowhere to migrate from
+    """Copy the newest available farm without sharing a writable slot."""
     marker = os.path.join(_DIR, ".migrated")
-    if os.path.exists(marker):
+    if _DIR == _GAME_ROOT or os.path.exists(marker):
         return
-    for name, dst in (("savegame.json", SAVE_PATH), ("settings.json", SETTINGS_PATH)):
-        old = os.path.join(_GAME_ROOT, name)
-        try:
-            if os.path.exists(old) and not os.path.exists(dst):
-                shutil.copy2(old, dst)
-        except Exception:
-            pass
+    previous = os.path.join(os.path.dirname(_DIR), "NaiwaValley-0.3")
+    if not any(os.path.isfile(os.path.join(previous, name))
+               for name in ("savegame.json", "savegame.bak", "settings.json")):
+        previous = os.path.join(os.path.dirname(_DIR), "NaiwaValley")
     try:
+        for dst in (SAVE_PATH, BAK_PATH, SETTINGS_PATH):
+            old = os.path.join(previous, os.path.basename(dst))
+            if os.path.isfile(old) and not os.path.exists(dst):
+                shutil.copy2(old, dst)
         with open(marker, "w", encoding="utf-8") as f:
             f.write("ok")
-    except Exception:
+    except OSError:
         pass
 
 

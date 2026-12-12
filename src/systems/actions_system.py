@@ -239,7 +239,8 @@ class ActionsMixin:
         disc = p.skills.energy_discount(tool)
         if tool == "pickaxe" and hasattr(p, "buff"):
             disc += p.buff("mining") * 0.5      # Miner's Pie: lighter swings too
-        return max(1, round(TOOL_ENERGY * (1 - min(0.8, disc))))
+        amount = max(1, round(TOOL_ENERGY * (1 - min(0.8, disc))))
+        return amount * .5 if self.guest_buff(self.players.index(p), "calm") else amount
 
     # ---------- anniversary cabana (hidden two-player gift) ----------
     def _near_anniv_cabana(self, p, anniv):
@@ -442,6 +443,10 @@ class ActionsMixin:
                     self.dialogue_text = npc.talk()
                     self._talk_reward(p, npc)
                     self.state = "dialogue"
+                if self.state == "dialogue":
+                    from ..npc import asset_key
+                    from ..character_images import reaction
+                    self.trigger_meme(reaction(asset_key(npc.name)), "打个招呼，怎么还附送表情包啊！")
                 return
 
         # 1b) town quest board -> accept / turn in fetch quests
@@ -666,11 +671,21 @@ class ActionsMixin:
                 else:
                     self.ui.log("Place a sprinkler on open farm ground.")
                 return
+            if name == "loofah_soup" and p.inv.remove(name):
+                p.energy = MAX_ENERGY
+                p.trigger_item_use(name, "drink", .6)
+                self.trigger_meme("calm_down", "孩子，你肝火太旺，喝点丝瓜汤降降火吧！")
+                return
             if name.startswith("seed:"):
                 crop_name = name.split(":", 1)[1]
                 if key in self.world.tilled and key not in self.world.crops:
-                    if CROPS[crop_name]["season"] == self.time.season:
+                    from ..crops import VALLEY
+                    if crop_name in VALLEY or CROPS[crop_name]["season"] == self.time.season:
                         self.world.crops[key] = Crop(crop_name)
+                        from .. import weather
+                        if key in self.world.watered or weather.waters(self.weather):
+                            self.world.crops[key].watered = True
+                            self.world.watered.add(key)
                         p.inv.remove(name, 1)
                         p.trigger_item_use(name, "sow", 0.5)
                         self.parts.dust(tgx * TILE + TILE / 2, tgy * TILE + TILE / 2, n=4)
@@ -694,6 +709,7 @@ class ActionsMixin:
                 if area.name == AREA_FARM and area.tile(gx, gy) in (GRASS, GRASS2, DIRT, PATH) \
                         and not area.is_solid(gx, gy) and k not in self.world.tilled:
                     self.world.tilled.add(k)
+                    self.emit("valley_tilled", p=p)
                     self.parts.dust(gx * TILE + TILE / 2, gy * TILE + TILE / 2, n=4)
                     tilled_any = True
             if tilled_any:
@@ -755,6 +771,9 @@ class ActionsMixin:
                 area.trees.discard(tgt)
                 tier = p.tool_tiers.get("axe", 0)
                 amount = 3 + tier + int(p.skills.foraging_luck * 3)
+                if self.guest_buff(idx, "chop"):
+                    p.swing = .14
+                    amount *= 2
                 p.inv.add("wood", amount)
                 self.parts.chips(cx, cy, color=(110, 80, 50))
                 pt = getattr(self.parts, "petal", None)

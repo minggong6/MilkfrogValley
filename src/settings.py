@@ -5,7 +5,7 @@ TILE = 48                      # pixel size of one tile
 SCREEN_W = 1280
 SCREEN_H = 720
 FPS = 60
-TITLE = "Harvest Duo - Co-op Farm (Stardew-style)"
+TITLE = "奶娃谷物语  ·  Naiwa Valley  0.4"
 
 # ---- Colors (soft pastel scheme) ----
 BLACK = (0, 0, 0)
@@ -36,7 +36,7 @@ COL_SAND2 = (224, 204, 150)     # damp sand near the tideline
 
 # ---- Time ----
 # Real seconds per in-game 10-minute step
-SECONDS_PER_STEP = 1.4
+SECONDS_PER_STEP = 2.0
 DAY_START_MIN = 6 * 60          # 06:00
 DAY_END_MIN = 26 * 60           # 02:00 next day -> forced sleep
 DAYS_PER_SEASON = 28
@@ -68,7 +68,7 @@ import pygame
 P1_KEYS = {
     "up": pygame.K_w, "down": pygame.K_s, "left": pygame.K_a, "right": pygame.K_d,
     "action": pygame.K_SPACE, "prev": pygame.K_q, "next": pygame.K_e,
-    "emote": pygame.K_f,
+    "emote": pygame.K_r,
 }
 P2_KEYS = {
     "up": pygame.K_UP, "down": pygame.K_DOWN, "left": pygame.K_LEFT, "right": pygame.K_RIGHT,

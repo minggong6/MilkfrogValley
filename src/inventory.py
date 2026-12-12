@@ -31,7 +31,11 @@ class Inventory:
         # room and spill into the backpack afterwards.
         self.hotbar_order = [("tool", t) for t in TOOLS]
         # starting seeds
-        self.add("seed:parsnip", 15)
+        self.add("seed:carrot", 8)
+        self.add("seed:strawberry", 3)
+        self.add("seed:sunflower", 2)
+        self.hotbar_order.insert(2, self.hotbar_order.pop(3))
+        self.hotbar_order.insert(3, self.hotbar_order.pop(6))
 
     # ---- items ----
     def add(self, item_id, qty=1):
@@ -174,4 +178,5 @@ class Inventory:
 
 # display-name overrides for ids whose generic name would be ambiguous (the
 # premium sprinkler would otherwise read "Sprinkler2")
-ITEM_LABELS = {"sprinkler2": "Premium Sprinkler"}
+from .core.content import ITEMS
+ITEM_LABELS = {"sprinkler2": "Premium Sprinkler", **{k:v["label"] for k,v in ITEMS.items()}}

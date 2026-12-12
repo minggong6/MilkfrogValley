@@ -1,0 +1,7 @@
+{
+  "carrot": {"label":"胡萝卜", "grow":2, "seed":10, "sell":25, "color":[255,129,42]},
+  "tomato": {"label":"番茄", "grow":3, "seed":20, "sell":50, "color":[228,68,53]},
+  "strawberry": {"label":"草莓", "grow":4, "seed":30, "sell":85, "color":[240,80,112]},
+  "sunflower": {"label":"向日葵", "grow":3, "seed":25, "sell":65, "color":[255,194,43]},
+  "naiwa_fruit": {"label":"奶娃果", "grow":5, "seed":50, "sell":150, "color":[255,205,67]}
+}

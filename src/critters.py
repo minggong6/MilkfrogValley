@@ -1,11 +1,7 @@
-"""Cute, detailed animal sprites (outlined + soft-shaded + big shiny eyes),
-shared by farm livestock (animals.py) and forest creatures (entities.py).
-
-Side-view, drawn around a centre (cx, cy); `fl` is +1 facing right / -1 left;
-`col` is the base body colour. The bear stands on two legs.
-"""
+"""Naiwa livestock portraits plus wildlife and forest encounter sprites."""
 import math
 import pygame
+from .character_images import portrait
 
 
 def _lt(c, f=1.16):
@@ -36,130 +32,6 @@ def _eye(s, cx, cy, r=3, look=1):
     pygame.draw.circle(s, (32, 26, 28), (int(cx), int(cy)), r)
     pygame.draw.circle(s, (255, 255, 255), (int(cx - look), int(cy - r * 0.45)), max(1, int(r * 0.5)))
     pygame.draw.circle(s, (255, 255, 255), (int(cx + look * 0.7), int(cy + r * 0.4)), 1)
-
-
-def _d_chicken(s, cx, cy, sz, fl, col=(248, 248, 246)):
-    ol = (118, 120, 128); dk = _dk(col, 0.9); lt = _lt(col, 1.04); foot = (236, 152, 44)
-    for lx in (-0.22, 0.24):
-        fx = cx + lx * sz
-        pygame.draw.line(s, foot, (fx, cy + sz * 0.72), (fx, cy + sz * 1.0), 3)
-        for tt in (-0.2, 0, 0.2):
-            pygame.draw.line(s, foot, (fx, cy + sz * 1.0), (fx + tt * sz + fl * 0.06 * sz, cy + sz * 1.14), 2)
-    for i, a in enumerate((0.0, 0.2, 0.4)):
-        _opoly(s, [(cx - fl * sz * 0.6, cy - sz * 0.1), (cx - fl * (sz * 1.32), cy - sz * (0.26 + a)),
-                   (cx - fl * sz * 0.55, cy - sz * 0.45)], dk if i % 2 else col, 1, ol)
-    _oell(s, (cx - sz, cy - sz * 0.85, sz * 2.0, sz * 1.7), col, 2, ol)
-    pygame.draw.ellipse(s, lt, (cx - sz * 0.7, cy - sz * 0.78, sz * 1.1, sz * 0.72))
-    _oell(s, (cx - sz * 0.12, cy - sz * 0.28, sz * 0.98, sz * 0.9), col, 2, ol)
-    for k in range(3):
-        pygame.draw.arc(s, ol, (cx - sz * 0.02 + k * sz * 0.18, cy - sz * 0.18, sz * 0.5, sz * 0.72), 1.1, 2.7, 1)
-    hx, hy = cx + fl * sz * 0.55, cy - sz * 0.62
-    for i in range(3):
-        _ocirc(s, (hx - fl * sz * 0.2 + i * fl * sz * 0.18, hy - sz * 0.58), sz * 0.17, (226, 74, 74), 1)
-    _ocirc(s, (hx, hy), sz * 0.64, col, 2, ol)
-    _ocirc(s, (hx + fl * sz * 0.22, hy + sz * 0.5), sz * 0.14, (226, 74, 74), 1)
-    _opoly(s, [(hx + fl * sz * 0.46, hy - sz * 0.06), (hx + fl * sz * 0.98, hy + sz * 0.06),
-               (hx + fl * sz * 0.46, hy + sz * 0.22)], (242, 170, 50), 1)
-    pygame.draw.line(s, (196, 128, 30), (hx + fl * sz * 0.46, hy + sz * 0.08), (hx + fl * sz * 0.92, hy + sz * 0.06), 1)
-    _eye(s, hx + fl * sz * 0.1, hy - sz * 0.04, 3, look=fl)
-    _eye(s, hx + fl * sz * 0.42, hy - sz * 0.04, 3, look=fl)
-
-
-def _d_cow(s, cx, cy, sz, fl, col=(244, 242, 238)):
-    ol = (120, 116, 116); spot = (58, 52, 54); pink = (244, 178, 188); hoof = (54, 48, 50)
-    for lx in (-0.55, -0.24, 0.24, 0.55):
-        x = cx + lx * sz
-        _oell(s, (x - sz * 0.13, cy + sz * 0.35, sz * 0.26, sz * 0.62), col, 2, ol)
-        pygame.draw.ellipse(s, hoof, (x - sz * 0.13, cy + sz * 0.86, sz * 0.26, sz * 0.16))
-    pygame.draw.line(s, ol, (cx - fl * sz * 0.95, cy - sz * 0.1), (cx - fl * sz * 1.25, cy + sz * 0.55), 2)
-    _ocirc(s, (cx - fl * sz * 1.25, cy + sz * 0.6), sz * 0.16, spot, 1)
-    _oell(s, (cx - sz * 1.02, cy - sz * 0.62, sz * 2.0, sz * 1.3), col, 2, ol)
-    pygame.draw.ellipse(s, _lt(col, 1.04), (cx - sz * 0.8, cy - sz * 0.55, sz * 1.3, sz * 0.5))
-    for ox, oy, rr in ((-sz * 0.45, sz * 0.12, sz * 0.34), (sz * 0.3, -sz * 0.1, sz * 0.28), (sz * 0.0, sz * 0.4, sz * 0.22)):
-        pygame.draw.ellipse(s, spot, (cx + ox - rr, cy + oy - rr * 0.75, rr * 2, rr * 1.5))
-    hx, hy = cx + fl * sz * 0.78, cy - sz * 0.3
-    for ex in (-0.5, 0.28):
-        _opoly(s, [(hx + fl * sz * ex, hy - sz * 0.2), (hx + fl * sz * (ex - 0.18), hy - sz * 0.6),
-                   (hx + fl * sz * (ex + 0.18), hy - sz * 0.32)], col, 1, ol)
-    for ex in (-0.22, 0.2):
-        _opoly(s, [(hx + fl * sz * ex, hy - sz * 0.42), (hx + fl * sz * (ex + fl * 0.04), hy - sz * 0.74),
-                   (hx + fl * sz * (ex + 0.14), hy - sz * 0.42)], (238, 226, 198), 1)
-    _ocirc(s, (hx, hy), sz * 0.62, col, 2, ol)
-    # black patch on the head (sits around the back eye, like a real cow)
-    pygame.draw.ellipse(s, spot, (hx - fl * sz * 0.06 - sz * 0.33, hy - sz * 0.46, sz * 0.66, sz * 0.52))
-    pygame.draw.ellipse(s, spot, (hx - fl * sz * 0.44, hy - sz * 0.5, sz * 0.26, sz * 0.24))  # smaller dab near ear
-    _oell(s, (hx + fl * sz * 0.05, hy + sz * 0.12, sz * 0.66, sz * 0.5), pink, 1)
-    for nx in (0.2, 0.45):
-        pygame.draw.circle(s, (150, 96, 104), (int(hx + fl * sz * nx), int(hy + sz * 0.32)), 2)
-    _eye(s, hx + fl * sz * 0.08, hy - sz * 0.06, 3, look=fl)
-    _eye(s, hx + fl * sz * 0.42, hy - sz * 0.08, 3, look=fl)
-
-
-def _d_sheep(s, cx, cy, sz, fl, col=(246, 246, 250)):
-    ol = (160, 160, 168); wool = col; face = (74, 68, 76); leg = (78, 72, 78)
-    for lx in (-0.4, -0.14, 0.16, 0.42):
-        x = cx + lx * sz
-        pygame.draw.line(s, leg, (x, cy + sz * 0.42), (x, cy + sz * 0.95), 3)
-        pygame.draw.line(s, (44, 40, 44), (x, cy + sz * 0.88), (x, cy + sz * 1.0), 4)
-    # fluffy wool body = a cluster of soft bumps
-    for bx, by, rr in ((-0.55, 0.02, 0.5), (-0.22, -0.2, 0.55), (0.2, -0.18, 0.55),
-                       (0.52, 0.04, 0.46), (-0.32, 0.26, 0.42), (0.08, 0.3, 0.46),
-                       (0.38, 0.26, 0.4), (0.0, 0.02, 0.6)):
-        _ocirc(s, (cx + bx * sz, cy + by * sz), rr * sz, wool, 2, ol)
-    hx, hy = cx + fl * sz * 0.78, cy - sz * 0.08
-    for ex in (-0.32, 0.24):
-        _oell(s, (hx + fl * sz * ex - sz * 0.1, hy + sz * 0.02, sz * 0.22, sz * 0.34),
-              _dk(face, 0.86), 1, _dk(face, 0.6))
-    _ocirc(s, (hx, hy), sz * 0.4, face, 2, _dk(face, 0.6))
-    _ocirc(s, (hx - fl * sz * 0.16, hy - sz * 0.34), sz * 0.24, wool, 1, ol)   # forelock
-    _eye(s, hx + fl * sz * 0.08, hy - sz * 0.02, 3, look=fl)
-    _eye(s, hx + fl * sz * 0.3, hy - sz * 0.02, 3, look=fl)
-
-
-def _d_duck(s, cx, cy, sz, fl, col=(250, 246, 224)):
-    ol = (158, 150, 116); body = col; bill = (244, 178, 54)
-    foot = (236, 152, 44); wing = _dk(col, 0.9)
-    for lx in (-0.12, 0.18):
-        fx = cx + lx * sz
-        pygame.draw.line(s, foot, (fx, cy + sz * 0.55), (fx, cy + sz * 0.86), 3)
-        _opoly(s, [(fx - sz * 0.2, cy + sz * 0.92), (fx + sz * 0.24, cy + sz * 0.92),
-                   (fx, cy + sz * 0.78)], foot, 1)
-    _opoly(s, [(cx - fl * sz * 0.7, cy - sz * 0.08), (cx - fl * sz * 1.18, cy - sz * 0.38),
-               (cx - fl * sz * 0.6, cy - sz * 0.42)], body, 1, ol)               # tail
-    _oell(s, (cx - sz * 0.88, cy - sz * 0.52, sz * 1.74, sz * 1.28), body, 2, ol)
-    _oell(s, (cx - sz * 0.34, cy - sz * 0.26, sz * 0.88, sz * 0.62), wing, 1, ol)
-    hx, hy = cx + fl * sz * 0.72, cy - sz * 0.72
-    pygame.draw.line(s, body, (cx + fl * sz * 0.46, cy - sz * 0.2), (hx, hy), max(3, int(sz * 0.5)))
-    _ocirc(s, (hx, hy), sz * 0.46, body, 2, ol)
-    _opoly(s, [(hx + fl * sz * 0.2, hy - sz * 0.06), (hx + fl * sz * 0.88, hy + sz * 0.02),
-               (hx + fl * sz * 0.2, hy + sz * 0.24)], bill, 1, _dk(bill, 0.7))
-    _eye(s, hx + fl * sz * 0.12, hy - sz * 0.06, 2, look=fl)
-
-
-def _d_goat(s, cx, cy, sz, fl, col=(224, 208, 180)):
-    ol = _dk(col, 0.5); belly = _lt(col, 1.12); leg = _dk(col, 0.7); hoof = (54, 48, 50)
-    horn = (214, 204, 184); beard = (240, 236, 226)
-    for lx in (-0.5, -0.22, 0.24, 0.5):
-        x = cx + lx * sz
-        pygame.draw.line(s, leg, (x, cy + sz * 0.3), (x, cy + sz * 1.0), 4)
-        pygame.draw.line(s, hoof, (x, cy + sz * 0.9), (x, cy + sz * 1.04), 5)
-    _opoly(s, [(cx - fl * sz * 0.9, cy - sz * 0.3), (cx - fl * sz * 1.12, cy - sz * 0.56),
-               (cx - fl * sz * 0.68, cy - sz * 0.46)], col, 1, ol)               # tail
-    _oell(s, (cx - sz * 0.94, cy - sz * 0.5, sz * 1.82, sz * 1.0), col, 2, ol)
-    pygame.draw.ellipse(s, belly, (cx - sz * 0.55, cy - sz * 0.08, sz * 1.0, sz * 0.4))
-    hx, hy = cx + fl * sz * 0.84, cy - sz * 0.3
-    _opoly(s, [(hx - fl * sz * 0.3, hy - sz * 0.08), (hx - fl * sz * 0.64, hy + sz * 0.06),
-               (hx - fl * sz * 0.26, hy + sz * 0.18)], col, 1, ol)               # ear
-    for ho in (0.0, 0.16):
-        pygame.draw.line(s, horn, (hx + fl * sz * ho, hy - sz * 0.4),
-                         (hx - fl * sz * (0.22 - ho), hy - sz * 0.84), 3)         # horns
-    _ocirc(s, (hx, hy), sz * 0.5, col, 2, ol)
-    _oell(s, (hx + fl * sz * 0.04, hy + sz * 0.06, sz * 0.62, sz * 0.46), belly, 1, ol)
-    pygame.draw.circle(s, (90, 72, 70), (int(hx + fl * sz * 0.5), int(hy + sz * 0.22)), 2)
-    _opoly(s, [(hx + fl * sz * 0.08, hy + sz * 0.42), (hx + fl * sz * 0.32, hy + sz * 0.42),
-               (hx + fl * sz * 0.2, hy + sz * 0.8)], beard, 1, _dk(beard, 0.7))   # goatee
-    _eye(s, hx + fl * sz * 0.12, hy - sz * 0.04, 3, look=fl)
-    _eye(s, hx + fl * sz * 0.4, hy - sz * 0.04, 3, look=fl)
 
 
 def _d_bear(s, cx, cy, sz, fl, col):       # BIPEDAL -- stands on two legs
@@ -323,11 +195,11 @@ def _render(fn, s, cx, cy, sz, fl, col):
 
 
 def chicken(s, cx, cy, sz, fl, col=(248, 248, 246)):
-    _render(_d_chicken, s, cx, cy, sz, fl, col)
+    farm_animal(s, cx, cy, sz, fl, "chicken", col)
 
 
 def cow(s, cx, cy, sz, fl, col=(244, 242, 238)):
-    _render(_d_cow, s, cx, cy, sz, fl, col)
+    farm_animal(s, cx, cy, sz, fl, "cow", col)
 
 
 def wildman(s, cx, cy, sz, fl, col=(150, 122, 92)):
@@ -341,16 +213,17 @@ def draw_beast(s, cx, cy, sz, fl, shape, col):
     _render(_BEASTS.get(shape, _d_bear), s, cx, cy, sz, fl, col)
 
 
-# registry-driven farm livestock: animals.py picks the sprite by `shape`
-_FARM = {"chicken": _d_chicken, "cow": _d_cow,
-         "sheep": _d_sheep, "duck": _d_duck, "goat": _d_goat}
+# Keep saved livestock kinds and their economic rules independent of the art.
+FARM_IMAGES = {"chicken": "naiji", "duck": "naiji", "sheep": "naitu",
+               "goat": "naitu", "cow": "niulai", "pig": "naizhu"}
 
 
 def farm_animal(s, cx, cy, sz, fl, shape, col=None):
-    fn = _FARM.get(shape, _d_chicken)
-    if col is None:
-        col = fn.__defaults__[-1]          # each _d_* has its colour as last default
-    _render(fn, s, cx, cy, sz, fl, col)
+    """Gallery thumbnails. In the barn Animal.draw handles motion and shadows."""
+    pic = portrait(FARM_IMAGES[shape], size=round(sz * 3.3))
+    if fl < 0:
+        pic = pygame.transform.flip(pic, True, False)
+    s.blit(pic, pic.get_rect(midbottom=(round(cx), round(cy + sz))))
 
 
 # =============================================================================

@@ -37,7 +37,8 @@ class SaveMixin:
         # global single-purpose hotkeys (same set menu._reserved_keys refuses):
         # a settings.json from before that guard may still bind them to a player
         # action, which would make Build / Inventory / Journal unreachable
-        reserved = {_pg.K_i, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY}
+        reserved = {_pg.K_i, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
+                    _pg.K_TAB, _pg.K_h, _pg.K_f, _pg.K_F5, _pg.K_F6, _pg.K_F8, _pg.K_F9}
         reset_who = []
         for dst, src, dflt, who in ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),
                                     (P2_KEYS, keys.get("p2", {}), DEFAULT_P2_KEYS, "P2")):
@@ -273,6 +274,8 @@ class SaveMixin:
             pass
 
     def _save(self):
+        if getattr(self, "demo", False):
+            return False
         # Don't save if a save existed but failed to load this session -- writing
         # now would overwrite the recoverable file with a blank/reset state.
         # Never save while (or right after) playing as a LAN client: the world in
@@ -290,7 +293,7 @@ class SaveMixin:
                         data["current"] = self.view_area()
                 else:
                     data = self._collect_save()
-                savegame.save_game(data)
+                return savegame.save_game(data)
             except Exception:
                 # a save error must never crash the game on exit -- but leave a
                 # trace next to the save so a broken hook/state can be found
