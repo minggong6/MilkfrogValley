@@ -33,13 +33,21 @@ def run(g, check, H):
 
     # ---------------------------------------------------------- settings merge
     def settings_merge():
-        assert P1_KEYS.get("emote") == pygame.K_f and P2_KEYS.get("emote") == pygame.K_SLASH
+        from src.settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS, KEY_ACTIONS
+        # README: F pets the dog, R and / trigger the P1/P2 emotes.
+        defaults = (DEFAULT_P1_KEYS["emote"], DEFAULT_P2_KEYS["emote"])
+        assert defaults == (pygame.K_r, pygame.K_SLASH)
+        assert (P1_KEYS["emote"], P2_KEYS["emote"]) == defaults
         old = {"keys": {"p1": {"up": pygame.K_w, "action": pygame.K_SPACE},
                         "p2": {"up": pygame.K_UP}}}       # an old settings.json
         g._apply_settings(old)
-        assert P1_KEYS["emote"] == pygame.K_f, "old settings wiped the emote key"
-        assert P2_KEYS["emote"] == pygame.K_SLASH
-        assert any(a == "emote" for a, _l in __import__("src.settings", fromlist=["x"]).KEY_ACTIONS)
+        assert (P1_KEYS["emote"], P2_KEYS["emote"]) == defaults, "old settings wiped emotes"
+        assert any(a == "emote" for a, _l in KEY_ACTIONS)
+        try:
+            g._apply_settings({"keys": {"p1": {"emote": pygame.K_z}}})
+            assert (P1_KEYS["emote"], P2_KEYS["emote"]) == (pygame.K_z, defaults[1])
+        finally:
+            P1_KEYS["emote"], P2_KEYS["emote"] = defaults
     check("core: old settings keep emote default", settings_merge)
 
     # ---------------------------------------------------------- emotes

@@ -36,21 +36,30 @@ def keyname(k):
             pg.K_RETURN:"回车",pg.K_SPACE:"空格"}.get(k,pg.key.name(k).upper())
 
 
-def guide(s):
+def guide(s, game):
     t = pg.time.get_ticks()/1000
-    for i,keys in enumerate((P1_KEYS,P2_KEYS)):
+    guide_lines = []
+    for keys in (P1_KEYS, P2_KEYS):
+        moves = " ".join(keyname(keys[a]) for a in ("up", "left", "down", "right"))
+        guide_lines.append((f"{moves}   移动",
+                            f"{keyname(keys['prev'])} / {keyname(keys['next'])}    切换工具",
+                            f"{keyname(keys['action'])}  使用或对话     {keyname(keys['emote'])}  整活"))
+    face = game.menu._help_player_font(guide_lines[0] + guide_lines[1], 252)
+    for i, lines in enumerate(guide_lines):
+        skin = game.skin(i)
         x = 185+i*469
         panel(s,(x,191,441,166),"wood")
         panel(s,(x+13,204,415,140))
-        pic=pg.transform.smoothscale(large_pose(i,("wave","belly")[i],t),(132,132))
+        pic=pg.transform.smoothscale(large_pose(skin,("wave","belly")[i],t),(132,132))
         s.blit(pic,(x+14,202))
-        text(s,f"{NAMES[i]}  P{i+1}",(x+161,229),23,RED,"midleft",True)
-        moves=" ".join(keyname(keys[a]) for a in ("up","left","down","right"))
-        for j,line in enumerate((f"{moves}   移动",f"{keyname(keys['prev'])} / {keyname(keys['next'])}    切换工具",
-                                 f"{keyname(keys['action'])}  使用或对话     {keyname(keys['emote'])}  整活")):
-            text(s,line,(x+161,266+27*j),17,INK,"midleft")
+        text(s,f"{NAMES[skin]}  P{i+1}",(x+161,229),23,RED,"midleft",True)
+        for j, line in enumerate(lines):
+            image = face.render(line, True, INK)
+            if image.get_width() > 252:
+                image = pg.transform.smoothscale(image, (252, image.get_height()))
+            s.blit(image, image.get_rect(midleft=(x+161, 266+27*j)))
     for i,(name,desc) in enumerate((
-        ("种地","按 1 锄地、4 选种、2 浇水，每步按空格。3 斧头，5 收获物，6 道具。"),
+        ("种地", f"按 1 锄地、4 选种、2 浇水，每步按{keyname(P1_KEYS['action'])}。3 斧头，5 收获物，6 道具。"),
         ("接梗","E 对话或睡觉    F 撸狗    Tab 换主角    H 手册    G 斗舞    I 背包    M 地图"),
         ("逛逛","F5 存档    F6 读档或结束演示    F8 放映室    F9 演示    Esc 暂停存档"))):
         y=395+i*57
@@ -162,7 +171,7 @@ def draw_book(g):
         panel(s,r,"green" if i==g.book_page else "wood")
         text(s,title,r.center,21,CREAM if i==g.book_page else INK,"center",True)
     if g.book_page==0:
-        guide(s)
+        guide(s, g)
     elif g.book_page==1:
         draw_shop(g,s)
     elif g.book_page==2:

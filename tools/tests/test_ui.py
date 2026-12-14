@@ -157,17 +157,24 @@ def run(g, check, H):
 
     # ---------------------------------------------------------------- menu / gallery
     def title_screen():
+        # Earlier domain checks can leave a cutscene covering the entire
+        # display. Close it the same way a player would before visiting home.
+        if g.meme.active:
+            g.meme.close()
         g.state = "menu"
         g.menu.page = "main"
-        g.menu.trans = 1.0
         g.menu.update(H.DT)
         g.draw()
-        # first frame must already be bright (no black fade-in)
-        px = g.screen.get_at((SCREEN_W // 2, 40))
-        assert sum(px[:3]) > 200, f"menu first frame too dark: {px}"
+        # The old single sky sample can land on a dark plank of the moving
+        # sign. Check the whole frame, then check movement around the actors.
+        rgb = pygame.transform.average_color(g.screen)[:3]
+        assert sum(rgb) > 300, f"menu first frame too dark: {rgb}"
+        meadow = g.screen.subsurface((185, 305, 240, 215))
+        first = pygame.image.tobytes(meadow, "RGB")
         for _ in range(30):
             g.menu.update(0.5)
         g.draw()
+        assert pygame.image.tobytes(meadow, "RGB") != first, "title meadow is static"
         H.shot(g, "ui_menu_later")
         g.state = "play"
     check("title screen bright + animated", title_screen)

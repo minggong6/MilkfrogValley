@@ -118,62 +118,158 @@ THEATRE = pg.Rect(94,584,180,58)
 PREVIEW = pg.Rect(1006,584,180,58)
 
 
+# Never put an affirmative button under its opener: the second half of a
+# double click must not discard progress.
+CONFIRM = pg.Rect(655, 477, 206, 53)
+CANCEL = pg.Rect(419, 477, 206, 53)
+
+
+def can_use_slots(game):
+    """The other player's farm and the demo are never local save targets."""
+    return not (game.net_mode or getattr(game, "_net_client_session", False)
+                or getattr(game, "demo", False))
+
+
+def _has_progress(g):
+    return g.started or g.has_save or g.load_failed
+
+
 def title_rows(menu):
-    items=[("继续农场" if menu.g.started or menu.g.has_save else "开始游戏","start")]
-    if menu.g.net_mode=="client":
-        items.append(("退出联机","leave"))
-    elif menu.g.started or menu.g.has_save:
-        items.append(("新建农场","new"))
-    if not menu.g.net_mode:
-        items.append(("村口斗舞","dance"))
-    items.extend([("玩法","help"),("表情馆","gallery"),("联机","online"),("设置","settings"),("退出","quit")])
-    rows=[]
-    for i,(label,action) in enumerate(items):
-        if i==0:
-            r=pg.Rect(488,312,304,76)
-        elif i < len(items)-5:
-            r=pg.Rect(500,405+69*(i-1),280,58)
-        else:
-            r=pg.Rect(291+141*(i-len(items)+5),584,134,58)
-        rows.append({"kind":"button","label":label,"action":action,"hit":r})
+    g = menu.g
+    rows = []
+
+    def add(action, label, *rect):
+        rows.append({"kind": "button", "label": label, "action": action, "hit": pg.Rect(*rect)})
+
+    if _has_progress(g):
+        start = "继续游戏" if g.started else ("重试读档" if g.load_failed else "继续农场")
+        add("start", start, 464, 321, 352, 69)
+        if g.started and can_use_slots(g):
+            add("save", "保存   F5", 464, 407, 170, 54)
+            add("reload", "读档   F6", 646, 407, 170, 54)
+            add("new", "新建农场", 464, 478, 170, 54)
+            add("dance", "村口斗舞", 646, 478, 170, 54)
+        elif g.net_mode:
+            add("leave", "退出联机" if g.net_mode == "client" else "停止联机", 490, 412, 300, 56)
+        elif can_use_slots(g):
+            add("new", "新建农场", 490, 412, 300, 56)
+            add("dance", "村口斗舞", 490, 484, 300, 56)
+    else:
+        add("start", "开始游戏", 472, 317, 336, 78)
+        add("dance", "村口斗舞", 500, 415, 280, 58)
+    shortcuts = (("help", "玩法"), ("gallery", "表情馆"), ("online", "联机"),
+                 ("settings", "设置"), ("quit", "退出"))
+    for idx, (action, label) in enumerate(shortcuts):
+        add(action, label, 291 + 141 * idx, 584, 134, 58)
     return rows
 
 
-def draw_title(menu,s):
-    t=menu.t
-    s.blit(landscape(),(0,0))
-    petals(s,t)
-    s.blit(orchard_sign(),(230,int(7+math.sin(1.4*t)*3)))
-    for side,x in enumerate((308,972)):
-        actions=(("wave","belly","idle","dance"),("belly","idle","wave","shock"))[side]
-        name=actions[int(t/3.6)%4]
-        if menu.greet[side]>t:
-            name=("spin","dab")[side]
-        actor(s,menu.g.skin(side),name,t*.84,x,565,267)
-    for i,row in enumerate(menu.layout()):
-        r=row["hit"].copy()
-        active=menu.sel==i
-        if active:
-            r.y-=3
-        if r.w>180:
-            button(s,r,row["label"],active,33 if not i else 25)
+@lru_cache(1)
+def _small_sign():
+    return pg.transform.smoothscale(orchard_sign(), (574, 189))
+
+
+def _farm_pass(menu, s):
+    """Show the already loaded day. Never read files in the draw loop."""
+    from .farm_hud import SEASONS
+    g = menu.g
+    card = pg.Rect(421, 198, 438, 106)
+    panel(s, card)
+    if g.load_failed and not g.started and can_use_slots(g):
+        text(s, "存档暂时无法读取", (640, 232), 23, INK, "center", True)
+        text(s, "原文件已保留，可重试读档。", (640, 268), 18, LEAF, "center")
+        return
+    stamp = g.time
+    mins = int(stamp.minutes) % 1440
+    date = f"第 {stamp.year} 年   {SEASONS[stamp.season]} {stamp.day} 日"
+    state = "联机中" if g.net_mode else ("已暂停" if g.started else "上次进度")
+    panel(s, (441, 216, 119, 40), "green")
+    text(s, state, (500, 235), 18, CREAM, "center", True)
+    text(s, date, (702, 235), 22, INK, "center", True)
+    pg.draw.line(s, "#d79656", (447, 261), (833, 261), 2)
+    s.blit(assets.hud.weather_icon(g.weather, 26), (457, 264))
+    text(s, f"{mins//60:02d}:{mins%60:02d}", (502, 276), 18, LEAF, "midleft", True)
+    s.blit(assets.hud.coin_icon(22), (642, 266))
+    text(s, f"{g.gold:,} G", (822, 276), 18, INK, "midright", True)
+
+
+def draw_title(menu, s):
+    from .farmbook import NAMES
+    t, g = menu.t, menu.g
+    s.blit(landscape(), (0, 0))
+    petals(s, t)
+    lift = round(3 * math.sin(1.4 * t))
+    if _has_progress(g):
+        s.blit(_small_sign(), (353, 4 + lift))
+        _farm_pass(menu, s)
+    else:
+        s.blit(orchard_sign(), (230, 7 + lift))
+
+    for side, x in enumerate((308, 972)):
+        actions = (("wave", "belly", "idle", "dance"), ("belly", "idle", "wave", "shock"))[side]
+        name = actions[int(t / 3.6) % 4]
+        if menu.greet[side] > t:
+            name = ("spin", "dab")[side]
+        actor(s, g.skin(side), name, t * .84, x, 523, 245)
+        tag = pg.Rect(x - 77, 528, 154, 41)
+        panel(s, tag, "paper")
+        text(s, f"P{side+1}    {NAMES[g.skin(side)]}", tag.center, 18, INK, "center", True)
+
+    icons = {"help": "carrot", "gallery": "sunflower", "online": "strawberry",
+             "settings": "wood", "quit": "tomato"}
+    for i, row in enumerate(menu.layout()):
+        action = row["action"]
+        r = row["hit"].move(0, -round(4 * menu.focus.get(action, 0)))
+        active = menu.sel == i
+        if action not in icons:
+            button(s, r, row["label"], active, 31 if not i else 21)
         else:
-            panel(s,r,"active" if active else "wood")
-            key={"help":"carrot","gallery":"sunflower","online":"strawberry","settings":"wood","quit":"tomato"}[row["action"]]
-            s.blit(pg.transform.scale(assets.item_icon(key),(34,34)),(r.x+19,r.y+11))
-            text(s,row["label"],(r.x+84,r.centery),19 if len(row["label"])>2 else 21,INK,"center",True)
-    if not menu.g.net_mode:
-        for rect, label in ((THEATRE,"F8   放映室"), (PREVIEW,"F9   演示场")):
-            panel(s,rect,"green")
-            text(s,label,rect.center,21,CREAM,"center",True)
-    # Each farmer has a hidden click reaction.
-    if menu.greet[0]>t or menu.greet[1]>t:
-        i=int(menu.greet[1]>t)
-        r=pg.Rect(195+i*664,282,226,47)
-        panel(s,r,"paper")
-        text(s,("这块地，转让！","我才是正经粉。")[i],r.center,19,INK,"center")
-    panel(s,(289,666,702,40),"dark")
-    text(s,"方向键选择     回车确认     Tab 换主角     点击两只大肚子试试",(640,687),16,CREAM,"center")
+            panel(s, r, "active" if active else "wood")
+            s.blit(pg.transform.scale(assets.item_icon(icons[action]), (34, 34)), (r.x + 17, r.y + 11))
+            text(s, row["label"], (r.x + 84, r.centery), 19 if len(row["label"]) > 2 else 21,
+                 INK, "center", True)
+    if not g.net_mode:
+        for rect, label in ((THEATRE, "F8   放映室"), (PREVIEW, "F9   演示场")):
+            panel(s, rect, "green")
+            text(s, label, rect.center, 21, CREAM, "center", True)
+
+    for side, expiry in enumerate(menu.greet):
+        if expiry > t:
+            y = round(225 + 3 * math.sin(4 * t))
+            bubble = pg.Rect(195 + side * 664, y, 226, 47)
+            panel(s, bubble, "paper")
+            text(s, ("这块地，转让！", "我才是正经粉。")[g.skin(side)],
+                 bubble.center, 19, INK, "center")
+    note = "方向键选择     回车确认     Tab 换主角     点击两只大肚子试试"
+    if g.net_mode:
+        note = "联机仍在进行     Esc 返回农场     本地存读档暂不可用"
+    elif menu.notice_until > t:
+        note = menu.notice
+    elif getattr(g, "save_error", ""):
+        note = g.save_error
+    elif getattr(g, "save_recovered", False):
+        note = "已从备份恢复农场进度"
+    elif g.started:
+        note = "Esc 继续游戏     F5 保存     F6 读取最近存档"
+    panel(s, (258, 657, 764, 49), "dark")
+    text(s, note, (640, 681), 18, CREAM, "center")
+
+
+def draw_confirm(menu, s):
+    loading = menu.page == "reload"
+    s.blit(landscape(), (0, 0))
+    petals(s, menu.t)
+    dim(s, 147)
+    panel(s, (354, 284, 572, 296))
+    actor(s, menu.g.skin(0), "idle", menu.t, 640, 260, 125)
+    panel(s, (500, 258, 280, 58), "green")
+    text(s, "读取存档" if loading else "新建农场", (640, 287), 24, CREAM, "center", True)
+    action = "读取最近一次存档？" if loading else "确定要重新开始吗？"
+    note = "当前未保存的更改将丢失。" if loading else "新农场会替换当前进度，两位玩家将一起重新开始。"
+    text(s, action, (640, 372), 25, INK, "center", True)
+    text(s, note, (640, 421), 18, INK, "center")
+    button(s, CANCEL, "取消    Esc", True, 19)
+    button(s, CONFIRM, "读取    Y" if loading else "新建    Y", False, 19)
 
 
 def draw_options(menu,s,box):
@@ -189,9 +285,15 @@ def draw_options(menu,s,box):
            "host":"建立农场   P1","join":"加入农场   P2"}
     actions={"up":"上","left":"左","right":"右","down":"下","prev":"上一格","next":"下一格",
              "action":"使用","emote":"整活"}
-    if menu.page=="controls":
-        for x,name in [(489,"奶娃  P1"),(791,"奶粉  P2")]:
-            text(s,name,(x,box.y+84),22,LEAF,"center",True)
+    if menu.page in ("controls", "settings"):
+        for edge, sign in ((box.left + 17, 1), (box.right - 17, -1)):
+            sprig(s, edge, box.top + 26, sign)
+    if menu.page == "controls":
+        from .farmbook import NAMES
+        for side, x in enumerate((box.centerx - 173, box.centerx + 173)):
+            actor(s, menu.g.skin(side), "idle", menu.t, x-68, box.y+104, 55)
+            text(s, f"{NAMES[menu.g.skin(side)]}  P{side+1}", (x+20, box.y+82), 21,
+                 LEAF, "center", True)
     if menu.page=="online":
         from .net.transport import local_ip
         text(s,"同一局域网   ·   本机 " + local_ip(),(640,box.y+78),19,LEAF,"center")
@@ -206,31 +308,45 @@ def draw_options(menu,s,box):
             text(s,actions[row["act"]],(row["lx"],r.centery),17,INK,"midleft")
             waiting=menu.binding and menu.binding[0] is row["kd"] and menu.binding[1]==row["act"]
             panel(s,r,"active" if sel else "paper")
-            text(s,"请按键" if waiting else key_label(row["kd"][row["act"]]),r.center,15,INK,"center")
+            label = "请按键" if waiting else key_label(row["kd"][row["act"]])
+            size = 16 if font(16).size(label)[0] <= r.w - 20 else 12
+            text(s, label, r.center, size, INK, "center")
         elif kind=="ipfield":
             panel(s,r,"active" if sel else "paper")
-            text(s,menu.ip_text or "点击输入房主 IP",(640,r.centery),18,INK,"center")
+            value = menu.ip_text or ("请输入房主 IP" if menu.editing_ip else "点击输入房主 IP")
+            text(s, value + ("|" if menu.editing_ip and int(menu.t*2)%2 else ""),
+                 (640, r.centery), 18, INK, "center")
         else:
             if sel:
-                bevel(s,r.inflate(14,6),"#fac363",4)
+                bevel(s, r.inflate(20, 13), "#e8a94d", 6)
+                bevel(s, r.inflate(16, 9), "#ffce72", 5)
+            else:
+                bevel(s, r.inflate(20, 13), "#f9d998", 6)
             if kind=="toggle":
-                text(s,"全屏显示",r.midleft,20,INK,"midleft")
+                text(s, "全屏显示", (r.x + 9, r.centery), 20, INK, "midleft")
+                text(s, "F11", (r.x + 138, r.centery), 16, LEAF, "midleft", True)
                 panel(s,row["ctrl"],"green" if menu.g.fullscreen else "dark")
                 text(s,"开" if menu.g.fullscreen else "关",row["ctrl"].center,18,CREAM,"center")
             else:
                 tag={"master":"主音量","sfx":"动作音效","music":"背景音乐"}[row["which"]]
-                text(s,tag,r.midleft,20,INK,"midleft")
+                text(s, tag, (r.x + 9, r.centery), 20, INK, "midleft")
                 track=row["track"]
                 v=menu._slider_val(row["which"])
-                pg.draw.rect(s,INK,track.inflate(4,4))
-                pg.draw.rect(s,"#ad6941",track)
-                pg.draw.rect(s,"#74a54c",(*track.topleft,round(track.w*v),track.h))
-                pg.draw.rect(s,INK,(track.x+round(track.w*v)-5,track.y-6,12,21))
-                pg.draw.rect(s,CREAM,(track.x+round(track.w*v)-3,track.y-4,8,17))
+                fill = round(track.w * v)
+                bevel(s, track.inflate(4, 4), INK, 3)
+                bevel(s, track, "#c98a4e")
+                bevel(s, (*track.topleft, fill, track.h), "#64944a")
+                thumb = pg.Rect(0, 0, 18, 26)
+                thumb.center = track.x + fill, track.centery
+                bevel(s, thumb, INK)
+                bevel(s, thumb.inflate(-4, -4), CREAM)
+                bevel(s, thumb.inflate(-8, -10), "#f1af41" if sel else "#d99546")
                 text(s,f"{round(v*100)}%",r.midright,17,INK,"midright")
     note="方向键选择和调整     Enter 确认     Esc 返回"
-    if menu.bind_msg_t>0:
-        note="该按键已被使用，请换一个"
+    if menu.binding:
+        note = menu.bind_msg if menu.bind_msg_t > 0 else "请按下新的按键     Esc 取消"
+    if menu.editing_ip:
+        note = "输入房主 IP     Enter 连接     Esc 取消输入"
     if menu.page=="online" and menu.g.net_status:
         note=menu.g.net_status
     panel(s,(322,654,636,45),"dark")

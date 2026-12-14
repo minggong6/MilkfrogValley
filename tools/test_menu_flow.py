@@ -1,0 +1,171 @@
+"""Run: python tools/test_menu_flow.py. Uses smoke_test's isolated save folder."""
+from unittest.mock import patch
+
+if __package__:
+    from . import smoke_test as harness
+else:
+    import smoke_test as harness
+
+
+def main():
+    pg = harness.pygame
+    game = harness.s_boot()
+    from src import savegame
+    from src.settings import P1_KEYS, P2_KEYS, DEFAULT_P1_KEYS, KEY_ACTIONS
+    from src.title_valley import CONFIRM, CANCEL
+
+    menu = game.menu
+    pg.event.clear()
+
+    def send(event_type, **fields):
+        pg.event.post(pg.event.Event(event_type, **fields))
+        game.handle_events()
+        game.step(harness.DT)
+        game.draw()
+
+    def key(code, char=""):
+        send(pg.KEYDOWN, key=code, mod=0, unicode=char, scancode=0)
+
+    def click(pos):
+        send(pg.MOUSEBUTTONDOWN, button=1, pos=pos)
+
+    def hit(action):
+        return next(row["hit"].center for row in menu.layout() if row.get("action") == action)
+
+    def small_layout():
+        # SDL SCALED keeps a logical 1280x720 canvas. Test projected hit areas
+        # at a narrow 16:9 size without changing the game display mode.
+        rects = [row["hit"] for row in menu.layout()]
+        w, h = game.screen.get_size()
+        for rect in rects:
+            assert game.screen.get_rect().contains(rect)
+            assert sum(rect.colliderect(other) for other in rects) == 1
+            x, y = round(rect.centerx * 800/w), round(rect.centery * 450/h)
+            assert rect.collidepoint(round(x * w/800), round(y * h/450))
+            assert rect.h * 450/h >= 20
+        assert pg.transform.smoothscale(game.screen, (800, 450)).get_bounding_rect().size == (800, 450)
+
+    assert not game.has_save and not game.started
+    small_layout()
+    click((308, 420))
+    click((972, 420))
+    assert all(t > menu.t for t in menu.greet)
+    key(pg.K_TAB)
+    assert game.skin(0) == 1 and game.skin(1) == 0
+    click(hit("help"))
+    small_layout()
+    click(hit("back"))
+    key(pg.K_TAB)
+    assert game.skin(0) == 0
+    print("PASS  title, both character reactions, swaps and controls guide")
+
+    click(hit("settings"))
+    small_layout()
+    row = menu.layout()[1]
+    before = game.audio.master
+    click((row["hit"].left + 30, row["hit"].centery))
+    assert menu.dragging is None and game.audio.master == before
+    track = row["track"]
+    with patch.object(game, "save_settings", wraps=game.save_settings) as persist:
+        click(track.center)
+        send(pg.MOUSEMOTION, pos=(track.x-20, track.centery))
+        assert game.audio.master == 0
+        send(pg.MOUSEMOTION, pos=(track.right+20, track.centery))
+        assert game.audio.master == 1
+        assert not persist.called
+        send(pg.MOUSEBUTTONUP, button=1, pos=track.midright)
+        persist.assert_called_once()
+    key(pg.K_LEFT)
+    assert abs(savegame.load_settings()["master"] - 0.95) < 1e-6
+    click(track.center)
+    send(pg.WINDOWFOCUSLOST)
+    assert not menu.dragging and abs(savegame.load_settings()["master"] - 0.5) < 0.01
+    print("PASS  slider bounds, keyboard, drag write coalescing and lost focus")
+
+    click(hit("controls"))
+    small_layout()
+    key(pg.K_RIGHT)
+    assert menu.sel == len(KEY_ACTIONS)
+    key(pg.K_LEFT)
+    key(pg.K_RETURN)
+    key(P2_KEYS["up"])
+    assert menu.binding and P1_KEYS == DEFAULT_P1_KEYS
+    key(pg.K_F5)
+    assert menu.binding and P1_KEYS == DEFAULT_P1_KEYS
+    key(pg.K_z)
+    assert not menu.binding and savegame.load_settings()["keys"]["p1"]["up"] == pg.K_z
+    click(hit("resetkeys"))
+    assert P1_KEYS == DEFAULT_P1_KEYS
+    key(pg.K_ESCAPE)
+    assert menu.page == "settings"
+    key(pg.K_ESCAPE)
+    print("PASS  dual-player rebinding, collisions, reserved keys, restore defaults")
+
+    click(hit("online"))
+    small_layout()
+    click(hit("editip"))
+    for c in "127.0.0.1":
+        key(ord(c), c)
+    with patch.object(game, "start_client") as connect:
+        key(pg.K_RETURN)
+        connect.assert_called_once_with("127.0.0.1")
+    assert menu.page == "main" and not menu.editing_ip
+    print("PASS  LAN text entry and return to main menu (network connection mocked)")
+
+    key(pg.K_RETURN)
+    assert game.state == "play" and game.started
+    game.gold = 357
+    key(pg.K_ESCAPE)
+    assert game.state == "menu"
+    small_layout()
+    game.gold = 358
+    click(hit("save"))
+    assert savegame.load_game()["gold"] == 358
+    game.gold = 359
+    key(pg.K_F6)
+    assert menu.page == "reload"
+    key(pg.K_RETURN)
+    assert menu.page == "main" and game.gold == 359
+    reload_pos = hit("reload")
+    click(reload_pos)
+    click(reload_pos)
+    assert menu.page == "reload" and game.gold == 359
+    click(CONFIRM.center)
+    assert game.state == "play" and game.gold == 358
+    key(pg.K_ESCAPE)
+    click(hit("new"))
+    click((3, 3))
+    assert menu.page == "confirm"
+    click(CANCEL.center)
+    assert menu.page == "main" and game.gold == 358
+    click(hit("new"))
+    key(pg.K_y)
+    assert game.state == "play" and game.gold != 358
+    print("PASS  play, ESC pause, manual save, guarded reload and new farm")
+
+    key(pg.K_ESCAPE)
+    with patch.object(game, "_save") as write, patch.object(game, "quick_load") as read:
+        for mode in ("host", "client"):
+            game.net_mode = mode
+            actions = {r["action"] for r in menu.layout()}
+            assert "leave" in actions and not actions.intersection({"save", "reload", "new"})
+            for code in (pg.K_F5, pg.K_F6):
+                menu.handle_event(pg.event.Event(pg.KEYDOWN, key=code))
+        game.net_mode = None
+        game.load_failed = True
+        key(pg.K_F5)
+        write.assert_not_called()
+        read.assert_not_called()
+        game.started = False
+        assert menu.main_items()[0][0] == "重试读档"
+        click(hit("start"))
+        read.assert_called_once()
+        assert game.state == "menu" and not game.started
+    print("PASS  LAN and unreadable-farm overwrite guards; projected 800x450 layouts")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        harness.pygame.quit()

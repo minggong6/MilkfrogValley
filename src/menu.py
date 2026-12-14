@@ -1,13 +1,14 @@
-"""Modern main menu, settings and how-to-play screens (keyboard + mouse)."""
+"""Title, pause and settings navigation for the local and online farm."""
 import pygame
 from .settings import (SCREEN_W, SCREEN_H, P1_KEYS, P2_KEYS, DEFAULT_P1_KEYS,
                        DEFAULT_P2_KEYS, KEY_ACTIONS)
 from .ui import key_label as keyname
-from .title_valley import draw_title, draw_options, landscape, title_rows
+from .title_valley import (CONFIRM, CANCEL, draw_title, draw_options, draw_confirm,
+                           landscape, title_rows, can_use_slots)
 
 _CTRL_STEP = 40           # Controls page row pitch (8 actions fit above the footer)
-_PAGE_SIZE = {"settings": (560, 424), "controls": (660, 526),
-              "online": (600, 444), "help": (720, 490)}
+_PAGE_SIZE = {"settings": (620, 456), "controls": (710, 536), "online": (600, 444)}
+_HELP_BACK = pygame.Rect(526, 565, 228, 48)
 _BAND_TOP, _BAND_BOT = 60, SCREEN_H - 56
 
 
@@ -35,10 +36,12 @@ class Menu:
         self.page = "main"
         self.sel = 0
         self.t = 0.0
-        self.trans = 1.0          # fade-in transition 1->0
+        self.focus = {}           # eased lift; row hitboxes stay still
+        self.notice = ""
+        self.notice_until = 0.0
         self.dragging = None
         self.binding = None       # (keys_dict, action) while waiting for a key press
-        self.bind_msg = ""        # "J is reserved" note on the Controls page
+        self.bind_msg = ""
         self.bind_msg_t = 0.0
         self.ip_text = ""       # host IP the joiner types on the Online page
         self.editing_ip = False   # True while capturing the IP text field
@@ -56,20 +59,20 @@ class Menu:
         elif self.page == "settings":
             P = _page_rect("settings")
             inner_l, inner_r = P.x + 40, P.right - 40
-            ry = P.y + 58
+            ry = P.y + 67
             tog = pygame.Rect(inner_r - 104, ry + 1, 104, 36)
             rows.append({"kind": "toggle", "label": "Fullscreen", "action": "fullscreen",
                          "hit": pygame.Rect(inner_l, ry, inner_r - inner_l, 38), "ctrl": tog})
             for label, which in (("Master Volume", "master"), ("Sound Effects", "sfx"),
                                  ("Music", "music")):
-                ry += 54
+                ry += 60
                 # track ends leaving room for a right-aligned "100%"
-                track = pygame.Rect(inner_r - 62 - 200, ry + 15, 200, 8)
+                track = pygame.Rect(inner_r - 75 - 265, ry + 14, 265, 10)
                 rows.append({"kind": "slider", "label": label, "which": which,
                              "hit": pygame.Rect(inner_l, ry, inner_r - inner_l, 38),
                              "track": track})
-            ry += 66
-            ctrl_btn = pygame.Rect(P.centerx - 190, ry, 380, 46)
+            ry += 73
+            ctrl_btn = pygame.Rect(P.centerx - 177, ry, 354, 46)
             rows.append({"kind": "button", "label": "Controls (rebind keys)",
                          "action": "controls", "hit": ctrl_btn})
             ry += 62
@@ -110,10 +113,8 @@ class Menu:
                          "action": "join", "hit": pygame.Rect(x, P.y + 282, w, 52)})
             rows.append({"kind": "button", "label": "Back", "action": "back",
                          "hit": pygame.Rect(P.centerx - 90, P.y + 354, 180, 46)})
-        else:  # help
-            P = _page_rect("help")
-            back = pygame.Rect(P.centerx - 90, P.bottom - 66, 180, 46)
-            rows.append({"kind": "button", "label": "Back", "action": "back", "hit": back})
+        elif self.page == "help":
+            rows.append({"kind": "button", "label": "返回", "action": "back", "hit": _HELP_BACK})
         return rows
 
     def _close_gallery(self):
@@ -122,7 +123,14 @@ class Menu:
     # ---------- update ----------
     def update(self, dt):
         self.t += dt
-        self.bind_msg_t = max(0,self.bind_msg_t-dt)
+        self.bind_msg_t = max(0, self.bind_msg_t - dt)
+        if self.page == "main":
+            rows = self.layout()
+            self.sel %= len(rows)
+            for i, row in enumerate(rows):
+                key = row["action"]
+                lift = self.focus.get(key, 0.0)
+                self.focus[key] = lift + (float(i == self.sel) - lift) * min(1, 15 * dt)
         if self.page == "gallery":
             self._gallery.update(dt)
 
@@ -139,30 +147,95 @@ class Menu:
             a.set_sfx(v)
         else:
             a.set_music(v)
-        if hasattr(self.g, "save_settings"):
+        if not self.dragging and hasattr(self.g, "save_settings"):
             self.g.save_settings()
+
+    def _finish_drag(self):
+        if self.dragging:
+            self.dragging = None
+            self.g.save_settings()
+
+    def _notice(self, message):
+        self.notice, self.notice_until = message, self.t + 3
+
+    def _confirm_event(self, e):
+        # Enter must never confirm a replacement: its key-repeat can run
+        # across the page transition from the title into the warning.
+        if e.type == pygame.KEYDOWN:
+            if e.key not in (pygame.K_y, pygame.K_n, pygame.K_ESCAPE, pygame.K_RETURN):
+                return
+            accept = e.key == pygame.K_y
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            accept = CONFIRM.collidepoint(e.pos)
+            if not accept and not CANCEL.collidepoint(e.pos):
+                return
+        else:
+            return
+        loading = self.page == "reload"
+        self.page, self.sel = "main", 0
+        self.g.audio.play("ui_select" if accept else "ui_move")
+        if not accept:
+            return
+        self.notice_until = 0.0
+        if loading:
+            if can_use_slots(self.g):
+                self._load()
+        else:
+            self._new_game()
+
+    def _new_game(self):
+        if can_use_slots(self.g) and self.g.new_game() is False:
+            self._notice(getattr(self.g, "save_error", "") or "新建失败，原进度已保留。")
+
+    def _load(self):
+        self.g.quick_load()
+        if self.g.state == "menu":
+            self._notice(getattr(self.g, "save_error", "") or "暂无可读取的存档，当前进度未改变。")
+
+    def _slot_action(self, action):
+        g = self.g
+        if not can_use_slots(g):
+            return
+        if action == "save":
+            if not g.started or g.load_failed:
+                self._notice("当前存档受保护，暂时不能覆盖。")
+            elif g._save():
+                self._notice("农场已保存")
+            else:
+                self._notice(getattr(g, "save_error", "") or "保存失败，原进度已保留。")
+        elif g.started:
+            self.page = "reload"
+        else:
+            self._load()
+
+    @staticmethod
+    def _help_player_font(lines, width):
+        from .wood import font
+        for size in range(17, 8, -1):
+            face = font(size)
+            if all(face.size(line)[0] <= width for line in lines):
+                return face
+        return font(9)
 
     # ---------- input ----------
     def handle_event(self, e):
         if self.page == "booth":
             self.booth.handle_event(e)
             return
-        if self.page in ("confirm","help"):
-            confirm = self.page == "confirm"
-            if e.type == pygame.KEYDOWN:
-                if confirm and e.key == pygame.K_y:
-                    self.g.new_game()
-                elif e.key not in (pygame.K_ESCAPE,pygame.K_RETURN):
-                    return
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                if confirm and pygame.Rect(395,403,226,55).collidepoint(e.pos):
-                    self.g.new_game()
-                elif confirm and not pygame.Rect(658,403,226,55).collidepoint(e.pos):
-                    return
-            else:
-                return
-            self.page,self.sel = "main",0
+        if self.page in ("confirm", "reload"):
+            self._confirm_event(e)
             return
+        if self.page == "main" and e.type == pygame.KEYDOWN and can_use_slots(self.g):
+            if e.key in (pygame.K_F5, pygame.K_F6) and self.g.started:
+                self._slot_action("save" if e.key == pygame.K_F5 else "reload")
+                return
+        if self.dragging:
+            if e.type == pygame.MOUSEMOTION:
+                self._drag_to(e.pos)
+                return
+            if e.type in (pygame.WINDOWFOCUSLOST, pygame.KEYDOWN) or (
+                    e.type == pygame.MOUSEBUTTONUP and e.button == 1):
+                self._finish_drag()
         if self.page=="main" and e.type==pygame.MOUSEBUTTONDOWN and e.button==1:
             from .title_valley import THEATRE, PREVIEW
             if not self.g.net_mode and THEATRE.collidepoint(e.pos):
@@ -172,7 +245,7 @@ class Menu:
                 self.g.begin_demo()
                 return
             for i,x in enumerate((308,972)):
-                if pygame.Rect(x-105,332,210,233).collidepoint(e.pos):
+                if pygame.Rect(x-105,305,210,264).collidepoint(e.pos):
                     self.greet[i]=self.t+2.4
                     self.g.audio.play("emote")
                     return
@@ -183,11 +256,20 @@ class Menu:
                     # global hotkeys (Journal, Build/Decor, Inventory, F11) can't
                     # become a player action -- they would fight each other
                     self.g.audio.play("error")
-                    self.bind_msg = f"{keyname(e.key)} is reserved - pick another key"
+                    self.bind_msg = f"{keyname(e.key)} 是快捷键，请换一个按键"
                     self.bind_msg_t = 2.5
                     return                    # keep waiting for a valid key
                 if e.key != pygame.K_ESCAPE:
                     kd, act = self.binding
+                    taken = next((p for p, keys in enumerate((P1_KEYS, P2_KEYS), 1)
+                                  for name, code in keys.items()
+                                  if code == e.key and not (keys is kd and name == act)), None)
+                    if taken or e.key == pygame.K_UNKNOWN:
+                        self.bind_msg = (f"{keyname(e.key)} 已由 P{taken} 使用，请换一个按键"
+                                         if taken else "暂不支持这个按键")
+                        self.bind_msg_t = 2.5
+                        self.g.audio.play("error")
+                        return
                     kd[act] = e.key
                     if hasattr(self.g, "save_settings"):
                         self.g.save_settings()
@@ -195,12 +277,16 @@ class Menu:
                 else:
                     self.g.audio.play("ui_move")
                 self.binding = None
+                self.bind_msg_t = 0
             return
+        if self.editing_ip and e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            self.editing_ip = False
         if self.editing_ip:
             if e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_RETURN:
                     self.editing_ip = False
                     if self.ip_text:
+                        self.page, self.sel = "main", 0
                         self.g.start_client(self.ip_text)
                 elif e.key == pygame.K_ESCAPE:
                     self.editing_ip = False
@@ -215,6 +301,7 @@ class Menu:
             self._gallery.handle_event(e)
             return
         rows = self.layout()
+        self.sel %= len(rows)
         if e.type == pygame.KEYDOWN:
             if e.key in (pygame.K_ESCAPE,):
                 if self.page == "controls":
@@ -227,6 +314,16 @@ class Menu:
             if self.page=="main" and e.key in (pygame.K_LEFT,pygame.K_RIGHT,pygame.K_a,pygame.K_d):
                 delta=-1 if e.key in (pygame.K_LEFT,pygame.K_a) else 1
                 self.sel=(self.sel+delta)%len(rows)
+                self.g.audio.play("ui_move")
+                return
+            if self.page == "controls" and e.key in (pygame.K_LEFT, pygame.K_a,
+                                                       pygame.K_RIGHT, pygame.K_d):
+                col = int(e.key in (pygame.K_RIGHT, pygame.K_d))
+                count = len(KEY_ACTIONS)
+                if self.sel < 2 * count:
+                    self.sel = col * count + self.sel % count
+                else:
+                    self.sel = 2 * count + col
                 self.g.audio.play("ui_move")
                 return
             if e.key in (pygame.K_UP, pygame.K_w):
@@ -247,8 +344,6 @@ class Menu:
                     if self.sel != i:
                         self.sel = i; self.g.audio.play("ui_move")
                     break
-            if self.dragging is not None:
-                self._drag_to(e.pos)
             return
 
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
@@ -256,13 +351,12 @@ class Menu:
                 if r["hit"].collidepoint(e.pos):
                     self.sel = i
                     if r["kind"] == "slider":
-                        self.dragging = r["which"]
-                        self._drag_to(e.pos)
+                        if r["track"].inflate(24, 30).collidepoint(e.pos):
+                            self.dragging = r["which"]
+                            self._drag_to(e.pos)
                     else:
                         self._activate(r)
                     return
-        if e.type == pygame.MOUSEBUTTONUP and e.button == 1:
-            self.dragging = None
 
     def _drag_to(self, pos):
         for r in self.layout():
@@ -293,6 +387,7 @@ class Menu:
             self.page = "online"; self.sel = 0
             return
         if act == "host":
+            self.page, self.sel = "main", 0
             self.g.start_host()
             return
         if act == "editip":
@@ -300,6 +395,7 @@ class Menu:
             return
         if act == "join":
             if self.ip_text:
+                self.page, self.sel = "main", 0
                 self.g.start_client(self.ip_text)
             else:
                 self.editing_ip = True      # nudge them to type an IP first
@@ -317,11 +413,16 @@ class Menu:
         if act == "dance":
             self.g.start_dance()
             return
-        if act == "start":
-            if self.g.started or getattr(self.g, "has_save", False):
+        if act in ("save", "reload"):
+            self._slot_action(act)
+        elif act == "start":
+            self.notice_until = 0
+            if self.g.load_failed and not self.g.started and can_use_slots(self.g):
+                self._load()
+            elif self.g.started or getattr(self.g, "has_save", False):
                 self.g.begin_play()
             else:
-                self.g.new_game()
+                self._new_game()
         elif act == "new":
             self.page = "confirm"
             self.sel = 0
@@ -347,7 +448,8 @@ class Menu:
         elif act == "help":
             self.page = "help"; self.sel = 0
         elif act == "back":
-            self.page = "main"; self.sel = 0
+            self.page = "settings" if self.page == "controls" else "main"
+            self.sel = 0
         elif act == "quit":
             self.g.running = False
 
@@ -359,19 +461,16 @@ class Menu:
             self._gallery.draw(surf)
         elif self.page == "main":
             draw_title(self, surf)
-        elif self.page in ("confirm", "help"):
-            from .farmbook import guide, panel_frame as panel
-            from .wood import text, button
-            surf.blit(landscape(),(0,0))
-            if self.page == "help":
-                panel(surf,"操作指南")
-                guide(surf)
-                button(surf,(526,552,228,48),"返回   Esc",True,19)
-            else:
-                panel(surf,"新建农场")
-                text(surf,"新农场会替换当前存档，确定重新开始吗？",(640,320),25,anchor="center")
-                button(surf,(395,403,226,55),"新建   Y",False)
-                button(surf,(658,403,226,55),"取消   Esc",True)
+        elif self.page in ("confirm", "reload"):
+            draw_confirm(self, surf)
+        elif self.page == "help":
+            from .farmbook import guide, panel_frame
+            from .wood import button, text, LEAF
+            surf.blit(landscape(), (0, 0))
+            panel_frame(surf, "操作指南")
+            text(surf, "同屏双人   ·   Tab 交换主角，按键不变", (640, 145), 20, LEAF, "center")
+            guide(surf, self.g)
+            button(surf, _HELP_BACK, "返回   Esc", True, 19)
         else:
             draw_options(self,surf,_page_rect(self.page))
 
