@@ -55,6 +55,14 @@ _FLOWER_COLS = {"Spring": [(246, 170, 200), (252, 226, 154), (216, 198, 242), (2
                 "Summer": [(252, 214, 96), (246, 150, 120), (255, 250, 240)],
                 "Fall":   [(232, 128, 70), (206, 86, 64), (246, 190, 90)],
                 "Winter": [(236, 240, 250)]}
+# beach ground palette: sunlit dry sand and the damp band at the tideline
+_SAND_LIGHT = (249, 235, 194)
+_SAND_MID = (243, 228, 184)
+_SAND_SHADE = (224, 203, 155)
+_SAND_DARK = (207, 182, 134)
+_SAND_WET_LIGHT = (236, 217, 175)
+_SAND_WET_SHADE = (207, 182, 136)
+_SAND_WET_DARK = (190, 160, 116)
 _GROUND_CACHE_MAX = 3
 # World's 2026-09 flat tiles (guarded: fall back to their chars)
 from .. import world as _wm
@@ -486,6 +494,120 @@ class RenderMixin:
             pygame.draw.line(scr, (150, 46, 44), (rx + TILE - 2, ry), (rx + TILE - 2, ry + TILE), 2)
             pygame.draw.line(scr, (206, 150, 90), (rx + TILE // 2, ry + 6),
                              (rx + TILE // 2, ry + TILE - 6), 1)
+        elif t in (SAND, SAND2):                # beach: grains, wind ripples, pebbles, wet sheen
+            self._sand_detail(t, rx, ry, gx, gy, scr)
+
+    @staticmethod
+    def _sand_detail(t, rx, ry, gx, gy, scr):
+        """Deterministic pixel-art beach ground texture (baked into the cache)."""
+        rng = random.Random(((gx * 0x9E3779B1) ^ (gy * 0x85EBCA77)) & 0xFFFFFFFF)
+        if t == SAND:
+            # fine coral sand grains: tiny warm flecks at two low-contrast tones
+            for _ in range(20):
+                x = rx + rng.randrange(1, TILE - 2)
+                y = ry + rng.randrange(1, TILE - 2)
+                col = rng.choice((_SAND_LIGHT, _SAND_LIGHT, _SAND_MID,
+                                  _SAND_SHADE, _SAND_SHADE, _SAND_DARK))
+                width = rng.choice((1, 1, 2))
+                scr.fill(col, (x, y, width, 1 if width == 1 else 2))
+            # short wind-shaped ripples, mostly along the dune rows
+            if rng.random() < .24:
+                y0 = ry + rng.randrange(9, TILE - 9)
+                x0 = rx + rng.randrange(2, 14)
+                length = rng.randrange(14, 30)
+                phase = rng.random() * 3.0
+                pts = []
+                for k in range(0, length, 2):
+                    if x0 + k >= rx + TILE - 2:
+                        break
+                    pts.append((x0 + k, y0 + int(round(math.sin(k * .22 + phase) * 1.5))))
+                if len(pts) > 1:
+                    pygame.draw.lines(scr, _SAND_SHADE, False, pts, 1)
+                    pygame.draw.lines(scr, _SAND_LIGHT, False,
+                                      [(px, py - 2) for px, py in pts], 1)
+            # the odd small rounded pebble with a lit top and a tiny shadow
+            if rng.random() < .16:
+                px = rx + rng.randrange(7, TILE - 8)
+                py = ry + rng.randrange(7, TILE - 8)
+                wd = rng.choice((3, 4))
+                pygame.draw.ellipse(scr, _SAND_DARK, (px - wd, py - 2, wd * 2, 4))
+                pygame.draw.ellipse(scr, _SAND_LIGHT, (px - wd + 1, py - 2, wd, 2))
+        else:
+            # damp sand: sparser, glossier grain and short wet highlights
+            for _ in range(11):
+                x = rx + rng.randrange(2, TILE - 3)
+                y = ry + rng.randrange(2, TILE - 2)
+                col = rng.choice((_SAND_WET_LIGHT, _SAND_WET_SHADE, _SAND_WET_SHADE))
+                scr.fill(col, (x, y, rng.choice((1, 2, 2, 3)), 1))
+            if rng.random() < .45:
+                x = rx + rng.randrange(4, TILE - 14)
+                y = ry + rng.randrange(6, TILE - 9)
+                wd = rng.randrange(7, 15)
+                scr.fill(_SAND_WET_DARK, (x, y + 2, wd, 1))
+                scr.fill(_SAND_WET_LIGHT, (x, y, wd, 2))
+                scr.fill((249, 236, 201), (x + 1, y, max(1, wd - 4), 1))
+
+    @staticmethod
+    def _beach_edges(scr, area, season):
+        """Wavy wet-sand swash at the waterline and soft dune-grass fringes."""
+        palette = _GRASS_SEASON.get(season) or _GRASS_SEASON["Spring"]
+        for gy in range(area.h):
+            for gx in range(area.w):
+                t = area.tile(gx, gy)
+                rx, ry = gx * TILE, gy * TILE
+                if t in (SAND, SAND2):
+                    # Wavy wet edge where the sand meets the sea.
+                    if area.tile(gx, gy + 1) == WATER:
+                        for i in range(TILE):
+                            wx = gx * TILE + i
+                            h = 7 + int(round(2.0 * math.sin(wx * .17 + gy * 1.3)
+                                              + 0.9 * math.sin(wx * .51 - gy * .7)))
+                            h = max(4, min(12, h))
+                            scr.fill(_SAND_WET_SHADE, (rx + i, ry + TILE - h, 1, h))
+                            scr.fill(_SAND_WET_DARK, (rx + i, ry + TILE - 3, 1, 3))
+                            if (i + gx + gy) % 7 == 0:
+                                scr.fill(_SAND_WET_LIGHT, (rx + i, ry + TILE - h, 1, 1))
+                    if area.tile(gx, gy - 1) == WATER:
+                        for i in range(TILE):
+                            wx = gx * TILE + i
+                            h = 6 + int(round(1.8 * math.sin(wx * .17 + gy * 1.3)
+                                              + 0.8 * math.sin(wx * .51 - gy * .7)))
+                            h = max(3, min(10, h))
+                            scr.fill(_SAND_WET_SHADE, (rx + i, ry, 1, h))
+                            scr.fill(_SAND_WET_DARK, (rx + i, ry, 1, 3))
+                    if area.tile(gx - 1, gy) == WATER:
+                        for j in range(TILE):
+                            wy = gy * TILE + j
+                            h = 6 + int(round(1.8 * math.sin(wy * .17 + gx * 1.3)
+                                              + 0.8 * math.sin(wy * .51 - gx * .7)))
+                            h = max(3, min(10, h))
+                            scr.fill(_SAND_WET_SHADE, (rx, ry + j, h, 1))
+                            scr.fill(_SAND_WET_DARK, (rx, ry + j, 3, 1))
+                    if area.tile(gx + 1, gy) == WATER:
+                        for j in range(TILE):
+                            wy = gy * TILE + j
+                            h = 6 + int(round(1.8 * math.sin(wy * .17 + gx * 1.3)
+                                              + 0.8 * math.sin(wy * .51 - gx * .7)))
+                            h = max(3, min(10, h))
+                            scr.fill(_SAND_WET_SHADE, (rx + TILE - h, ry + j, h, 1))
+                            scr.fill(_SAND_WET_DARK, (rx + TILE - 3, ry + j, 3, 1))
+                    # Grass from the dune edge spilling over the sand.
+                    if area.tile(gx, gy - 1) in (GRASS, GRASS2):
+                        rng = random.Random(((gx * 0x1F123BB5) ^ (gy * 0x2C1B3C6D)) & 0xFFFFFFFF)
+                        for i in range(TILE):
+                            wx = gx * TILE + i
+                            depth = 2 + int(round(1.5 * math.sin(wx * .19 + gy * 1.1)
+                                                  + 0.8 * math.sin(wx * .47 + .7)))
+                            if depth > 0:
+                                col = palette[0] if (wx // 3) % 2 else palette[1]
+                                scr.fill(col, (rx + i, ry, 1, depth))
+                        for _ in range(rng.randrange(2, 5)):
+                            tx = rx + rng.randrange(3, TILE - 3)
+                            length = rng.randrange(5, 11)
+                            lean = rng.choice((-1, 0, 0, 1))
+                            for k in range(length):
+                                col = palette[2] if k > length // 3 else palette[1]
+                                scr.fill(col, (tx + (lean * k) // 5, ry + k, 1, 1))
 
     @staticmethod
     def _wall_detail(scr, rx, ry, gx, gy, col):
@@ -626,6 +748,8 @@ class RenderMixin:
                         pygame.draw.rect(surf, dark, (rx + TILE - 4, ry, 4, TILE))
                     if is_water(gx - 1, gy) and gx > 0:
                         pygame.draw.rect(surf, dark, (rx, ry, 4, TILE))
+        if area.name == AREA_BEACH and not winter_snow:
+            self._beach_edges(surf, area, season)
         if area.name == AREA_FARM:
             farm_art.carpet(surf, area, season)
         try:

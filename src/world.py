@@ -564,18 +564,22 @@ def build_beach():
     import math
     w, h = 42, 30
     g = _blank(w, h, SAND)
-    # grassy headland along the top where the farm trail arrives
-    for y in range(0, 4):
-        for x in range(w):
+    # grassy headland along the top where the farm trail arrives; a gently
+    # rolling dune edge breaks the straight grass/sand seam
+    for x in range(w):
+        edge = 4 + round(0.85 * math.sin(x * 0.58 + 0.6)
+                         + 0.55 * math.sin(x * 1.45 + 2.1))
+        for y in range(max(0, edge)):
             g[y][x] = GRASS
-    # the sea fills the bottom with a softly undulating shoreline; the row just
-    # above the waterline reads as darker, damp sand
+    # the sea fills the bottom with a softly undulating shoreline; the two rows
+    # above the waterline read as darker, damp sand
     for x in range(w):
         sy = 23 + int(1.7 * math.sin(x * 0.5))
         for y in range(sy, h):
             g[y][x] = WATER
         if 4 <= sy - 1 < h:
-            g[sy - 1][x] = SAND2
+            for wy in range(max(4, sy - 2), sy):
+                g[wy][x] = SAND2
     # a wooden fishing pier reaching from the sand out over the open sea -- the
     # focal point of the beach (cf. Stardew's docks).  Planks override both sand
     # and water so the players can walk right out above the waves and cast.
