@@ -1,4 +1,4 @@
-"""Verify the pixel-art character textures against the original PNG pipeline."""
+"""Verify pixel world sprites and crisp dialogue portraits against the PNG pipeline."""
 import os
 import sys
 from pathlib import Path
@@ -10,7 +10,7 @@ def check():
     from PIL import Image, ImageOps, ImageDraw
     import pygame as pg
     from scripts.character_assets import (cutout, SOURCES, raw_image, square_portrait,
-                                          pixel_portrait, pixel_sprite)
+                                          pixel_sprite)
     from src.character_images import IMAGES, HEROES, REACTIONS, check_textures, sprite, portrait
     from src.dance import MOVES
     from src.entities import Player
@@ -40,11 +40,11 @@ def check():
         raw = original(key)
         img = cutout(raw, key)
         if key == "naiwa_portrait":
-            assert pixels(portrait("naiwa")) == pixel_portrait(square_portrait(img)).tobytes()
+            assert pixels(portrait("naiwa")) == square_portrait(img).tobytes()
             continue
         with Image.open(IMAGES / (key + ".png")) as full:
             assert full.size == img.size and full.tobytes() == img.tobytes(), key
-        assert pixels(portrait(key)) == pixel_portrait(square_portrait(img)).tobytes(), key
+        assert pixels(portrait(key)) == square_portrait(img).tobytes(), key
         expected_sprite = pixel_sprite(img)
         with Image.open(IMAGES / (key + "_sprite.png")) as world:
             assert pixels(sprite(key)) == world.tobytes(), key
@@ -89,7 +89,7 @@ def check():
     ImageDraw.Draw(scene).rectangle((3, 3, 15, 15), outline="#ac7542", width=2)
     clean = cutout(scene)
     assert clean.size == (13, 13) and clean.getpixel((6, 6))[3] == 255
-    print("PASS originals, pixel sprites/portraits, player facings, walk, emotes and reactions")
+    print("PASS originals, pixel sprites, crisp portraits, player facings, walk, emotes and reactions")
 
 
 if __name__ == "__main__":

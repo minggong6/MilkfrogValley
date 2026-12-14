@@ -15,12 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = json.loads((ROOT / "data/character_sources.json").read_text(encoding="utf8"))
 SIZE = 68
 PORTRAIT = 128
-# "B" pixel style: 34-row sprite grid / 64-pixel portrait grid, doubled with
-# nearest-neighbour scaling, a small palette and a one-grid-cell outline.
+# "B" pixel style for world sprites: a 34-row grid doubled with nearest-neighbour
+# scaling, a small palette and a one-grid-cell outline. Dialogue portraits keep
+# the smooth originals so players can recognise every speaker.
 PIXEL_COLORS = 24
 PIXEL_OUTLINE = (54, 37, 30)
 PIXEL_SPRITE_SIZE = SIZE // 2
-PIXEL_PORTRAIT_SIZE = PORTRAIT // 2
 
 
 def raw_image(data, url):
@@ -155,15 +155,6 @@ def pixel_sprite(img):
                          Image.Resampling.NEAREST)
 
 
-def pixel_portrait(img):
-    """B-style portrait: 64-pixel grid, 24 colours, 128 px output."""
-    base = img.resize((PIXEL_PORTRAIT_SIZE, PIXEL_PORTRAIT_SIZE), Image.Resampling.BOX)
-    base.putalpha(base.getchannel("A").point(lambda a: 255 if a >= 128 else 0))
-    base = _quantize(base, PIXEL_COLORS)
-    base = _pixel_outline(base)
-    return base.resize((PORTRAIT, PORTRAIT), Image.Resampling.NEAREST)
-
-
 def png(im, path, put, force):
     buf = BytesIO()
     im.save(buf, "PNG")
@@ -203,6 +194,6 @@ def process(output, force, fetch, put):
         avatar = cheek if key == "naiwa" and cheek else im
         png(im, output / (key + ".png"), put, force)
         png(pixel_sprite(im), output / (key + "_sprite.png"), put, force)
-        png(pixel_portrait(square_portrait(avatar)), output / (key + "_portrait.png"), put, force)
-    print(f"像素角色贴图就绪  {len(sources)} 组  ·  68 px 精灵和 128 × 128 头像")
+        png(square_portrait(avatar), output / (key + "_portrait.png"), put, force)
+    print(f"角色贴图就绪  {len(sources)} 组  ·  68 px 像素精灵和 128 × 128 清晰头像")
     return failures
