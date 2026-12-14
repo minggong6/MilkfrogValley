@@ -37,16 +37,12 @@ _FONTS = {}
 
 
 def font(size, bold=False):
-    """Cached consolas font (the game's UI face)."""
-    key = (size, bold)
-    f = _FONTS.get(key)
-    if f is None:
-        f = _FONTS[key] = pygame.font.SysFont("consolas", size, bold=bold)
-    return f
+    """Cached CJK-capable UI face shared with the farm/journal screens."""
+    return wood.font(size, bold)
 
 
 def fit_font(text, maxw, sizes=(20, 18, 16, 14, 13, 12, 11, 10), bold=False):
-    """Largest consolas size in ``sizes`` in which ``text`` fits ``maxw``."""
+    """Largest UI-font size in ``sizes`` in which ``text`` fits ``maxw``."""
     for s in sizes:
         f = font(s, bold)
         if f.size(text)[0] <= maxw:
@@ -95,19 +91,79 @@ def outlined(fnt, text, color, outline=(40, 24, 30), px=2):
 
 
 def wrap(fnt, text, maxw):
-    """Greedy word wrap -> list of lines that each fit ``maxw`` px."""
+    """Greedy word wrap for English and per-character wrap for CJK text."""
     out = []
+    no_line_start = set("，。！？；：、”’）】》」』…—")
+    no_line_end = set("（“‘《「『【")
     for para in str(text).split("\n"):
-        words = para.split(" ")
+        atoms = []                         # (text, preceded by a space)
+        word = ""
+        spaced = False
+
+        def flush_word():
+            nonlocal word, spaced
+            if word:
+                atoms.append((word, spaced))
+                word, spaced = "", False
+
+        for ch in para:
+            if ch == " ":
+                flush_word()
+                spaced = True
+            elif ord(ch) > 0x7F:           # CJK ideographs and full-width punctuation
+                flush_word()
+                if ch in no_line_start and atoms:
+                    tail, before = atoms[-1]
+                    atoms[-1] = (tail + ch, before)
+                else:
+                    atoms.append((ch, spaced))
+                spaced = False
+            else:
+                word += ch
+        flush_word()
+        if not atoms:
+            out.append("")
+            continue
+        merged = []
+        i = 0
+        while i < len(atoms):
+            atom, before = atoms[i]
+            if atom in no_line_end and i + 1 < len(atoms):
+                merged.append((atom + atoms[i + 1][0], before))
+                i += 2
+            else:
+                merged.append((atom, before))
+                i += 1
+        atoms = merged
+
+        # An unbreakable run wider than the box is split by character.
+        flat = []
+        for atom, before in atoms:
+            if fnt.size(atom)[0] <= maxw:
+                flat.append((atom, before))
+                continue
+            piece = ""
+            first = True
+            for ch in atom:
+                if piece and fnt.size(piece + ch)[0] > maxw:
+                    flat.append((piece, before if first else False))
+                    piece, first = ch, False
+                else:
+                    piece += ch
+            if piece:
+                flat.append((piece, before if first else False))
+
         cur = ""
-        for w in words:
-            trial = w if not cur else cur + " " + w
-            if fnt.size(trial)[0] <= maxw or not cur:
-                cur = trial
+        for atom, before in flat:
+            if not cur:
+                cur = atom
+            elif fnt.size(cur + (" " if before else "") + atom)[0] <= maxw:
+                cur += (" " if before else "") + atom
             else:
                 out.append(cur)
-                cur = w
-        out.append(cur)
+                cur = atom
+        if cur:
+            out.append(cur)
     return out
 
 

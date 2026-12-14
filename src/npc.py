@@ -231,7 +231,7 @@ class NPC:
                                               restored=bool(getattr(g, "story_restored", False)))
         else:
             cands, general = [], list(self.data.get("lines", []))
-        general = general or list(self.data.get("lines", [])) or ["Hello!"]
+        general = general or list(self.data.get("lines", [])) or ["你好！"]
         pool = cands if (cands and random.random() < 0.6) else general
         opts = [ln for ln in pool if ln != self._last_line] or pool
         line = random.choice(opts)
@@ -265,10 +265,10 @@ class NPC:
         if bday:
             pts = pts * 4 if pts > 0 else pts      # birthday gifts count x4
         self.hearts = self.hearts + pts
-        lines = SD.LINES.get(self.name, {}).get(taste) or ["Thanks for the gift!"]
+        lines = SD.LINES.get(self.name, {}).get(taste) or ["谢谢你的礼物！"]
         msg = f"{SD.display(self.name)}: " + self._fmt(random.choice(lines))
-        tag = {"love": " (loves it! +heart)", "like": " (likes it)",
-               "neutral": "", "dislike": " (dislikes it...)"}[taste]
+        tag = {"love": "（很喜欢！+好感）", "like": "（喜欢）",
+               "neutral": "", "dislike": "（不喜欢……）"}[taste]
         if g is not None and hasattr(g, "_story_after_gift"):
             try:
                 extra = g._story_after_gift(self, item_id, taste, bday)

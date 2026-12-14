@@ -749,10 +749,10 @@ class NetMixin:
                 entry = p.inv.selected_entry()
                 if entry and entry[0] == "item" and not entry[1].startswith("seed:"):
                     self._net_send_menu({"m": "gift", "npc": npc.name, "item": entry[1]})
-                    self.dialogue_text = f"You offer {npc.name} a gift."
+                    self.dialogue_text = f"你把一份礼物送给了 {npc.name}。"
                 elif npc.name == "Luang Por":
                     self._net_send_menu({"m": "monk"})
-                    self.dialogue_text = "Luang Por closes his eyes and reads your fortune..."
+                    self.dialogue_text = "Luang Por 闭上眼睛，为你占卜运势……"
                 else:
                     self._net_send_menu({"m": "talk", "npc": npc.name})
                     self._story_talker = 1            # greet Player 2, not P1
