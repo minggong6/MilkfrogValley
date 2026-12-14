@@ -10,12 +10,12 @@ def check():
     from PIL import Image, ImageOps, ImageDraw
     import pygame as pg
     from scripts.character_assets import (cutout, SOURCES, raw_image, square_portrait,
-                                          pixel_sprite)
+                                          pixel_sprite, pixel_title)
     from src.character_images import IMAGES, HEROES, REACTIONS, check_textures, sprite, portrait
     from src.dance import MOVES
     from src.entities import Player
     from src.settings import P1_KEYS
-    from src.naiwa_poses import _frame
+    from src.naiwa_poses import _frame, large_pixel_pose
     from src.showcase import CLIPS
     from src.npc import NPC_DATA, asset_key
     from src.village_art import RESIDENTS
@@ -50,6 +50,20 @@ def check():
             assert pixels(sprite(key)) == world.tobytes(), key
             assert world.size == expected_sprite.size, key
             assert world.tobytes() == expected_sprite.tobytes(), key
+
+    # Title-screen heroes use a higher-density version of the same pixel style.
+    for actor in HEROES:
+        for direction in ("down", "up", "right", "left"):
+            key = f"{actor}_{direction}"
+            with Image.open(IMAGES / (key + ".png")) as source:
+                expected_title = pixel_title(source)
+            with Image.open(IMAGES / "title" / (key + ".png")) as title_pic:
+                assert title_pic.size == expected_title.size, key
+                assert title_pic.tobytes() == expected_title.tobytes(), key
+    for side in (0, 1):
+        for action in ("wave", "belly", "idle", "dance", "shock", "spin", "dab"):
+            pic = large_pixel_pose(side, action, .35, size=267)
+            assert pic is not None and pg.mask.from_surface(pic).count() > 0, action
 
     for side, actor in enumerate(HEROES):
         p = Player(actor, P1_KEYS, {"naiwa": side}, 2, 2)
@@ -89,7 +103,8 @@ def check():
     ImageDraw.Draw(scene).rectangle((3, 3, 15, 15), outline="#ac7542", width=2)
     clean = cutout(scene)
     assert clean.size == (13, 13) and clean.getpixel((6, 6))[3] == 255
-    print("PASS originals, pixel sprites, crisp portraits, player facings, walk, emotes and reactions")
+    print("PASS originals, pixel sprites, crisp portraits, title heroes, "
+          "player facings, walk, emotes and reactions")
 
 
 if __name__ == "__main__":
