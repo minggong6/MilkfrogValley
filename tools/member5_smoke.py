@@ -18,6 +18,8 @@ def run(shots, profile):
     import pygame as pg
     from src.game import Game
     from src import savegame, wood
+    from src.guests import GUESTS
+    from src.villagers import VILLAGERS
 
     def key(g, code):
         pg.event.post(pg.event.Event(pg.KEYDOWN, key=code, unicode="", mod=0))
@@ -49,6 +51,24 @@ def run(shots, profile):
         shot(game, "03-inventory")
         key(game, pg.K_ESCAPE)
         assert game.state == "play"
+        key(game, pg.K_h)
+        assert game.state == "valley"
+        key(game, pg.K_RIGHT)
+        key(game, pg.K_RIGHT)
+        assert game.book_page == 2
+        shot(game, "04-quests")
+        key(game, pg.K_ESCAPE)
+        assert game.state == "play"
+        game.start_guest(next(iter(GUESTS)))
+        assert game.state == "guest"
+        shot(game, "05-guest")
+        key(game, pg.K_ESCAPE)
+        assert game.state == "play" and game.gold == 836
+        game._start_skit(VILLAGERS[0], 0)
+        assert game.state == "village"
+        shot(game, "06-villager")
+        key(game, pg.K_ESCAPE)
+        assert game.state == "play" and game.gold == 836
         key(game, pg.K_F5)
         assert savegame.load_game()["gold"] == 836
         game.gold = 951
@@ -59,8 +79,8 @@ def run(shots, profile):
         assert game.state == "play" and game.gold == 951
         key(game, pg.K_ESCAPE)
         assert game.state == "menu" and game.has_save
-        shot(game, "04-paused")
-        print("PASS: title, farm, two-player inventory, pause, quick-save and quick-load")
+        shot(game, "07-paused")
+        print("PASS: title, farm, two-player inventory, quest book, NPC dialogue, pause and quick saves")
     finally:
         game.net_stop()
         pg.quit()
