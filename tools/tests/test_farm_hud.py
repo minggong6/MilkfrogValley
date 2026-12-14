@@ -1,0 +1,153 @@
+"""Safe smoke checks: use the real co-op screen with temporary inventories."""
+from contextlib import contextmanager
+from unittest.mock import patch
+
+import pygame as pg
+
+from src import farm_hud as hud
+from src.inventory import HOTBAR_SIZE, Inventory
+from src.inventory_screen import CLOSE, ROWS, InventoryScreen
+from src.settings import P1_KEYS, P2_KEYS
+from src.timesystem import TimeSystem
+from src.ui.meme_overlay import MemeOverlay
+
+
+def run(g, check, H):
+    @contextmanager
+    def fresh():
+        original = [p.inv for p in g.players]
+        old = g.state, g.inv_screen, g.gold, g.net_mode, g.time, g.weather
+        try:
+            g.state, g.net_mode, g.time, g.weather = "play", None, TimeSystem(), "sunny"
+            for player in g.players:
+                player.inv = Inventory()
+            g.inv_screen = InventoryScreen(g)
+            # Other domains can leave a sleep cut-in over the world. Start with
+            # a fresh overlay so draw() actually renders these screens.
+            with patch.object(g, "meme", MemeOverlay()):
+                yield g.inv_screen
+        finally:
+            g.state, g.inv_screen, g.gold, g.net_mode, g.time, g.weather = old
+            for player, inv in zip(g.players, original):
+                player.inv = inv
+
+    def press(screen, key, repeat=False):
+        screen.handle_event(pg.event.Event(pg.KEYDOWN, key=key, repeat=repeat))
+
+    def click(screen, rect, button=1):
+        screen.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=button, pos=rect.center))
+
+    def trays():
+        with fresh():
+            for i, player in enumerate(g.players):
+                other = g.players[1-i].inv
+                previous = other.selected
+                assert hud.click_hotbar(g, hud.slot_rect(i, 3, False).center)
+                assert player.inv.selected == 3 and other.selected == previous
+                assert hud.click_hotbar(g, hud.slot_rect(i, 3, True).midtop)
+                assert hud.click_hotbar(g, hud.slot_rect(i, HOTBAR_SIZE-1, False).center)
+                assert hud.click_hotbar(g, hud.hotbar_rect(i).topleft)
+                assert player.inv.selected == 3
+            assert not hud.click_hotbar(g, g.screen.get_rect().center)
+            pos = hud.slot_rect(0, 2, False).center
+            g.state = "inventory"
+            assert not hud.click_hotbar(g, pos)
+            g.state = "play"
+            for mode in ("host", "client"):
+                g.net_mode = mode
+                assert not hud.click_hotbar(g, pos)
+                assert g.players[0].inv.selected == 3
+
+    def co_op():
+        with fresh() as scr:
+            g._open_inventory()
+            left, right = scr.panes
+            for p in g.players:
+                for key in ("tomato", "strawberry", "wood", "carrot"):
+                    p.inv.add(key, 5)
+            before = [p.inv.hotbar() + p.inv.backpack() for p in g.players]
+            press(scr, P1_KEYS["right"])
+            press(scr, P1_KEYS["down"])
+            press(scr, P1_KEYS["action"])
+            press(scr, P1_KEYS["action"], repeat=True)
+            press(scr, P2_KEYS["action"])
+            assert left.held == ("bp", 1) and right.held == ("hot", 0)
+            press(scr, P1_KEYS["up"])
+            assert left.cursor == ("hot", 1)
+            scr.update(0.1)
+            g.draw()
+            H.shot(g, "farm_inventory_coop")
+            press(scr, P1_KEYS["action"])
+            click(scr, right.slot_rect("bp", 2))
+            for i, (src, dst) in enumerate(((1, HOTBAR_SIZE+1), (0, HOTBAR_SIZE+2))):
+                expected = before[i]
+                expected[src], expected[dst] = expected[dst], expected[src]
+                inv = g.players[i].inv
+                assert inv.hotbar() + inv.backpack() == expected
+                assert inv.count("wood") == 5
+            assert left.held is right.held is None
+
+    def cancel():
+        with fresh() as scr:
+            g._open_inventory()
+            left, right = scr.panes
+            with patch.dict(P2_KEYS, {"action": pg.K_z}):
+                press(scr, pg.K_z)
+                click(scr, left.slot_rect("hot", 3))
+                click(scr, right.bounds, button=3)
+                assert left.held == ("hot", 3) and right.held is None
+                press(scr, pg.K_z)
+            press(scr, pg.K_ESCAPE)
+            assert g.state == "inventory" and left.held is right.held is None
+            click(scr, CLOSE)
+            assert g.state == "play"
+            g._open_inventory()
+            press(scr, pg.K_i)
+            assert g.state == "play"
+
+    def scroll():
+        with fresh() as scr:
+            g._open_inventory()
+            left, right = scr.panes
+            for i in range((ROWS + 1) * HOTBAR_SIZE + 4):
+                left.inv.add(f"sample_{i}", i+1)
+            press(scr, P1_KEYS["down"])
+            with patch("pygame.mouse.get_pos", return_value=left.bounds.center):
+                scr.handle_event(pg.event.Event(pg.MOUSEWHEEL, y=-99))
+            assert left.bp_top == 2 and right.bp_top == 0
+            assert left.cursor == ("bp", 2 * HOTBAR_SIZE)
+            click(scr, left.slot_rect("bp", 2 * HOTBAR_SIZE))
+            click(scr, left.slot_rect("bp", 2 * HOTBAR_SIZE + 1))
+            assert left.inv.backpack()[2 * HOTBAR_SIZE] == ("item", "sample_22")
+            g.draw()
+            press(scr, pg.K_ESCAPE)
+            g.players[0].inv = Inventory()
+            g._open_inventory()
+            g.draw()
+            assert left.bp_top == 0 and left.cursor[0] == "hot"
+            assert left._entry(left.cursor)
+
+    def gold():
+        with fresh():
+            g.time.minutes = 24*60 + 10.0
+            g.time.season_idx = 3
+            g.gold = 1234567890123456789
+            g.players[0].inv.add("seed:carrot", 10000)
+            g.draw()
+            assert g.ui._gold_disp == g.gold
+            H.shot(g, "farm_hud_late")
+            g.gold = 970
+            g._open_inventory()
+            g.draw()
+            assert g.ui._gold_disp == 970
+            press(g.inv_screen, pg.K_ESCAPE)
+            g.gold = 219
+            g.journal_open()
+            g.draw()
+            assert g.ui._gold_disp == 219
+
+    check("hotbar consumes tray clicks only during local play", trays)
+    check("simultaneous co-op swaps reach exactly the requested slots", co_op)
+    check("rebinding and per-pane cancel before closing", cancel)
+    check("scroll, swap and reopen after the backpack shrinks", scroll)
+    check("late clock, large stack and exact shared balance", gold)
