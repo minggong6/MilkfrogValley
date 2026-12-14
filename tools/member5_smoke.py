@@ -1,0 +1,75 @@
+"""Exercise the actual Pygame member-5 flow with a throw-away profile.
+
+    python tools/member5_smoke.py [--shots DIR]
+"""
+import argparse
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+
+def run(shots, profile):
+    os.environ.update(
+        HOME=str(profile), APPDATA=str(profile), XDG_DATA_HOME=str(profile),
+        XDG_CACHE_HOME=str(profile / "cache"), SDL_VIDEODRIVER="dummy",
+        SDL_AUDIODRIVER="dummy", HD_NO_EXTERNAL="1", HD_STRICT_HOOKS="1",
+    )
+    import pygame as pg
+    from src.game import Game
+    from src import savegame, wood
+
+    def key(g, code):
+        pg.event.post(pg.event.Event(pg.KEYDOWN, key=code, unicode="", mod=0))
+        g.handle_events()
+
+    def shot(g, stem):
+        g.draw()
+        if shots is not None:
+            shots.mkdir(parents=True, exist_ok=True)
+            pg.image.save(g.screen, str(shots / (stem + ".png")))
+
+    game = Game()
+    try:
+        assert Path(savegame.SAVE_PATH).is_relative_to(profile)
+        assert not game.has_save and game.state == "menu"
+        shot(game, "01-title")
+        for size in (14, 18, 36):
+            if wood._chinese_face() is not None:
+                font = wood.font(size)
+                assert all(m is not None for m in font.metrics("奶娃谷物语：金币、日期、返回"))
+        game.new_game()
+        assert game.state == "play" and len(game.players) == 2
+        for _ in range(24):
+            game.step(0.05)
+        game.gold = 836
+        shot(game, "02-farm")
+        key(game, pg.K_i)
+        assert game.state == "inventory" and game.inv_screen is not None
+        shot(game, "03-inventory")
+        key(game, pg.K_ESCAPE)
+        assert game.state == "play"
+        key(game, pg.K_F5)
+        assert savegame.load_game()["gold"] == 836
+        game.gold = 951
+        key(game, pg.K_F5)
+        assert savegame.load_game()["gold"] == 951
+        game.gold = 100
+        key(game, pg.K_F6)
+        assert game.state == "play" and game.gold == 951
+        key(game, pg.K_ESCAPE)
+        assert game.state == "menu" and game.has_save
+        shot(game, "04-paused")
+        print("PASS: title, farm, two-player inventory, pause, quick-save and quick-load")
+    finally:
+        game.net_stop()
+        pg.quit()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shots", type=Path)
+    opts = parser.parse_args()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    with tempfile.TemporaryDirectory(prefix="member5-ui-") as temp:
+        run(opts.shots, Path(temp).resolve())
