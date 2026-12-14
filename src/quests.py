@@ -1,16 +1,14 @@
 """Town fetch-quests: bring requested goods to the quest board for gold.
 
-Quest generation is pure/data-driven; the QuestMenu UI pulls fonts from game.ui
-and reads/writes game.gold, game.active_quests and the players' inventories.
+Quest generation is pure/data-driven; the QuestMenu UI reads/writes game.gold, game.active_quests and the players' inventories.
 """
 import random
 import pygame
-from .settings import SCREEN_W, SCREEN_H, WHITE, GOLD, UI_BORDER
+from .settings import SCREEN_W, SCREEN_H
 from .crops import CROPS
 from .fishing import FISH
 from . import loot
 
-ACCENT = (120, 190, 235)
 
 
 def value(item):
@@ -192,12 +190,40 @@ def to_dict(q):
     return d
 
 
+# Localize the catalogue hints without changing the public where() API.
+_SOURCES = {
+    "grow it on the Farm": "农场种植",
+    "the forest pond only (legendary catch)": "仅森林池塘 · 传说鱼",
+    "the open sea only (legendary catch)": "仅外海 · 传说鱼",
+    "fish the Beach (saltwater)": "海滩垂钓",
+    "fish any freshwater pond or the forest pond": "淡水池塘或森林池塘垂钓",
+    "chop trees (Farm / Forest)": "农场或森林伐木",
+    "break rocks in the Mine": "矿洞碎石",
+    "mine ore in the Mine": "矿洞采矿",
+    "fight monsters in the Mine": "矿洞怪物掉落",
+    "hunt animals in the Forest": "森林狩猎",
+    "gather it (Farm / Forest / Mine)": "农场、森林或矿洞采集",
+    "monster drops / hunting": "怪物掉落或狩猎",
+    "break rocks deep in the Mine": "矿洞深处碎石",
+    "forage in the Forest / Meadow": "森林或花甸采集",
+    "make it in an artisan machine on the Farm": "农场加工机制作",
+    "a rare find -- festivals, bosses & treasure": "节日、首领或宝箱",
+    "cook it at the Stove at home": "在家中炉灶烹饪",
+    "ask around town": "去小镇打听",
+}
+
+
+def _item_title(item):
+    from .valley import item_name
+    return item_name(item, label(item))
+
+
 class QuestMenu:
     def __init__(self, game, player):
         self.g = game
         self.p = player
         self.sel = 0
-        self.msg = "Bring the goods, collect the reward!"
+        self.msg = "接下委托，凑齐物品后回来交付。"
 
     # rows: ("turnin", quest) for each active, ("accept", quest) for each offer
     def _rows(self):
@@ -221,21 +247,22 @@ class QuestMenu:
             # client: the host owns gold/inventory/quests — relay the choice
             self.g.net.send({"t": "menu", "m": "quest", "op": kind, "q": to_dict(q)})
             self.g.audio.play("ui_select")
-            self.msg = ("Accepting..." if kind == "accept" else "Turning in...") + " (sent to host)"
+            self.msg = "已向房主发送接取请求" if kind == "accept" else "已向房主发送交付请求"
             return
         if kind == "accept":
             if len(self.g.active_quests) >= 4:
-                self.msg = "You already have 4 active quests."
+                self.msg = "已有 4 份委托，先完成一份吧。"
                 self.g.audio.play("ui_move")
                 return
             self.g.quest_offers.remove(q)
             self.g.active_quests.append(q)
             self.g.audio.play("ui_select")
-            self.msg = f"Accepted: bring {q['qty']} {label(q['item'])} - {where(q['item'])}."
+            self.sel = len(self.g.active_quests) - 1
+            self.msg = f"已接取：{_item_title(q['item'])} × {q['qty']}"
         else:  # turn in
             have = self.g._count_all(q["item"])
             if have < q["qty"]:
-                self.msg = f"Need {q['qty']} {label(q['item'])} (have {have})."
+                self.msg = f"还差 {q['qty'] - have} 份{_item_title(q['item'])}。"
                 self.g.audio.play("ui_move")
                 return
             self.g._remove_all(q["item"], q["qty"])
@@ -244,14 +271,14 @@ class QuestMenu:
             self.g.audio.play("sell")
             self.g._popup(self.p.x, self.p.y - 12, f"+{q['reward']}g", (255, 220, 120))
             self.g.ui.log(f"Quest complete! +{q['reward']}g")
-            self.msg = f"Reward paid: {q['reward']}g. Thank you!"
+            self.msg = f"已交付，获得 {q['reward']} G。"
             who = q.get("npc")
             friend = getattr(getattr(self.g, "world", None), "friend", None)
             if who and isinstance(friend, dict):
                 cap = 500
                 friend[who] = min(cap, int(friend.get(who, 0)) + QUEST_FRIEND_PTS)
                 nm = requester_name(q)
-                self.msg = f"{nm} is delighted! +{q['reward']}g, +friendship"
+                self.msg = f"{nm} 很开心！  +{q['reward']} G    好感提升"
                 self.g.ui.log(f"{nm} thanks you for the {label(q['item'])}! (+friendship)")
             # juice + shared event bus (Story domain emits quest_done)
             parts = getattr(self.g, "parts", None)
@@ -276,19 +303,19 @@ class QuestMenu:
         self.sel %= len(rows)
         kind, q = rows[self.sel]
         if kind != "turnin":
-            self.msg = "Select an accepted quest to cancel."
+            self.msg = "请选择一份已接取的委托。"
             self.g.audio.play("ui_move")
             return
         if getattr(self.g, "net_mode", None) == "client" and getattr(self.g, "net", None):
             self.g.net.send({"t": "menu", "m": "quest", "op": "cancel", "q": to_dict(q)})
             self.g.audio.play("ui_move")
-            self.msg = "Cancelling... (sent to host)"
+            self.msg = "已向房主发送撤回请求"
             return
         self.g.active_quests.remove(q)
         if q not in self.g.quest_offers:
             self.g.quest_offers.append(q)
         self.g.audio.play("ui_move")
-        self.msg = f"Cancelled: {q['qty']} {label(q['item'])}. Back on the board."
+        self.msg = f"已撤回：{_item_title(q['item'])} × {q['qty']}，可以重新接取。"
         self.sel = min(self.sel, max(0, len(self._rows()) - 1))
 
     def handle_key(self, key):
@@ -297,104 +324,121 @@ class QuestMenu:
             self.g.state = "play"
             self.g.audio.play("ui_move")
             return
-        if key in (P1_KEYS["up"], P2_KEYS["up"]):
+        if key in (pygame.K_UP, P1_KEYS["up"], P2_KEYS["up"]):
             self.move(-1)
-        elif key in (P1_KEYS["down"], P2_KEYS["down"]):
+        elif key in (pygame.K_DOWN, P1_KEYS["down"], P2_KEYS["down"]):
             self.move(1)
-        elif key in (P1_KEYS["action"], P2_KEYS["action"]):
+        elif key in (pygame.K_RETURN, P1_KEYS["action"], P2_KEYS["action"]):
             self.confirm()
         elif key in (pygame.K_x, pygame.K_DELETE, pygame.K_BACKSPACE):
             self.cancel()
 
-    # how many rows fit in the panel at once (scrolling kicks in beyond this)
-    VIS = 6
-    ROW_H = 64
+    # Draw and input share the same geometry, including the scrolled window.
+    VIS = 5
+    ROW_H = 87
+
+    def _layout(self, total):
+        from .ui import scroll_window
+        n = max(1, min(self.VIS, total))
+        board = pygame.Rect(0, 0, 984, 194 + n * self.ROW_H)
+        board.center = SCREEN_W // 2, SCREEN_H // 2 + 12
+        close = pygame.Rect(board.right - 66, board.y - 15, 50, 50)
+        submit = pygame.Rect(board.right - 237, board.bottom - 98, 201, 51)
+        cancel = pygame.Rect(submit.left - 175, submit.y, 161, 51)
+        self.sel %= max(1, total)
+        start, end = scroll_window(total, self.VIS, self.sel)
+        rects = {i: pygame.Rect(board.x + 31, board.y + 76 + (i - start) * self.ROW_H,
+                                board.w - 73, self.ROW_H - 6) for i in range(start, end)}
+        return board, close, submit, cancel, rects
+
+    def pointer(self, event):
+        if event.type == pygame.MOUSEWHEEL:
+            if event.y:
+                self.move(-1 if event.y > 0 else 1)
+            return
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return
+        rows = self._rows()
+        _, close, submit, cancel, rects = self._layout(len(rows))
+        if close.collidepoint(event.pos):
+            self.handle_key(pygame.K_ESCAPE)
+        elif rows and submit.collidepoint(event.pos):
+            self.confirm()
+        elif rows and rows[self.sel][0] == "turnin" and cancel.collidepoint(event.pos):
+            self.cancel()
+        else:
+            for i, rect in rects.items():
+                if rect.collidepoint(event.pos):
+                    self.move(i - self.sel)
+                    break
 
     def draw(self, surf):
-        """Parchment modal (the title menu's look): ribbon title, one well per
-        quest, the keyboard row under the gold row cursor, rewards right-aligned
-        in a gold column, and the footer hint centred. The card is sized to
-        the rows it shows, so a short board has no empty half."""
-        from .ui import scroll_window
-        from . import ui_kit as K
-        self._t = getattr(self, "_t", 0.0) + 1 / 60
-        K.dim(surf, 150)
+        from .character_images import portrait
+        from .npc import asset_key
+        from .ui.conversation import meter
+        from .ui_kit import ellipsize
+        from .wood import CREAM, INK, LEAF, RED, bevel, button, dim, font, panel, text
+
         rows = self._rows()
-        total = len(rows)
-        vis = max(1, min(self.VIS, total))
-        pw = 760
-        ph = 80 + vis * self.ROW_H + 80
-        # centred in the band under both HUD hotbar rows (the ribbon clears y=108)
-        px, py = (SCREEN_W - pw) // 2, 130 + max(0, (SCREEN_H - 10 - 130 - ph) // 2)
-        P = K.modal(surf, (px, py, pw, ph), "Quest Board", K.font(28, True))
-        K.blit_text(surf, K.font(15, True), f"Gold: {self.g.gold:,}g", K.GOLD_TXT,
-                    (P.centerx, P.y + 50))
-        y0 = P.y + 80                       # room above for the 'more above' arrow
+        board, close, submit, cancel, rects = self._layout(len(rows))
+        dim(surf, 136)
+        panel(surf, board)
+        tag = panel(surf, (board.x + 31, board.y - 23, 222, 63), "green")
+        text(surf, "小镇委托板", tag.center, 25, CREAM, "center", True)
+        panel(surf, close, "wood")
+        text(surf, "×", close.center, 25, INK, "center", True)
+        text(surf, f"已接 {len(self.g.active_quests)}    待接 {len(self.g.quest_offers)}",
+             (tag.right + 25, board.y + 42), 18, LEAF, "midleft", True)
+        text(surf, f"钱包  {self.g.gold:,} G", (board.right - 97, board.y + 42),
+             18, RED, "midright", True)
         if not rows:
-            K.well(surf, pygame.Rect(P.x + 24, y0, pw - 48, self.ROW_H - 8))
-            K.blit_text(surf, K.font(16), "No quests right now. Come back tomorrow!",
-                        K.INK_SOFT, (P.centerx, y0 + (self.ROW_H - 8) // 2))
+            text(surf, "今天的委托都办好啦，明天再来看看吧。",
+                 (board.centerx, board.y + 119), 21, INK, "center")
+        for i, r in rects.items():
+            kind, q = rows[i]
+            item, qty = q["item"], q["qty"]
+            have = self.g._count_all(item)
+            accepted = kind == "turnin"
+            ready = have >= qty
+            panel(surf, r, "active" if i == self.sel else "paper")
+            if q.get("npc"):
+                face = portrait(asset_key(q["npc"]), 53)
+                surf.blit(face, face.get_rect(center=(r.x + 46, r.centery)))
+            name = requester_name(q) or "小镇"
+            size = 16 if font(16, True).size(name)[0] <= 157 else 14
+            text(surf, ellipsize(font(size, True), name, 157),
+                 (r.x + 73, r.centery), size, INK, "midleft", True)
+            icon = assets_icon(item)
+            if icon:
+                icon = pygame.transform.scale(icon, (36, 36))
+                surf.blit(icon, icon.get_rect(center=(r.x + 251, r.centery)))
+            title = f"{_item_title(item)} × {qty}"
+            text(surf, ellipsize(font(18, True), title, 238),
+                 (r.x + 278, r.y + 28), 18, INK, "midleft", True)
+            source = where(item)
+            text(surf, ellipsize(font(15), _SOURCES.get(source, source), 238),
+                 (r.x + 278, r.y + 53), 15, LEAF, "midleft")
+            status = ("可交付" if ready else "进行中") if accepted else "待接取"
+            badge = pygame.Rect(r.x + 531, r.y + 24, 80, 33)
+            bevel(surf, badge, (LEAF if ready else RED) if accepted else "#89522e")
+            text(surf, status, badge.center, 16, CREAM, "center", True)
+            text(surf, f"持有  {have} / {qty}", (r.x + 696, r.y + 29), 16, INK, "center")
+            meter(surf, (r.x + 634, r.y + 48, 124, 12), have, qty)
+            text(surf, f'+{q["reward"]} G', (r.right - 25, r.centery), 20, RED, "midright", True)
 
-        # only render the visible window; self.sel (driven by move()) stays centred
-        if total:
-            self.sel %= total
-        start, end = scroll_window(total, self.VIS, self.sel)
-        f_head, f_sub, f_loc = K.font(17, True), K.font(14), K.font(12)
-        f_rew = K.font(18, True)
-        rew_w = 96                                  # the right-aligned reward column
-        for j, (kind, q) in enumerate(rows[start:end]):
-            i = start + j
-            r = pygame.Rect(P.x + 24, y0 + j * self.ROW_H, pw - 48 - 10, self.ROW_H - 8)
-            if i == self.sel:
-                K.row_cursor(surf, r, self._t)
-            else:
-                K.well(surf, r, radius=10)
-            ic = assets_icon(q["item"])
-            icx = r.x + 36
-            if ic:
-                surf.blit(ic, ic.get_rect(center=(icx, r.centery)))
-            tx = r.x + 64
-            textw = r.right - rew_w - 12 - tx
-            tag = "TURN IN" if kind == "turnin" else "QUEST"
-            head = K.ellipsize(f_head, f"{tag}: {q['qty']} x {label(q['item'])}", textw)
-            hr = K.blit_text(surf, f_head, head, K.INK, (tx, r.y + 13), align="left")
-            nm = requester_name(q)
-            if nm and hr.right + 10 + K.font(12, True).size(f"for {nm}")[0] <= tx + textw:
-                K.blit_text(surf, K.font(12, True), f"for {nm}", (176, 76, 112),
-                            (hr.right + 10, r.y + 13), align="left")
-            if kind == "turnin":
-                have = self.g._count_all(q["item"])
-                done = have >= q["qty"]
-                sub, scol = (f"have {have}/{q['qty']}  -  Action to turn in  -  X to cancel",
-                             K.SPROUT if done else (170, 104, 48))
-            else:
-                sub, scol = "press Action to accept", K.INK_SOFT
-            K.blit_text(surf, f_sub, K.ellipsize(f_sub, sub, textw), scol,
-                        (tx, r.y + 30), align="left")
-            K.blit_text(surf, f_loc, K.ellipsize(f_loc, f"Find at: {where(q['item'])}", textw),
-                        (96, 120, 72), (tx, r.y + 45), align="left")
-            # reward column: a thin rule, then the amount right-aligned, centred on the row
-            cx0 = r.right - rew_w
-            pygame.draw.line(surf, K.WELL_LINE, (cx0, r.y + 10), (cx0, r.bottom - 10), 2)
-            K.blit_text(surf, f_rew, f"+{q['reward']}g", K.GOLD_TXT,
-                        (r.right - 14, r.centery - 7), align="right")
-            K.blit_text(surf, K.font(13, True), "reward", K.INK_SOFT,
-                        (r.right - 14, r.centery + 12), align="right")
-
-        # scroll affordances when the list runs past the window
-        region_h = self.VIS * self.ROW_H - 8
-        self.g.ui.draw_scrollbar(surf, P.right - 30, y0, region_h, total, self.VIS, start,
-                                 track=K.WELL_LINE, thumb_col=K.WOOD)
-        self.g.ui.draw_scroll_arrows(surf, start, end, total, P.x + 24, y0, pw - 58, region_h,
-                                     vertical=True, color=K.WOOD)
-
-        if self.msg:
-            K.blit_text(surf, K.font(15, True), K.ellipsize(K.font(15, True), self.msg, pw - 60),
-                        K.INK, (P.centerx, P.bottom - 50))
-        K.divider(surf, P.centerx, P.bottom - 34, pw // 2 - 60, heart=False)
-        K.blit_text(surf, K.font(13),
-                    "Up/Down select  -  Action accept / turn in  -  X cancel  -  Esc close",
-                    K.INK_SOFT, (P.centerx, P.bottom - 20))
+        if rows:
+            self.g.ui.draw_scrollbar(surf, board.right - 32, board.y + 76,
+                                     self.VIS * self.ROW_H - 6, len(rows), self.VIS, min(rects),
+                                     track="#b57638", thumb_col=LEAF)
+            accepted = rows[self.sel][0] == "turnin"
+            if accepted:
+                button(surf, cancel, "X  撤回", False, 18)
+            button(surf, submit, "回车  交付" if accepted else "回车  接取", True, 18)
+        text(surf, ellipsize(font(17, True), self.msg if rows else "", 525), (board.x + 38, submit.centery),
+             17, LEAF, "midleft", True)
+        hint = "上下键 / 滚轮  选择      点击委托后按按钮确认      Esc  离开" if rows else "Esc  离开"
+        text(surf, hint,
+             (board.centerx, board.bottom - 30), 15, INK, "center")
 
 
 def assets_icon(item):

@@ -6,6 +6,7 @@ from .naiwa_poses import pose, large_pose
 from .settings import AREA_FARM, P1_KEYS, P2_KEYS
 from .systems.shop_system import unit_sell_value
 from .villagers import VILLAGERS, portrait
+from .ui.conversation import meter
 from .wood import text, panel, button, bevel, dim, LEAF, INK, CREAM, RED
 
 NAMES = ("奶娃", "奶粉")
@@ -62,7 +63,7 @@ def rows(page):
     if page==1:
         return [pg.Rect(192,232+i*51,898,49) for i in range(5)]
     if page==2:
-        return [pg.Rect(192,241+i*119,898,106) for i in range(2)]
+        return [pg.Rect(192,226+i*134,898,124) for i in range(2)]
     if page==3:
         return [pg.Rect(182+i%4*232,188+i//4*91,223,84) for i in range(16)]
     return []
@@ -89,25 +90,51 @@ def draw_shop(g,s):
     button(s,SELL,"S  卖一份收成",False,19)
 
 
-def draw_tasks(g,s,t):
-    v=g.valley
-    rank=g.guest_level()-1
-    text(s,f'Lv.{rank+1}  {RANKS[rank]}     累计收获 {v["harvest"]} 次',(200,206),21,LEAF,"midleft",True)
-    a,b=QUESTS["starter"],QUESTS["lumber"]
-    goals=a["goals"]
-    tasks=[(a["name"],v["claimed"],
-            f'开垦 {min(goals["valley_tilled"],v["valley_tilled"])}/{goals["valley_tilled"]}     播种 {min(goals["crop_planted"],v["crop_planted"])}/{goals["crop_planted"]}     收获 {min(goals["harvest"],v["harvest"])}/{goals["harvest"]}     奖励 {a["gold"]} G 和 {a["qty"]} 袋奶娃果种子'),
-           (b["name"],v["wood"],
-            f'交付木材 {min(b["qty"],g._count_all(b["item"]))}/{b["qty"]}     奖励 {b["gold"]} G，外加一句发自内心的“木嘛”')]
-    for i,(name,done,detail) in enumerate(tasks):
-        r=rows(2)[i]
-        panel(s,r,"active" if g.book_row==i else "paper")
-        s.blit(pose(i,"heart" if done else "squat",t),(r.x+7,r.y+2))
-        text(s,name,(r.x+116,r.y+22),22,INK,bold=True)
-        text(s,"已完成" if done else "进行中",(r.right-111,r.y+22),18,LEAF)
-        text(s,detail,(r.x+116,r.y+60),18)
-    text(s,"上下选择委托     P 切换领取人",(206,532),18,LEAF,"midleft")
-    button(s,CLAIM,"回车  交付并领奖",size=19)
+def draw_tasks(g, s, t):
+    from .valley import item_name
+
+    v = g.valley
+    rank = g.guest_level() - 1
+    text(s, f'Lv.{rank+1}  {RANKS[rank]}', (200, 198), 20, LEAF, "midleft", True)
+    text(s, f'累计收获  {v["harvest"]} 次   /   两人进度共享',
+         (1080, 198), 17, LEAF, "midright")
+    starter, lumber = QUESTS["starter"], QUESTS["lumber"]
+    labels = {"valley_tilled": "开垦", "crop_planted": "播种", "harvest": "收获"}
+    goals = [(labels.get(key, key), v[key], target) for key, target in starter["goals"].items()]
+    supplies = [(item_name(lumber["item"], lumber["item"]),
+                 g._count_all(lumber["item"]), lumber["qty"])]
+    actions = ("领取奖励", "交付并领奖")
+    finished = ("已领取", "已交付")
+    tasks = ((starter, v["claimed"], goals), (lumber, v["wood"], supplies))
+    for i, (r, (task, done, group)) in enumerate(zip(rows(2), tasks)):
+        ready = all(count >= goal for _, count, goal in group)
+        status = finished[i] if done else ("可领奖", "可交付")[i] if ready else "进行中"
+        panel(s, r, "active" if g.book_row == i else "paper")
+        hero = pose(i, "heart" if done else "wave" if ready else "squat", t)
+        s.blit(hero, hero.get_rect(center=(r.x + 64, r.centery)))
+        text(s, task["name"], (r.x + 119, r.y + 35), 21, INK, "midleft", True)
+        reward = f'+{task["gold"]} G'
+        if "reward" in task:
+            reward += f'    {item_name(task["reward"], task["reward"])} × {task["qty"]}'
+        text(s, reward, (r.right - 143, r.y + 35), 17, RED, "midright", True)
+        badge = pg.Rect(r.right - 125, r.y + 20, 100, 33)
+        bevel(s, badge, LEAF if done else RED if ready else "#88522d")
+        text(s, status, badge.center, 16, CREAM, "center", True)
+        stride = (r.width - 119) // len(group)
+        for j, (title, count, goal) in enumerate(group):
+            # Handed-in wood is no longer in the bag. Keep the receipt full.
+            have = goal if done else min(count, goal)
+            x = r.x + 119 + j * stride
+            text(s, title, (x, r.y + 73), 17, INK, "midleft")
+            text(s, f"{have} / {goal}", (x + stride - 25, r.y + 73), 17,
+                 LEAF if have == goal else INK, "midright", True)
+            meter(s, (x, r.y + 91, stride - 25, 12), have, goal)
+    who = NAMES[g.skin(g.book_player)]
+    text(s, f"领取人   P{g.book_player+1}  {who}     P 切换", (206, 532), 18, LEAF, "midleft")
+    i = g.book_row
+    _, done, group = tasks[i]
+    ready = not done and all(count >= goal for _, count, goal in group)
+    button(s, CLAIM, finished[i] if done else "回车   " + actions[i], ready, 19)
 
 
 def draw_neighbours(g,s,t):

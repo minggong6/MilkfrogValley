@@ -70,6 +70,26 @@ def _ease_out(t):
 class UIMixin:
     """Journal screen, HUD extras, transitions and other screen-space UI."""
 
+    def _state_event_dialogue(self, event):
+        # The modal consumes the click; don't route it to a play-state tool.
+        if event.type == pygame.KEYDOWN:
+            self.on_keydown(event.key)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            hit = getattr(self.ui, "dialogue_hit", None)
+            if hit and hit[0] == str(self.dialogue_text) and hit[1].collidepoint(event.pos):
+                self.state = "play"
+
+    def _state_event_quest(self, event):
+        if event.type == pygame.KEYDOWN:
+            # Holding a navigation key may scroll, never redeem multiple quests.
+            if getattr(event, "repeat", False) and event.key not in (
+                    pygame.K_UP, pygame.K_DOWN, P1_KEYS["up"], P2_KEYS["up"],
+                    P1_KEYS["down"], P2_KEYS["down"]):
+                return
+            self.on_keydown(event.key)
+        elif self.quest:
+            self.quest.pointer(event)
+
     # ================================================================ fonts
     def _ui_font(self, size, bold=True):
         cache = self.__dict__.setdefault("_ui_fonts", {})
