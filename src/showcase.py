@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import pygame as pg
 
-from . import savegame
 from .core.events import EventBus, TRIGGER_MEME_POPUP
 from .settings import AREA_HOME, TILE
 from .ui.meme_overlay import MemeOverlay, MEMES
@@ -140,24 +139,15 @@ class ShowcaseMixin:
     def quick_load(self):
         if self.demo:
             self.end_demo()
-            return
-        data = savegame.load_game()
-        if not data:
-            self.ui.log("暂时没有可读的存档。")
-            return
-        previous = deepcopy(self._collect_save())
-        try:
-            self.reset()
-            self._apply_save(data)
-        except Exception:
-            self.reset()
-            self._apply_save(previous)
-            self.ui.log("读档失败，已保留当前农场。")
-            return
-        self.has_save = True
-        self.load_failed = False
+            return True
+        if self.net_mode or getattr(self, "_net_client_session", False):
+            return False
+        if not self._restore_farm():
+            self.ui.log(self.save_error)
+            return False
         self.begin_play()
-        self.ui.log("农场已读档。")
+        self.ui.log("已从备份恢复农场。" if self.save_recovered else "农场已读档。")
+        return True
 
     def local_shortcut(self, key):
         if self.net_mode or (self.state == "menu" and self.menu.page != "main"):

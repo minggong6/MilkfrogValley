@@ -153,12 +153,10 @@ class NetMixin:
             look = getattr(self, "_net_own_look", None)
             if look:
                 self.look = [dict(l) for l in look]
-            data = savegame.load_game() if savegame.has_save() else None
-            self.reset()
-            if data:
-                self._apply_save(data)
-            self.started = bool(data) and getattr(self, "_net_own_started", False)
+            self.reset()                      # discard the host before any recovery
             self.has_save = savegame.has_save()
+            restored = self.has_save and self._restore_farm()
+            self.started = restored and getattr(self, "_net_own_started", False)
             self._net_world_seen = False
             self._net_client_session = False
         except Exception:
