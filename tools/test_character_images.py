@@ -1,4 +1,4 @@
-"""Verify that the in-game characters use the original PNGs, with no fallbacks."""
+"""Verify the pixel-art character textures against the original PNG pipeline."""
 import os
 import sys
 from pathlib import Path
@@ -9,7 +9,8 @@ import tempfile
 def check():
     from PIL import Image, ImageOps, ImageDraw
     import pygame as pg
-    from scripts.character_assets import cutout, SOURCES, raw_image, square_portrait
+    from scripts.character_assets import (cutout, SOURCES, raw_image, square_portrait,
+                                          pixel_portrait, pixel_sprite)
     from src.character_images import IMAGES, HEROES, REACTIONS, check_textures, sprite, portrait
     from src.dance import MOVES
     from src.entities import Player
@@ -39,15 +40,16 @@ def check():
         raw = original(key)
         img = cutout(raw, key)
         if key == "naiwa_portrait":
-            assert pixels(portrait("naiwa")) == square_portrait(img).tobytes()
+            assert pixels(portrait("naiwa")) == pixel_portrait(square_portrait(img)).tobytes()
             continue
         with Image.open(IMAGES / (key + ".png")) as full:
             assert full.size == img.size and full.tobytes() == img.tobytes(), key
-        assert pixels(portrait(key)) == square_portrait(img).tobytes(), key
+        assert pixels(portrait(key)) == pixel_portrait(square_portrait(img)).tobytes(), key
+        expected_sprite = pixel_sprite(img)
         with Image.open(IMAGES / (key + "_sprite.png")) as world:
             assert pixels(sprite(key)) == world.tobytes(), key
-            assert world.height == 68 and world.width == round(68*img.width/img.height)
-            assert img.resize(world.size, Image.Resampling.LANCZOS).tobytes() == world.tobytes(), key
+            assert world.size == expected_sprite.size, key
+            assert world.tobytes() == expected_sprite.tobytes(), key
 
     for side, actor in enumerate(HEROES):
         p = Player(actor, P1_KEYS, {"naiwa": side}, 2, 2)
@@ -87,7 +89,7 @@ def check():
     ImageDraw.Draw(scene).rectangle((3, 3, 15, 15), outline="#ac7542", width=2)
     clean = cutout(scene)
     assert clean.size == (13, 13) and clean.getpixel((6, 6))[3] == 255
-    print("PASS originals, sprite and portrait pixels, player facings, walk, emotes and reactions")
+    print("PASS originals, pixel sprites/portraits, player facings, walk, emotes and reactions")
 
 
 if __name__ == "__main__":

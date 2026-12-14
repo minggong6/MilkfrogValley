@@ -7,7 +7,7 @@ import json
 import re
 
 try:
-    from PIL import Image, ImageChops, ImageDraw, ImageOps
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 except ImportError:
     Image = None
 
@@ -15,6 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = json.loads((ROOT / "data/character_sources.json").read_text(encoding="utf8"))
 SIZE = 68
 PORTRAIT = 128
+# "B" pixel style: 34-row sprite grid / 64-pixel portrait grid, doubled with
+# nearest-neighbour scaling, a small palette and a one-grid-cell outline.
+PIXEL_COLORS = 24
+PIXEL_OUTLINE = (54, 37, 30)
+PIXEL_SPRITE_SIZE = SIZE // 2
+PIXEL_PORTRAIT_SIZE = PORTRAIT // 2
 
 
 def raw_image(data, url):
@@ -114,6 +120,50 @@ def square_portrait(img):
     return out
 
 
+def _quantize(im, colors):
+    """Limit colours while keeping crisp, fully transparent or opaque pixels."""
+    art = im.convert("RGB").quantize(
+        colors=colors, method=Image.Quantize.MEDIANCUT,
+        dither=Image.Dither.NONE).convert("RGBA")
+    art.putalpha(im.getchannel("A"))
+    return art
+
+
+def _pixel_outline(art):
+    """Draw a one-pixel dark outline around the silhouette."""
+    solid = art.getchannel("A")
+    border = ImageChops.subtract(solid.filter(ImageFilter.MaxFilter(3)), solid)
+    line = Image.new("RGBA", art.size, PIXEL_OUTLINE + (0,))
+    line.putalpha(border)
+    canvas = Image.new("RGBA", art.size, (0, 0, 0, 0))
+    canvas.alpha_composite(line)
+    canvas.alpha_composite(art)
+    return canvas
+
+
+def pixel_sprite(img):
+    """B-style sprite: 34-row grid (32 character rows + outline), 24 colours, 68 px output."""
+    inner_height = PIXEL_SPRITE_SIZE - 2
+    width = max(1, round(img.width * inner_height / img.height))
+    base = img.resize((width, inner_height), Image.Resampling.BOX)
+    base.putalpha(base.getchannel("A").point(lambda a: 255 if a >= 128 else 0))
+    base = _quantize(base, PIXEL_COLORS)
+    canvas = Image.new("RGBA", (width + 2, PIXEL_SPRITE_SIZE), (0, 0, 0, 0))
+    canvas.alpha_composite(base, (1, 1))
+    canvas = _pixel_outline(canvas)
+    return canvas.resize((canvas.width * 2, canvas.height * 2),
+                         Image.Resampling.NEAREST)
+
+
+def pixel_portrait(img):
+    """B-style portrait: 64-pixel grid, 24 colours, 128 px output."""
+    base = img.resize((PIXEL_PORTRAIT_SIZE, PIXEL_PORTRAIT_SIZE), Image.Resampling.BOX)
+    base.putalpha(base.getchannel("A").point(lambda a: 255 if a >= 128 else 0))
+    base = _quantize(base, PIXEL_COLORS)
+    base = _pixel_outline(base)
+    return base.resize((PORTRAIT, PORTRAIT), Image.Resampling.NEAREST)
+
+
 def png(im, path, put, force):
     buf = BytesIO()
     im.save(buf, "PNG")
@@ -150,10 +200,9 @@ def process(output, force, fetch, put):
         if actor + "_right" in sources:
             sources[actor + "_left"] = ImageOps.mirror(sources[actor + "_right"])
     for key, im in sources.items():
-        scaled = im.resize((max(1,round(im.width*SIZE/im.height)), SIZE), Image.Resampling.LANCZOS)
         avatar = cheek if key == "naiwa" and cheek else im
         png(im, output / (key + ".png"), put, force)
-        png(scaled, output / (key + "_sprite.png"), put, force)
-        png(square_portrait(avatar), output / (key + "_portrait.png"), put, force)
-    print(f"角色贴图就绪  {len(sources)} 组  ·  68 px 精灵和 128 × 128 头像")
+        png(pixel_sprite(im), output / (key + "_sprite.png"), put, force)
+        png(pixel_portrait(square_portrait(avatar)), output / (key + "_portrait.png"), put, force)
+    print(f"像素角色贴图就绪  {len(sources)} 组  ·  68 px 精灵和 128 × 128 头像")
     return failures
