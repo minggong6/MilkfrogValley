@@ -444,7 +444,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 continue
             elif (self.state == "play" and not self.net_mode and
                   e.type == pygame.MOUSEBUTTONDOWN and e.button == 1):
-                self.player_action(0)
+                from .farm_hud import click_hotbar
+                if not click_hotbar(self, e.pos):
+                    self.player_action(0)
             elif self.state == "menu":
                 self.menu.handle_event(e)
             elif self.state == "create":

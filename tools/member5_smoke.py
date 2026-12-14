@@ -17,7 +17,7 @@ def run(shots, profile):
     )
     import pygame as pg
     from src.game import Game
-    from src import savegame, wood
+    from src import farm_hud, savegame, wood
     from src.guests import GUESTS
     from src.villagers import VILLAGERS
 
@@ -46,6 +46,22 @@ def run(shots, profile):
             game.step(0.05)
         game.gold = 836
         shot(game, "02-farm")
+        world_clicks = []
+        player_action = game.player_action
+        game.player_action = world_clicks.append
+        try:
+            for side in (0, 1):
+                for pos in (farm_hud.slot_rect(side, 1, False).center,
+                            farm_hud.hotbar_rect(side).topleft):
+                    pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=pos))
+                    game.handle_events()
+                assert game.players[side].inv.selected == 1
+            assert not world_clicks
+            pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=(600, 340)))
+            game.handle_events()
+            assert world_clicks == [0], "farm clicks outside the HUD must remain usable"
+        finally:
+            game.player_action = player_action
         key(game, pg.K_i)
         assert game.state == "inventory" and game.inv_screen is not None
         shot(game, "03-inventory")
