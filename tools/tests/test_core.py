@@ -210,7 +210,7 @@ def run(g, check, H):
         g._day_gold0 = g.gold                  # today's delta = exactly this sale
         g.gold += 105
         days0 = g.stats_life.get("days", 0)
-        g.do_sleep()
+        H.sleep_to_banner(g, play_clip=True)
         assert g.state == "sleep"
         for _ in range(100):
             g.update_sleep(0.05)
@@ -541,7 +541,7 @@ def run(g, check, H):
 
     def esc_during_sleep():
         g.state = "play"
-        g.do_sleep()
+        H.sleep_to_banner(g)
         assert g.state == "sleep"
         g.on_keydown(pygame.K_ESCAPE)
         assert g.state == "sleep", f"ESC left the sleep banner ({g.state})"
@@ -875,7 +875,7 @@ def run(g, check, H):
         g.player_action(0)
         assert g.state == "play" and g.time.day == day0, "one press slept at 6 AM"
         assert "Press again" in logs(), logs()
-        g.player_action(0)
+        H.sleep_to_banner(g, start=lambda: g.player_action(0))
         assert g.state == "sleep", "second press did not sleep"
         H.settle(g)
         g.state = "play"

@@ -87,8 +87,45 @@ OVERLAYS = ("shop", "dialogue", "quest", "cook", "craft", "storage", "build",
             "inventory", "sleep", "create")
 
 
+def skip_clip(g):
+    """Dismiss a local cut-in through the same input route as a player."""
+    assert g.meme.active, "expected an active cut-in"
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE,
+                                         mod=0, unicode="", scancode=0))
+    g.handle_events()
+    assert not g.meme.active and g.after_clip is None, "cut-in did not finish"
+
+
+def sleep_to_banner(g, start=None, *, play_clip=False):
+    """Local sleep begins with a cut-in; its callback, not the key, starts dawn."""
+    from src.settings import DAYS_PER_SEASON, DAY_START_MIN, SEASONS
+
+    def date_index():
+        return (g.time.year * len(SEASONS) + g.time.season_idx) * DAYS_PER_SEASON + g.time.day
+
+    before = date_index()
+    assert not g.meme.active, "another cut-in blocked the bed"
+    (start or g.do_sleep)()
+    assert g.meme.active and g.meme.name == "smash_alarm" and g.after_clip
+    assert date_index() == before, "sleep applied before the cut-in finished"
+    if play_clip:
+        g.meme.future.result(timeout=15)
+        g.step(DT)
+        assert g.meme.active and date_index() == before
+        g.draw()
+        shot(g, "core_sleep_alarm")
+        g.step(g.meme.duration)
+    else:
+        skip_clip(g)
+    assert not g.meme.active and g.after_clip is None
+    assert g.state == "sleep" and date_index() == before + 1, "expected exactly one new day"
+    assert g.time.minutes == DAY_START_MIN and g.day_report is not None
+
+
 def settle(g):
     """Draw whatever overlay an action opened, then drop back to play."""
+    if g.meme.active:
+        skip_clip(g)
     if g.state != "play":
         g.draw()
     if g.state == "mistcity":
@@ -349,7 +386,7 @@ def s_farming(g):
         place(g, p, gx, gy - 1)
         p.fx, p.fy = 0, 1
         g.player_action(0)
-        g.do_sleep()
+        sleep_to_banner(g)
         settle(g)
         g.warp(AREA_FARM, (12, 12))
     place(g, p, gx, gy - 1)
@@ -411,7 +448,7 @@ def s_time(g):
             check(f"season {s_idx} weather {w}", one)
     def days():
         for _ in range(30):
-            g.do_sleep()
+            sleep_to_banner(g)
             settle(g)
         return g.time.date_str()
     check("sleep 30 days", days)

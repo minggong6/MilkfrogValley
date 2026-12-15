@@ -122,7 +122,7 @@ def run(g, check, H):
             _select_tool(H, p, "watering_can")
             g.player_action(0)
             assert g.world.crops[key].watered, "watering did not reach the crop"
-            g.do_sleep()
+            H.sleep_to_banner(g)
             H.settle(g)
             g.warp(AREA_FARM, (12, 12))
             H.frames(g, 1)
@@ -202,7 +202,7 @@ def run(g, check, H):
         assert ch["mins"] == 0, f"cheese press still busy ({ch})"
         # sleep twice -> jar (1 morning), keg (2), bee house (2) done
         for _ in range(2):
-            g.do_sleep()
+            H.sleep_to_banner(g)
             H.settle(g)
             g.warp(AREA_FARM, (12, 12))
             H.frames(g, 1)
@@ -541,15 +541,18 @@ def run(g, check, H):
         p.x, p.y = an.x, an.y + 20
         f0 = an.friend
         g.player_action(0)
+        H.skip_clip(g)
         assert an.petted and an.friend > f0, "pet did not raise affection"
         f1 = an.friend
         p.x, p.y = an.x, an.y + 20
         g.player_action(0)
+        H.skip_clip(g)
         assert an.friend == f1, "second pet today should not count"
         assert an.heart_t > 0
         q = g.players[1]                            # partner pets too -> small bonus
         q.x, q.y = an.x + 20, an.y + 20
         g.player_action(1)
+        H.skip_clip(g)
         assert an.friend > f1 and sorted(an.petted_by) == [0, 1], "co-op pet bonus missing"
         f1 = an.friend
         for _ in range(40):
@@ -561,7 +564,7 @@ def run(g, check, H):
         d = g._collect_save()
         rec = [a for a in d["animals"] if a["kind"] == "cow"][-1]
         assert rec.get("petted_by") == [0, 1]
-        g.do_sleep()
+        H.sleep_to_banner(g)
         H.settle(g)
         assert not an.petted, "petted flag not reset in the morning"
         # max hearts -> large produce sometimes
