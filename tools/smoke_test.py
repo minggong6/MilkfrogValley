@@ -704,7 +704,10 @@ def s_custom_states(g):
     ev = pygame.event.Event
     for name in names:
         def one(name=name):
-            g.state = name
+            if name == "showcase":
+                g.open_showcase(movies=False)
+            else:
+                g.state = name
             for k in (pygame.K_DOWN, pygame.K_UP, pygame.K_RIGHT, pygame.K_LEFT,
                       pygame.K_SPACE, pygame.K_RETURN, pygame.K_TAB, pygame.K_ESCAPE):
                 if g.state != name:

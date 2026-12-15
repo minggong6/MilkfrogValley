@@ -141,10 +141,13 @@ def run(g, check, H):
 
     # ---------------------------------------------------------------- warp card
     def warp_card():
+        from src.farm_hud import LOCATIONS
+
         sp = H.spawns_by_area(g)
         for area in list(sp)[:3]:
             g.warp(area, sp[area])
-            assert g._area_card and g._area_card[0] == area.replace("_", " ").title()
+            expected = LOCATIONS.get(area, area.replace("_", " ").title())
+            assert g._area_card and g._area_card[0] == expected
             H.frames(g, 8)
             g.draw()                       # iris still opening
         H.shot(g, "ui_warp_card")
@@ -551,10 +554,18 @@ def run(g, check, H):
             g.draw()
             card = g.toasts[0][6]
             assert card is not None and card.get_width() == ui_system._TOAST_W
-            w, h = card.get_size()
-            x = SCREEN_W - w - 12
-            px = tuple(g.screen.get_at((x + 2, ui_system._TOAST_Y0 + h // 2)))[:3]
-            assert px == col, f"toast rail {px} != {col} after the panel closed"
+            assert len(g._toast_rects_last) == 1, "toast not laid out after panel closed"
+            rect = g._toast_rects_last[0]
+            assert rect.right == SCREEN_W - 12 and rect.top >= ui_system._TOAST_Y0
+            assert not any(rect.colliderect(item) for item in g.hud_reserved())
+            # The wood theme replaced the colored rail with a medallion ring.
+            # Sample the left arc, outside the icon, instead of depending on
+            # whether pygame rasterizes the circle's exact outer endpoint.
+            accent_pixels = sum(
+                tuple(g.screen.get_at((rect.left + dx, rect.centery + dy)))[:3] == col
+                for dx in range(18, 23) for dy in range(-5, 6)
+            )
+            assert accent_pixels >= 8, "toast medallion did not appear after panel closed"
         finally:
             g.state, g.toasts = saved[0], saved[1]
             g.quest, g.craft, g.cook = saved[2], saved[3], saved[4]
