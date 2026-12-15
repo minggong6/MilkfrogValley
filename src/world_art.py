@@ -316,26 +316,89 @@ def lamp_post():
 
 def picnic_blanket():
     def mk():
-        s = _surf(TILE * 2, TILE)
-        W = TILE * 2
-        pygame.draw.rect(s, (0, 0, 0, 40), (6, 10, W - 10, 34), border_radius=4)
-        pygame.draw.rect(s, (250, 244, 236), (4, 7, W - 10, 34), border_radius=4)
-        for i in range(0, W - 10, 10):
-            pygame.draw.rect(s, (232, 110, 116), (4 + i, 7, 5, 34))
-        for j in range(0, 34, 10):
-            r = pygame.Rect(4, 7 + j, W - 10, 5)
-            ov = _surf(r.w, r.h)
-            ov.fill((232, 110, 116, 150))
-            s.blit(ov, r.topleft)
-        pygame.draw.rect(s, (200, 90, 96), (4, 7, W - 10, 34), 1, border_radius=4)
-        # basket + a little plate of fruit
-        pygame.draw.rect(s, (186, 138, 84), (58, 14, 22, 15), border_radius=3)
-        pygame.draw.arc(s, (140, 100, 60), (60, 5, 18, 18), 0, math.pi, 2)
-        for k in range(4):
-            pygame.draw.line(s, (150, 108, 64), (60 + k * 5, 15), (60 + k * 5, 28), 1)
-        pygame.draw.ellipse(s, (255, 255, 255), (16, 22, 18, 10))
-        pygame.draw.circle(s, (222, 70, 70), (22, 26), 3)
-        pygame.draw.circle(s, (250, 200, 80), (28, 26), 3)
+        W, H = TILE * 2, TILE
+        s = _surf(W, H)
+        cloth = [(8, 11), (20, 8), (33, 9), (47, 7), (61, 8), (77, 6),
+                 (89, 9), (92, 18), (91, 28), (92, 38), (86, 42), (76, 43),
+                 (65, 40), (53, 42), (41, 39), (29, 41), (17, 38), (7, 40),
+                 (3, 30), (4, 20)]
+        # soft shadow below the cloth
+        sh = _surf(W, H)
+        pygame.draw.polygon(sh, (60, 45, 35, 66), [(x + 2, y + 3) for x, y in cloth])
+        s.blit(sh, (0, 0))
+        # red-and-cream gingham pattern clipped to the wavy cloth silhouette
+        sil = _surf(W, H)
+        pygame.draw.polygon(sil, (255, 255, 255, 255), cloth)
+        pat = _surf(W, H)
+        pat.fill((250, 242, 224, 255))
+        for x in range(2, W, 20):
+            pygame.draw.rect(pat, (238, 178, 176, 255), (x, 0, 10, H))
+        for y in range(2, H, 20):
+            pygame.draw.rect(pat, (238, 178, 176, 255), (0, y, W, 10))
+        for x in range(2, W, 20):
+            for y in range(2, H, 20):
+                pygame.draw.rect(pat, (218, 114, 120, 255), (x, y, 10, 10))
+        mask = pygame.mask.from_surface(sil)
+        mask_surf = mask.to_surface(setcolor=(255, 255, 255, 255),
+                                    unsetcolor=(0, 0, 0, 0))
+        pat.blit(mask_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        s.blit(pat, (0, 0))
+        # a few soft folds and the stitched edge
+        for line in (((22, 11), (25, 39)), ((52, 9), (56, 40)), ((80, 8), (82, 41))):
+            pygame.draw.line(s, (232, 166, 160), line[0], line[1], 1)
+        pygame.draw.polygon(s, (164, 72, 80), cloth, 2)
+        pygame.draw.line(s, (255, 238, 214), (9, 12), (19, 10), 1)
+        # fringe on the short ends
+        for x, y in ((8, 13), (6, 18), (5, 23), (4, 28), (4, 33), (6, 38),
+                     (90, 11), (91, 16), (92, 22), (92, 28), (91, 33), (89, 39)):
+            if x < 20:
+                pygame.draw.line(s, (255, 234, 206), (x, y), (x - 3, y + 1), 1)
+            else:
+                pygame.draw.line(s, (255, 234, 206), (x, y), (x + 3, y + 1), 1)
+        # plate of fruit
+        pygame.draw.ellipse(s, (60, 40, 30, 60), (17, 34, 25, 8))
+        pygame.draw.ellipse(s, (112, 90, 68), (14, 25, 27, 14))
+        pygame.draw.ellipse(s, (255, 250, 238), (15, 26, 25, 12))
+        pygame.draw.arc(s, (196, 168, 132), (15, 26, 25, 12), 0.1, math.pi - 0.1, 1)
+        pygame.draw.circle(s, (222, 72, 74), (22, 31), 4)
+        pygame.draw.circle(s, (252, 132, 112), (21, 30), 2)
+        pygame.draw.line(s, (112, 74, 42), (22, 27), (24, 26), 1)
+        pygame.draw.ellipse(s, (112, 166, 94), (23, 25, 6, 3))
+        pygame.draw.circle(s, (248, 182, 78), (30, 32), 4)
+        pygame.draw.circle(s, (255, 214, 130), (29, 31), 2)
+        for dx, dy in ((28, 30), (31, 29), (33, 32), (30, 35)):
+            s.set_at((dx, dy), (218, 138, 48))
+        pygame.draw.circle(s, (206, 100, 140), (37, 32), 3)
+        pygame.draw.circle(s, (250, 166, 192), (36, 31), 1)
+        # wicker picnic basket on the right
+        pygame.draw.ellipse(s, (60, 40, 30, 70), (58, 38, 30, 8))
+        w_o, w_d, w_m = (92, 60, 36), (132, 90, 52), (176, 128, 78)
+        w_l, w_h = (212, 168, 106), (240, 202, 140)
+        pygame.draw.arc(s, w_o, (57, 8, 32, 30), 0, math.pi, 6)
+        pygame.draw.arc(s, w_l, (57, 8, 32, 30), 0, math.pi, 3)
+        for x, y0, y1 in ((67, 11, 15), (73, 8, 12), (79, 11, 15)):
+            pygame.draw.line(s, w_d, (x, y0), (x, y1), 1)
+        pygame.draw.rect(s, w_o, (58, 21, 28, 22), border_radius=6)
+        pygame.draw.rect(s, w_m, (59, 22, 26, 19), border_radius=5)
+        pygame.draw.rect(s, w_d, (59, 37, 26, 5), border_radius=3)
+        for y in (26, 29, 32, 35, 39):
+            pygame.draw.line(s, w_d, (61, y), (83, y), 1)
+            pygame.draw.line(s, w_l, (62, y + 1), (82, y + 1), 1)
+        for x in (63, 67, 71, 75, 79, 83):
+            pygame.draw.line(s, w_d, (x, 24), (x, 40), 1)
+            pygame.draw.line(s, w_l, (x + 1, 25), (x + 1, 38), 1)
+        pygame.draw.ellipse(s, w_o, (56, 19, 32, 7))
+        pygame.draw.ellipse(s, w_l, (58, 20, 28, 5))
+        pygame.draw.ellipse(s, w_m, (63, 21, 18, 2))
+        pygame.draw.line(s, w_h, (62, 21), (79, 21), 1)
+        # checked cloth tucked over the rim
+        cloth_top = [(78, 21), (87, 20), (88, 29), (83, 32), (79, 28)]
+        pygame.draw.polygon(s, (122, 62, 54), cloth_top)
+        pygame.draw.polygon(s, (250, 240, 218), [(79, 22), (86, 21), (87, 29),
+                                                (83, 30), (80, 27)])
+        for y in (24, 27):
+            pygame.draw.line(s, (220, 96, 98), (80, y), (86, y - 2), 1)
+        pygame.draw.circle(s, w_o, (60, 21), 2)
         return s
     return _cached("picnic_blanket", mk)
 
