@@ -8,15 +8,16 @@ import pygame as pg
 
 from .character_images import sprite, portrait, reaction, shadow
 from .settings import MAX_ENERGY, TILE
-from .wood import CREAM, RED, INK, LEAF, button, dim, font, panel, text
+from .ui.conversation import CHOICES as BUTTONS, CLOSE, NEXT as OK, postcard
+from .wood import INK, font, panel, text
 
 GUESTS = json.loads((Path(__file__).resolve().parents[1] / "data/npcs.json").read_text(encoding="utf8"))
-BUTTONS = (pg.Rect(410,527,345,58), pg.Rect(768,527,345,58))
-OK = pg.Rect(917,527,196,58)
+THINK_SECONDS = 2.0
 
 
 class GuestMixin:
     def _on_reset_guests(self):
+        self._guest_key = None
         self.guest_bonds = {}
         self.guest_days = {}
         self._candy_stage = 0
@@ -204,8 +205,11 @@ class GuestMixin:
         self._guest_result(choice)
 
     def _state_update_guest(self, dt):
+        if self._guest_key is None:
+            self.state = "play"
+            return
         self._guest_timer += dt
-        if self._guest_phase != "thinking" or self._guest_timer < 2:
+        if self._guest_phase != "thinking" or self._guest_timer < THINK_SECONDS:
             return
         choice = self._guest_page["choices"][self._guest_choice]
         p = self.players[self._guest_idx]
@@ -225,8 +229,12 @@ class GuestMixin:
         self._guest_result(choice)
 
     def _state_event_guest(self, e):
+        if self._guest_key is None:
+            self.state = "play"
+            return
         done = self._guest_phase == "done"
-        if e.type==pg.KEYDOWN and e.key==pg.K_ESCAPE:
+        if ((e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE) or
+                (e.type == pg.MOUSEBUTTONDOWN and e.button == 1 and CLOSE.collidepoint(e.pos))):
             self.state = self._guest_return
             return
         if self._guest_phase=="thinking":
@@ -247,7 +255,7 @@ class GuestMixin:
             return
         if e.key in (pg.K_LEFT,pg.K_RIGHT,pg.K_a,pg.K_d):
             self._guest_choice = int(e.key in (pg.K_RIGHT,pg.K_d))
-        elif e.key in (pg.K_RETURN,pg.K_SPACE,pg.K_e):
+        elif e.key in (pg.K_RETURN, pg.K_SPACE, pg.K_e, self.players[self._guest_idx].keys["action"]):
             if done:
                 self.state = self._guest_return
             else:
@@ -279,48 +287,27 @@ class GuestMixin:
                 text(self.screen,msg,r.center,16,INK,"center")
 
     def _state_draw_guest(self):
-        s = self.screen
-        dim(s,90)
-        g = GUESTS[self._guest_key]
+        if self._guest_key is None:
+            self.state = "play"
+            return
+        guest = GUESTS[self._guest_key]
         t = self._guest_timer
-        panel(s,(126,324,1028,321))
-        panel(s,(154,353,223,257),"wood")
-        panel(s,(173,371,185,176))
-        im = portrait(g["asset"], 160)
-        s.blit(im,im.get_rect(center=(266,458)))
-        text(s,g["name"],(266,575),23,INK,"center",True)
-        text(s,g["title"],(410,380),22,LEAF,"midleft",True)
-        bond = self.guest_bonds.get(self._guest_key,0)
-        text(s,f'好感  {bond}     钱包  {self.gold} G',(1113,380),18,RED,"midright")
-        pg.draw.line(s,"#cc9951",(410,405),(1113,405),2)
-        msg = self._guest_text
-        if self._guest_phase=="thinking":
-            msg += "…"*(1+int(t*5)%3)
-        lines = [""]
-        for c in msg:
-            if c == "\n":
-                lines.append("")
-                continue
-            if font(22).size(lines[-1]+c)[0] > 698:
-                if c in "，。！？、；…":
-                    lines[-1], last = lines[-1][:-1], lines[-1][-1]
-                    lines.append(last)
-                else:
-                    lines.append("")
-            lines[-1] += c
-        for i,line in enumerate(lines):
-            text(s,line,(410,465+(i-(len(lines)-1)/2)*31),22,INK,"midleft")
-        if self._guest_phase == "ask":
-            for i,choice in enumerate(self._guest_page["choices"]):
-                button(s,BUTTONS[i],choice["label"],self._guest_choice==i,20)
-        elif self._guest_phase == "thinking":
-            pg.draw.rect(s,INK,(410,552,700,14))
-            pg.draw.rect(s,"#8abf54",(412,554,int(696*min(1,t/2)),10))
-        else:
-            text(s,self._guest_note,(410,556),18,RED,"midleft",True)
-            button(s,OK,"知道啦",True,20)
-        skin = self.skin(self._guest_idx)
-        s.blit(portrait(("naiwa","naifen")[skin],40),(986,588))
-        name = ("奶娃","奶粉")[skin]
-        text(s,f"P{self._guest_idx+1}  {name}",(1113,608),17,LEAF,"midright",True)
-        text(s,"左右选择     E / 空格 / 回车  确认     Esc  离开",(410,608),16,LEAF,"midleft")
+        line = self._guest_text
+        if self._guest_phase == "thinking":
+            line += "…" * (1 + int(t * 5) % 3)
+        choices = [option["label"] for option in self._guest_page["choices"]]
+        task = None
+        if self._guest_key == "candy" and self._guest_phase == "ask":
+            tasks = guest["tasks"]
+            if self._candy_stage < len(tasks):
+                task = tasks[self._candy_stage]
+                ready = self.valley[task["metric"]] >= task["goal"]
+                choices[0] = ("交成果" if ready else "查看委托") if self._candy_active else "接下委托"
+            else:
+                choices[0] = "已经毕业啦"
+        bond = self.guest_bonds.get(self._guest_key, 0)
+        postcard(self, image=portrait(guest["asset"], 154), name=guest["name"],
+                 title=guest["title"], status=f"好感  {bond}     钱包  {self.gold} G",
+                 line=line, t=t, player=self._guest_idx, phase=self._guest_phase,
+                 choices=choices, selected=self._guest_choice, note=self._guest_note,
+                 task=task, wait=THINK_SECONDS)

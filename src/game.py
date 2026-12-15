@@ -115,22 +115,11 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         st = savegame.load_settings()
         if st:
             self._apply_settings(st)
+        self.save_error = ""
+        self.save_recovered = False
         self.has_save = savegame.has_save()
         if self.has_save:
-            data = savegame.load_game()
-            if data:
-                try:
-                    self._apply_save(data)
-                except Exception:
-                    # A load hiccup must NEVER cost the player their progress.
-                    # Keep a copy of the offending save, record why it failed, and
-                    # lock saving for this session so we can't overwrite the file
-                    # with a blank reset state on exit. It stays on disk to recover.
-                    import traceback
-                    savegame.preserve_corrupt()
-                    savegame.log_error(traceback.format_exc())
-                    self.load_failed = True
-                    self.reset()
+            self._restore_farm()
         notes = getattr(self, "_settings_notes", None)
         if notes:                   # reserved hotkeys cleaned out of old settings
             self._settings_notes = []
@@ -165,27 +154,14 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self.audio.play_area(self.world.current)
 
     def new_game(self):
-        if getattr(self, "_net_client_session", False):
-            self.net_stop()        # leave the LAN session before a fresh farm
-        savegame.delete_game()
-        self.has_save = False
-        self.load_failed = False
-        self.reset()
-        self.begin_play()
+        return self._new_farm(self.look)
 
     def open_creator(self):
         self.creator.load(self.look)
         self.state = "create"
 
     def start_new(self, looks):
-        if getattr(self, "_net_client_session", False):
-            self.net_stop()        # leave the LAN session before a fresh farm
-        savegame.delete_game()
-        self.has_save = False
-        self.load_failed = False
-        self.look = [dict(l) for l in looks]
-        self.reset()
-        self.begin_play()
+        return self._new_farm(looks)
 
     # ---------- shared helpers (used across systems) ----------
     def _max_hp(self, p):
@@ -468,7 +444,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 continue
             elif (self.state == "play" and not self.net_mode and
                   e.type == pygame.MOUSEBUTTONDOWN and e.button == 1):
-                self.player_action(0)
+                from .farm_hud import click_hotbar
+                if not click_hotbar(self, e.pos):
+                    self.player_action(0)
             elif self.state == "menu":
                 self.menu.handle_event(e)
             elif self.state == "create":

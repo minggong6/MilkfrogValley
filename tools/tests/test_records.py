@@ -739,11 +739,12 @@ def run(g, check, H):
         """The real (un-gated) press path of the remote, with every exit a
         recorder: a pause the window ignores falls back to the media key even
         after the player is switched off; prev is never double-pressed."""
-        saved = (S.gated, S.now_playing, S.app_command, S.media, S.launch,
+        from types import SimpleNamespace
+        saved = (S.sys, S.gated, S.now_playing, S.app_command, S.media, S.launch,
                  S.VERIFY_WAIT, S.FAST_POLL, S.AFTER_CMD, S.LINGER)
-        S.VERIFY_WAIT, S.FAST_POLL, S.AFTER_CMD, S.LINGER = 0.12, 0.02, 0.02, 0.06
         R.want(id(g), False)
         assert R.join(1.0), "remote still busy"
+        S.VERIFY_WAIT, S.FAST_POLL, S.AFTER_CMD, S.LINGER = 0.12, 0.02, 0.02, 0.06
         log = []
         state = [S.Status(True, True, "Artist", "Song A")]
         S.now_playing = lambda: state[0]
@@ -753,6 +754,14 @@ def run(g, check, H):
         S.gated = lambda: False                      # every exit above is a recorder
         rs = []
         try:
+            # Only Windows has WM_APPCOMMAND. Exercise both dispatch paths
+            # on every host, without ever changing the process's sys.platform.
+            S.sys = SimpleNamespace(platform="linux")
+            S.Remote()._press("play_pause", state[0])
+            assert log == [("media", "play_pause")], log
+            log.clear()
+            S.sys = SimpleNamespace(platform="win32")
+
             def until(cond, secs=1.0):
                 end = time.monotonic() + secs
                 while time.monotonic() < end and not cond():
@@ -831,7 +840,7 @@ def run(g, check, H):
                 r.want("t", False)
             for r in rs:
                 r.join(1.0)
-            (S.gated, S.now_playing, S.app_command, S.media, S.launch,
+            (S.sys, S.gated, S.now_playing, S.app_command, S.media, S.launch,
              S.VERIFY_WAIT, S.FAST_POLL, S.AFTER_CMD, S.LINGER) = saved
         assert S.gated()
     check("records: press checks fall back to media keys (pause even after off)",
@@ -841,12 +850,31 @@ def run(g, check, H):
     def thai_text():
         thai = "\u0e04\u0e27\u0e32\u0e21\u0e23\u0e31\u0e01" * 12
         face, txt = records.song_face(thai)
-        if records._face_path("leelawadeeui") or records._face_path("tahoma"):
-            assert face != "consolas", "Thai title would render as boxes"
+        # On Linux, Tahoma can resolve to DejaVu Sans without any Thai
+        # glyphs. Verify actual coverage and the full title, not just a name.
+        if records._face_path("notosansthai") or any(
+                all(records._has_glyph(name, c) for c in set(thai))
+                for name in ("leelawadeeui", "tahoma")):
+            assert txt == thai and all(records._has_glyph(face, c) for c in set(txt)), face
+        else:
+            assert txt and (txt == records.PLACEHOLDER or all(
+                records._has_glyph(face, c) for c in set(txt))), (face, txt)
         f = records.song_font(face, 22)
         lines = records.wrap_lines(f, txt, 300, 2)
         assert 1 <= len(lines) <= 2 and all(f.size(ln)[0] <= 300 for ln in lines), lines
+        if face == "notosansthai" and not records._has_glyph(face, "A"):
+            # A mixed title and its truncation must not turn ASCII into tofu.
+            latin = records.song_font("consolas", 22)
+            suffix = " (OST)..."
+            mixed = txt[:7] + suffix
+            assert f.size(mixed)[0] == f.size(txt[:7])[0] + latin.size(suffix)[0]
+            assert f.render(mixed, True, "white").get_size() == f.size(mixed)
+            assert records._pixels(f.render("A", True, "white")) != \
+                records._pixels(f.render("B", True, "white"))
         assert records.consolas_ok("Plain ASCII - Title")
+        if records._face_path("notosanscjksc"):
+            cf, ct = records.song_face("奶娃谷 OST")
+            assert ct == "奶娃谷 OST" and all(records._has_glyph(cf, c) for c in "奶娃谷")
         # emoji-only titles: an emoji face if there is one, never tofu; text
         # nothing can draw becomes a note (or nothing, for the artist line)
         emo = "\U0001F3B5\U0001F496"

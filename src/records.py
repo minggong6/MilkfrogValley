@@ -18,7 +18,9 @@ systems/records_system.py) and the status comes from ``spotify.REMOTE``, so the
 LAN client runs this screen for its own PC's Spotify.
 """
 import math
+import os
 import random
+import re
 import unicodedata
 import pygame
 
@@ -67,7 +69,15 @@ def piece_tint(fr, default=(200, 70, 70)):
 # (systems/ui_system.py) use the same picker for text Consolas can't draw.
 _SONG_FACES = ("consolas", "leelawadeeui", "leelawadee", "tahoma", "segoeui",
                "yugothicui", "malgungothic", "microsoftyahei", "nirmalaui",
-               "segoeuiemoji", "segoeuisymbol")
+               "segoeuiemoji", "segoeuisymbol", "notosansthai", "notosanscjksc",
+               "notoemoji")
+# pygame's fontconfig lookup can time out during a busy Linux startup. These
+# are optional, installed fonts, not additional assets or network downloads.
+_LINUX_FONTS = {
+    "consolas": "/usr/share/fonts/truetype/dejavu/DejaVuSansMono{}.ttf",
+    "notosansthai": "/usr/share/fonts/truetype/noto/NotoSansThai{}.ttf",
+    "notosanscjksc": "/usr/share/fonts/opentype/noto/NotoSansCJK{}.ttc",
+}
 PLACEHOLDER = "♪"          # a song title nothing can draw (Consolas has the note)
 _PATHS = {}
 _GLYPHS = {}
@@ -81,6 +91,11 @@ def _face_path(face, bold=False):
             _PATHS[key] = pygame.font.match_font(face, bold=bold)
         except Exception:
             _PATHS[key] = None
+        if not _PATHS[key] and face in _LINUX_FONTS:
+            regular = "" if face == "consolas" else "-Regular"
+            path = _LINUX_FONTS[face].format("-Bold" if bold else regular)
+            if os.path.isfile(path):
+                _PATHS[key] = path
     return _PATHS[key]
 
 
@@ -168,13 +183,43 @@ def consolas_ok(text):
     return all(ord(c) <= 0x7E or _has_glyph("consolas", c) for c in clean_text(text))
 
 
+class _MixedSongFont:
+    """Script-only fonts such as Noto Sans Thai lack Latin suffixes and
+    even the dots in an ellipsis. Keep text shaping intact within each run."""
+
+    def __init__(self, script, latin):
+        self.script, self.latin = script, latin
+        self.baseline = max(script.get_ascent(), latin.get_ascent())
+
+    def _runs(self, text):
+        for run in re.findall(r"[\x00-\x7f]+|[^\x00-\x7f]+", text):
+            yield (self.latin if run.isascii() else self.script), run
+
+    def get_linesize(self):
+        return self.baseline + max(f.get_linesize() - f.get_ascent()
+                                   for f in (self.script, self.latin))
+
+    def size(self, text):
+        return sum(f.size(run)[0] for f, run in self._runs(text)), self.get_linesize()
+
+    def render(self, text, antialias, color):
+        out = pygame.Surface(self.size(text), pygame.SRCALPHA)
+        x = 0
+        for font, run in self._runs(text):
+            img = font.render(run, antialias, color)
+            out.blit(img, (x, self.baseline - font.get_ascent()))
+            x += img.get_width()
+        return out
+
+
 def song_font(face, size, bold=True):
-    if face == "consolas":
-        return K.font(size, bold)
     path = _face_path(face, bold) or _face_path(face)
     if not path:
         return K.font(size, bold)
-    return _font_at(path, size, bold)
+    font = _font_at(path, size, bold)
+    if face != "consolas" and not _has_glyph(face, "A"):
+        return _MixedSongFont(font, song_font("consolas", size, bold))
+    return font
 
 
 def _breakable(text, i):

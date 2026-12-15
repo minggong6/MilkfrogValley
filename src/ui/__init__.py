@@ -752,6 +752,9 @@ class UI:
         "hearts"}) sits beside it at exactly the box's height."""
         from .. import ui_kit as K
         from ..settings import P2_KEYS as _P2
+        from ..wood import font
+        from ..farmbook import keyname
+        face = font(18)
         text = str(text)
         now = time.perf_counter()
         # "Name: line" -> a name tag + the line (short, name-like prefixes only)
@@ -771,16 +774,16 @@ class UI:
         w, pad, lh = 700, 30, 26
         inner = w - pad * 2
         lines = []
-        for ln in K.wrap(self.font, body, inner):
-            while ln and self.font.size(ln)[0] > inner:
-                k = max(1, len(ln) * inner // max(1, self.font.size(ln)[0]))
+        for ln in K.wrap(face, body, inner):
+            while ln and face.size(ln)[0] > inner:
+                k = max(1, len(ln) * inner // max(1, face.size(ln)[0]))
                 lines.append(ln[:k])
                 ln = ln[k:]
             lines.append(ln)
         lines = lines or [""]
         if len(lines) > 5:
             lines = lines[:5]
-            lines[4] = K.ellipsize(self.font, lines[4] + " ...", inner)
+            lines[4] = K.ellipsize(face, lines[4] + " ...", inner)
         top = 34 if speaker else 28
         h = top + len(lines) * lh + 46
         pw = gap = 0
@@ -794,7 +797,7 @@ class UI:
         if dp is not None:
             card = K.draw_card(surf, (x0, box.y, pw, h))
             hs = dp.get("hearts")
-            hrow = (hs.get_height() + 10) if hs else 0
+            hrow = (hs.get_height() + 15) if hs else 0
             win = pygame.Rect(card.x + 12, card.y + 12, pw - 24, h - 24 - hrow)
             K.well(surf, win)
             # Keep the whole face in the card, regardless of the source crop.
@@ -806,21 +809,22 @@ class UI:
             surf.blit(por, (win.centerx - por.get_width() // 2, py))
             surf.set_clip(prev)
             if hs:
-                surf.blit(hs, (card.centerx - hs.get_width() // 2, card.bottom - 12 - hs.get_height()))
+                surf.blit(hs, (card.centerx - hs.get_width() // 2, card.bottom - 17 - hs.get_height()))
         # ---- the speech box ----
+        self.dialogue_hit = (text, box)
         K.draw_card(surf, box)
         if speaker:                  # the one speaker tag (shared with heart events)
             from ..systems.story_restore import speaker_tag
             speaker_tag(surf, speaker, (box.x + 22, box.y - 15))
         for i, ln in enumerate(lines):
-            K.blit_text(surf, self.font, ln, K.INK,
+            K.blit_text(surf, face, ln, K.INK,
                         (box.x + pad, box.y + top + i * lh + lh // 2), align="left")
         # the standard continue line, built from the real action keys (follows rebinding)
-        hint = f"{key_label(P1_KEYS['action'])} / {key_label(_P2['action'])}  -  continue"
-        hf = K.font(15, True)                               # continue_hint's default face
+        hint = f"{keyname(P1_KEYS['action'])} / {keyname(_P2['action'])} / 点击对话框  继续     Esc  离开"
+        hf = font(15, True)
         hy = box.bottom - 25
         hx = box.right - pad - 18 - hf.size(hint)[0] // 2
-        K.continue_hint(surf, (hx, hy), now, text=hint)
+        K.continue_hint(surf, (hx, hy), now, fnt=hf, text=hint)
         bob = int(abs(math.sin(now * 4)) * 3)
         tx, ty = box.right - pad - 4, hy - 1 + bob
         pygame.draw.polygon(surf, K.WOOD, [(tx - 6, ty - 4), (tx + 6, ty - 4), (tx, ty + 3)])

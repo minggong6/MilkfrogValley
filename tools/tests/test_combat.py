@@ -482,7 +482,14 @@ def run(g, check, H):
         g.time.day = day
         assert not g.cb_boss_cleared
         return "cleared floor stays clear"
-    check("combat: boss floor does not respawn", boss_no_respawn)
+    # The full mine sweep already defeated the boss on floor 20. Exercise
+    # first entry in an isolated season, then put the previous progress back.
+    prior_clears = g.cb_boss_cleared
+    try:
+        g._on_load_combat({})
+        check("combat: boss floor does not respawn", boss_no_respawn)
+    finally:
+        g.cb_boss_cleared = prior_clears
 
     def deep_damage_cap():
         """No monster hit one-shots a fresh 100 HP player, even at depth 100."""

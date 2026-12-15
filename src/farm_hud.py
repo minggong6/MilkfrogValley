@@ -1,5 +1,5 @@
 """Shared-keyboard play HUD. Fixed anchors leave the centre of the field open."""
-from pathlib import Path
+import math
 import re
 from functools import lru_cache
 
@@ -7,8 +7,12 @@ import pygame as pg
 
 from . import assets
 from .crops import VALLEY
-from .inventory import Inventory
-from .settings import MAX_ENERGY, MAX_HEALTH, AREA_FARM, AREA_MINE, AREA_HOME
+from .inventory import HOTBAR_SIZE, Inventory
+from .settings import (MAX_ENERGY, MAX_HEALTH, AREA_FARM, AREA_MINE, AREA_HOME,
+                       DAY_START_MIN, DAY_END_MIN, SCREEN_W, SCREEN_H,
+                       P1_KEYS, P2_KEYS, JOURNAL_KEY, BUILD_KEY)
+from .ui import key_label
+from .ui_kit import ellipsize
 from .wood import panel, text, font
 
 INK = "#502d20"
@@ -16,6 +20,14 @@ PALE = "#fff1c9"
 RED = "#b33a26"
 PINK = "#a12c58"
 ACCENT = (RED, PINK)
+TINT = ("#ffca83", "#f9b8c9")
+_KEYS = (P1_KEYS, P2_KEYS)
+_BAR_WIDTH = 614
+_BAR_HEIGHT = 69
+_BAR_Y = SCREEN_H - 82
+_SLOT = 44
+_STEP = 47
+_BAR_X = (17, SCREEN_W - 17 - _BAR_WIDTH)
 LOCATIONS = {"farm": "奶娃农场", "town": "小镇", "forest": "森林", "beach": "海滩",
              "temple": "寺院", "home": "小屋", "coop": "鸡舍", "meadow": "花甸",
              "mine": "矿洞", "mistcity": "雾城"}
@@ -53,40 +65,100 @@ def meter(s, x, y, fraction, bright, shadow):
         pg.draw.line(s, "#815030", (x+bx+1, y+2), (x+bx+1, y+3))
 
 
+def binding(code):
+    """Display the current binding, not the factory default."""
+    label = key_label(code)
+    return {"SPACE": "空格", "RETURN": "回车", "ESCAPE": "Esc"}.get(label, label)
+
+
+def quantity(s, count, slot):
+    """Keep the icon visible even with a very large stack; detail shows exact count."""
+    caption = str(count) if count <= 999 else "999+"
+    w = max(16, font(13, True).size(caption)[0] + 6)
+    badge = pg.Rect(0, 0, w, 16)
+    badge.bottomright = slot.bottomright
+    pg.draw.rect(s, INK, badge, border_radius=3)
+    text(s, caption, (badge.centerx, badge.centery - 1), 13, PALE, "center", True)
+
+
 def status(g, s):
+    from .farmbook import NAMES
     panel(s, (13, 13, 220, 141))
-    pg.draw.line(s, "#ce904b", (29, 83), (216, 83), 2)
-    for i,p in enumerate(g.players):
-        y = 27+i*59
-        inset(s,(26, y+2, 51, 51), ("#ffbc68","#f6acbd")[i])
-        s.blit(portrait(g.skin(i)), (30, y+7))
-        text(s, ("奶娃","奶粉")[g.skin(i)], (84,y-1), 18, INK)
-        text(s, f"P{i+1}", (208,y+9), 15, ACCENT[i], "midright")
+    pg.draw.line(s, "#d79b55", (29, 83), (216, 83), 2)
+    for i, p in enumerate(g.players):
+        y = 27 + i * 59
+        inset(s, (27, y+2, 50, 50), TINT[i])
+        s.blit(portrait(g.skin(i)), (30, y+6))
+        text(s, NAMES[g.skin(i)], (84, y+8), 17, INK, "midleft", True)
+        pg.draw.rect(s, ACCENT[i], (180, y, 30, 17), border_radius=4)
+        text(s, f"P{i+1}", (195, y+7), 13, PALE, "center", True)
         s.blit(assets.hud.heart_icon(15), (82, y+19))
         meter(s, 101, y+22, p.health/max(1,getattr(p,"max_health",MAX_HEALTH)), "#ff9670", "#d44e38")
         s.blit(assets.hud.bolt_icon(15, (83,143,50)), (82, y+35))
         meter(s, 101, y+38, p.energy/MAX_ENERGY, "#c6ea69", "#75b841")
     r = panel(s, (19, 152, 208, 36), "green")
     text(s, f"Lv.{g.guest_level()}   {g.guest_title()}", r.center, 16, PALE, "center", True)
-    if getattr(g,"in_sync",False):
-        s.blit(assets.hud.heart_icon(21), (40,73))
+    if getattr(g, "in_sync", False):
+        s.blit(assets.hud.heart_icon(21), (40, 73))
+
+
+def gold_text(s, gold, right, y, width):
+    """Keep even late-game balances within their plaque. Never round the value."""
+    caption = f"{gold:,} G"
+    for size in (20, 18, 16, 14):
+        if font(size, True).size(caption)[0] <= width:
+            text(s, caption, (right, y-1), size, "#ffeb99", "midright", True)
+            return
+    label = font(14, True).render(caption, True, "#ffeb99")
+    label = pg.transform.smoothscale(label, (width, label.get_height()))
+    s.blit(label, label.get_rect(midright=(right, y-1)))
+
+
+def draw_balance(g, s, rect):
+    """Play and overlays always show the same live balance. Animate only the coin."""
+    ui = g.ui
+    if g.state != "play":
+        ui._coin_at = None
+    elif ui._gold_last is not None and ui._gold_last < g.gold:
+        ui._coin_at = g.anim_t
+    ui._gold_last = ui._gold_disp = g.gold
+    start = getattr(ui, "_coin_at", None)
+    lift = 0
+    if start is not None and 0 <= g.anim_t - start < .35:
+        lift = round(3 * math.sin(math.pi * (g.anim_t - start) / .35))
+    r = pg.Rect(rect)
+    pg.draw.rect(s, "#67412b", r, border_radius=5)
+    s.blit(assets.hud.coin_icon(22), (r.left + 5, r.centery - 11 - lift))
+    gold_text(s, ui._gold_disp, r.right - 9, r.centery - 1, r.w - 42)
 
 
 def clock(g, s):
     t = g.time
-    panel(s,(1040,13,227,141))
-    inset(s,(1053,26,54,54),"#96d6eb")
-    s.blit(assets.hud.weather_icon(g.weather,40),(1060,33))
+    panel(s, (1040, 13, 227, 148))
+    mins = int(t.minutes) % 1440
+    night = mins >= 18*60 or mins < DAY_START_MIN
+    inset(s, (1056, 29, 51, 51), "#626789" if night else "#98daed")
     weather = WEATHERS.get(g.weather, "晴")
-    text(s,f"{SEASONS[t.season]} {t.day} 日   {weather}",(1118,26),19,INK)
-    mins = int(t.minutes)%1440
-    text(s,f"{mins//60:02d}:{mins%60:02d}",(1118,48),27,INK)
-    text(s,f"第 {t.year} 年",(1251,64),14,"#874524","midright")
-    inset(s,(1054,88,198,28),"#f4be70")
-    s.blit(assets.hud.coin_icon(22),(1060,91))
-    text(s,f"{g.gold:,} G",(1238,102),20,INK,"midright")
-    text(s,location(g),(1058,131),16,INK,"midleft")
-    text(s,"M 地图",(1248,131),15,"#98512d","midright")
+    if night and weather == "晴":
+        pg.draw.circle(s, "#fff5bc", (1080, 54), 14)
+        pg.draw.circle(s, "#626789", (1086, 49), 12)
+        pg.draw.circle(s, "#ffe2ad", (1094, 51), 2)
+    else:
+        s.blit(assets.hud.weather_icon(g.weather, 38), (1062, 35))
+    s.blit(assets.hud.season_icon(t.season, 20), (1114, 28))
+    text(s, f"{SEASONS[t.season]} {t.day} 日", (1138, 36), 17, INK, "midleft", True)
+    text(s, weather, (1247, 36), 15, "#794627", "midright")
+    text(s, f"{mins//60:02d}:{mins%60:02d}", (1116, 63), 24, INK, "midleft", True)
+    text(s, ellipsize(font(14), f"第 {t.year} 年", 60), (1247, 65), 14, "#794627", "midright")
+    # The game day runs past midnight until forced sleep. Never rewind at 00:00.
+    day = max(0, min(1, (t.minutes - DAY_START_MIN) / (DAY_END_MIN - DAY_START_MIN)))
+    pg.draw.rect(s, "#c08752", (1057, 86, 192, 4), border_radius=2)
+    pg.draw.rect(s, "#4e743b" if not night else "#545585", (1057, 86, int(day*192), 4), border_radius=2)
+    pg.draw.circle(s, INK, (1057 + int(day*192), 88), 4)
+    pg.draw.circle(s, "#ffdf76", (1057 + int(day*192), 88), 2)
+    draw_balance(g, s, (1056, 96, 194, 28))
+    text(s, ellipsize(font(15), location(g), 133), (1058, 135), 15, INK, "midleft")
+    text(s, "M 地图", (1248, 135), 14, "#98512d", "midright")
 
 
 def selected_name(p):
@@ -95,59 +167,95 @@ def selected_name(p):
     return item_name(entry[1],Inventory.label(entry)) if entry else ""
 
 
+def hotbar_rect(side):
+    return pg.Rect(_BAR_X[side], _BAR_Y, _BAR_WIDTH, _BAR_HEIGHT)
+
+
+def slot_rect(side, index, selected):
+    return pg.Rect(_BAR_X[side]+130+_STEP*index, _BAR_Y+13-(4 if selected else 0),
+                   _SLOT, _SLOT)
+
+
+def click_hotbar(g, pos):
+    """Return True for the whole wooden tray, including gaps and empty slots.
+
+    Selecting an item must not also trigger a world action for player one.
+    Network control stays with the existing input dispatcher.
+    """
+    if g.state != "play" or g.net_mode:
+        return False
+    for side, player in enumerate(g.players):
+        if not hotbar_rect(side).collidepoint(pos):
+            continue
+        inv = player.inv
+        for i in range(len(inv.hotbar())):
+            if slot_rect(side, i, i == inv.selected).collidepoint(pos):
+                if i != inv.selected:
+                    inv.selected = i
+                    g.audio.play("ui_move")
+                break
+        return True
+    return False
+
+
 def hotbar(g, s, side):
     p = g.players[side]
-    x, y = (17, 649)[side], 638
-    panel(s,(x,y,614,69),"wood")
-    inset(s,(x+12, y+11, 110, 47),PALE)
-    text(s,f"P{side+1}",(x+22,y+23),15,ACCENT[side],"midleft")
-    text(s, ("Q   E", ",    .")[side],(x+110,y+23),16,INK,"midright")
-    name = selected_name(p)
-    while font(15).size(name)[0] > 91:
-        name = name[:-2]+"…"
-    text(s,name,(x+67,y+44),15, INK, "center")
+    r = hotbar_rect(side)
+    x, y = r.topleft
+    panel(s, r, "wood")
+    inset(s, (x+13, y+12, 108, 45), PALE)
+    pg.draw.rect(s, ACCENT[side], (x+18, y+16, 28, 17), border_radius=4)
+    text(s, f"P{side+1}", (x+32, y+23), 13, PALE, "center", True)
+    prev, nxt = (binding(_KEYS[side][a]) for a in ("prev", "next"))
+    switches = "逗号  句号" if (prev, nxt) == (",", ".") else f"{prev} / {nxt}"
+    text(s, ellipsize(font(14), switches, 63), (x+113, y+23), 14, INK, "midright")
+    name = ellipsize(font(15, True), selected_name(p), 96)
+    text(s, name, (x+67, y+42), 15, INK, "center", True)
     bar = p.inv.hotbar()
-    for index in range(10):
+    pointer = pg.mouse.get_pos() if g.state == "play" and not g.net_mode else None
+    for index in range(HOTBAR_SIZE):
         chosen = index == p.inv.selected
-        slot = pg.Rect(x+130+47*index,y+13,44,44)
+        slot = slot_rect(side, index, chosen)
+        hover = pointer and index < len(bar) and slot.collidepoint(pointer)
         if chosen:
-            slot.y -= 4
-            pg.draw.rect(s,"#512c22",slot.inflate(7,7),border_radius=4)
-            pg.draw.rect(s,ACCENT[side],slot.inflate(4,4),border_radius=3)
-        inset(s,slot,"#fff4bb" if chosen else "#e9b66c", ACCENT[side] if chosen else "#945029")
-        if index>=len(bar):
+            pg.draw.rect(s, "#512c22", slot.inflate(7, 7), border_radius=4)
+            pg.draw.rect(s, ACCENT[side], slot.inflate(4, 4), border_radius=3)
+        fill = "#fff4bb" if chosen else PALE if hover else "#f0c483"
+        inset(s, slot, fill, ACCENT[side] if chosen or hover else "#945029")
+        if index >= len(bar):
             continue
-        entry=bar[index]
-        icon=assets.hotbar_icon(entry)
+        entry = bar[index]
+        icon = assets.hotbar_icon(entry)
         s.blit(icon, icon.get_rect(center=slot.center))
-        if entry[0]=="item":
-            qty = str(p.inv.count(entry[1]))
-            badge = pg.Rect(0,0,max(15,len(qty)*9+3),15)
-            badge.bottomright=slot.bottomright
-            pg.draw.rect(s,INK,badge)
-            text(s,qty,badge.center,13,PALE,"center")
-        elif p.tool_tiers.get(entry[1],0):
-            text(s,str(p.tool_tiers[entry[1]]),(slot.right-5,slot.top+2),13,INK,"topright")
+        if entry[0] == "item":
+            quantity(s, p.inv.count(entry[1]), slot)
+        elif p.tool_tiers.get(entry[1], 0):
+            text(s, str(p.tool_tiers[entry[1]]), (slot.right-5, slot.top+2), 13, INK, "topright")
         if chosen:
-            px,py = slot.midtop
-            pg.draw.polygon(s, INK, [(px-8,py-13),(px+8,py-13),(px,py-3)])
-            pg.draw.polygon(s, "#ffd553", [(px-5,py-11),(px+5,py-11),(px,py-5)])
+            px, py = slot.midtop
+            tag = getattr(g, "_sel_tags", {}).get(side)
+            if tag and tag[2] < .3:
+                py -= round(3 * math.sin(math.pi * tag[2] / .3))
+            pg.draw.polygon(s, INK, [(px-8, py-13), (px+8, py-13), (px, py-3)])
+            pg.draw.polygon(s, "#ffd553", [(px-5, py-11), (px+5, py-11), (px, py-5)])
 
 
 def field_tip(g):
     if g.net_mode:
-        return "I 背包      J 日志      Esc 菜单"
+        return f"I 背包      {binding(JOURNAL_KEY)} 日志      Esc 菜单"
     if g.world.current==AREA_FARM:
         for i,p in enumerate(g.players):
             crop=g.world.crops.get((AREA_FARM,*p.target_tile()))
             if crop:
                 state = "可以收获" if crop.ready_to_harvest else ("已浇水" if crop.watered else "等你浇水")
                 return f"P{i+1}   {VALLEY.get(crop.name,crop.name)}   {crop.age}/{crop.data['grow']} 天    {state}        H 手册"
-        return "1 锄地    4 种子    2 浇水      空格使用       F 撸狗    R 或 / 整活    G 斗舞    H 手册    F8 放映"
-    return "I 背包     J 日志     F 撸狗    R 或 / 整活    G 斗舞    H 手册    F8 放映"
+        return f"1 锄地    4 种子    2 浇水    {binding(P1_KEYS['action'])} 使用    I 背包    H 手册    F 撸狗"
+    return (f"I 背包    {binding(JOURNAL_KEY)} 日志    F 撸狗    "
+            f"{binding(P1_KEYS['emote'])} 或 {binding(P2_KEYS['emote'])} 整活    G 斗舞    H 手册    F8 放映")
 
 
 def strip(s,msg):
+    msg = ellipsize(font(16), msg, 680)
     length=font(16).size(msg)[0]+40
     rect=pg.Rect(0,0,length,36)
     rect.midtop=(640,589)
@@ -163,7 +271,7 @@ def message_text(msg):
         "Not enough gold!": "金币不够，钱包正在装睡。",
         "Nothing to sell.": "两手空空，风吹得还挺响。",
         "Face the water to fish.": "先面向水边，草地里的鱼今天请假了。",
-        "Tip: press B on the farm to decorate outdoors.": "按 B 布置庭院，给农场添点排面。",
+        "Tip: press B on the farm to decorate outdoors.": f"按 {binding(BUILD_KEY)} 布置庭院，给农场添点排面。",
         "Equip seeds or tools in your hotbar first (I).": "按 I 整理背包，把种子或农具放进快捷栏。",
     }
     if msg in phrases:
@@ -223,7 +331,7 @@ def draw(g):
     if g.state=="play" and pg.key.get_pressed()[pg.K_m]:
         g.ui.draw_minimap(g.screen, g.world.area, g.players, g.npcs, g.world.current.upper())
     else:
-        show((0,0,245,165), lambda s:status(g,s))
+        show((0,0,245,190), lambda s:status(g,s))
     show((1030,0,250,165), lambda s:clock(g,s))
     for i in range(2):
         show((i*640,620,640,100),lambda s:hotbar(g,s,i))

@@ -8,7 +8,8 @@ from .crops import VALLEY
 from .settings import AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH, AREA_MEADOW, TILE
 from .character_images import sprite, reaction, shadow
 from .village_art import asset_key, portrait
-from .wood import CREAM, INK, LEAF, RED, button, dim, panel, text
+from .ui.conversation import CHOICES as _CHOICES, CLOSE, NEXT as _NEXT, postcard
+from .wood import CREAM, INK, panel, text
 
 
 @dataclass(frozen=True)
@@ -101,12 +102,11 @@ _HECKLES = {
     "panda": "困意全无。", "squirrel": "这段我要存起来。", "acorn": "起飞了！",
     "crab": "再横一点！", "melon": "大新闻！", "turnip": "我的根动了！", "cloud": "闪电伴舞！",
 }
-_CHOICES = (pg.Rect(439, 523, 316, 57), pg.Rect(771, 523, 316, 57))
-_NEXT = pg.Rect(864, 523, 223, 57)
 
 
 class VillagerMixin:
     def _on_reset_village(self):
+        self._speaker = None
         self.village_met = set()
         self._visits = {}
         self._encore = None
@@ -181,12 +181,18 @@ class VillagerMixin:
         self.trigger_meme(reaction(asset_key(v.key)), v.name + "  ·  " + self._script[2*self._reaction])
 
     def _state_event_village(self, event):
+        if self._speaker is None:
+            self.state = "play"
+            return
         if event.type == pg.MOUSEMOTION and not self._reaction:
             for i, rect in enumerate(_CHOICES):
                 if rect.collidepoint(event.pos):
                     self._choice = i
             return
         if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+            if CLOSE.collidepoint(event.pos):
+                self._close_skit()
+                return
             if self._reaction:
                 if _NEXT.collidepoint(event.pos):
                     self._close_skit()
@@ -202,7 +208,7 @@ class VillagerMixin:
             self._close_skit()
         elif event.key in (pg.K_LEFT,pg.K_a,pg.K_RIGHT,pg.K_d):
             self._choice = int(event.key in (pg.K_RIGHT,pg.K_d))
-        elif event.key in (pg.K_RETURN, pg.K_SPACE) or any(
+        elif event.key in (pg.K_RETURN, pg.K_SPACE, pg.K_e) or any(
                 event.key == p.keys["action"] for p in self.players):
             if self._reaction:
                 self._close_skit()
@@ -224,6 +230,9 @@ class VillagerMixin:
             p.hop()
 
     def _state_update_village(self, dt):
+        if self._speaker is None:
+            self.state = "play"
+            return
         self._chat_time += dt
 
     def _draw_world_village(self):
@@ -276,26 +285,14 @@ class VillagerMixin:
                 pg.draw.rect(s,"#ffdb4d",(x-2,top+14,4,3))
 
     def _state_draw_village(self):
-        s = self.screen
+        if self._speaker is None:
+            self.state = "play"
+            return
         v = self._speaker
-        t = self._chat_time
-        dim(s,80)
-        panel(s,(152,360,976,294))
-        panel(s,(181,388,215,235),"wood")
-        panel(s,(199,404,179,162),"paper")
-        bounce = int(abs(math.sin(t*(10 if self._reaction else 3)))*(10 if self._reaction else 3))
-        s.blit(portrait(v.key,144,t,self._reaction),(216,414-bounce))
-        text(s,v.name,(288,589),23,INK,"center",True)
-        text(s,v.title,(439,409),19,LEAF,"midleft",True)
-        text(s,f"村民印章   {len(self.village_met)} / {len(VILLAGERS)}",
-             (1087,409),17,RED,"midright")
-        pg.draw.line(s,"#ce9252",(439,434),(1087,434),2)
-        text(s,self._script[self._reaction*2],(439,474),23,INK,"midleft")
-        if self._reaction:
-            text(s,self._gift or "这段我能笑到明天。",(439,551),19,RED,"midleft",True)
-            button(s,_NEXT,"一起整活",True,21)
-        else:
-            for i,r in enumerate(_CHOICES):
-                button(s,r,self._script[1+i*2],self._choice==i,21)
-        help_line = "空格 / 回车  继续" if self._reaction else "左右选择    空格 / 回车  接梗    Esc  离开"
-        text(s,help_line,(439,612),16,LEAF,"midleft")
+        status = f"村民印章   {len(self.village_met)} / {len(VILLAGERS)}"
+        note = f"初见礼物    {self._gift}" if self._gift else "这段我能笑到明天。"
+        postcard(self, image=portrait(v.key, 154), name=v.name, title=v.title,
+                 status=status, line=self._script[self._reaction * 2], t=self._chat_time,
+                 player=self._listener, phase="done" if self._reaction else "ask",
+                 choices=(self._script[1], self._script[3]), selected=self._choice,
+                 note=note, next_label="一起整活")

@@ -1,6 +1,7 @@
 """Shared pixel joinery, paper and Chinese type for the valley screens."""
 from functools import lru_cache
 from pathlib import Path
+import os
 import random
 import pygame as pg
 
@@ -11,17 +12,46 @@ RED = "#9d3c23"
 GOLD = "#ffcb64"
 
 
+_CJK_PROBE = "奶娃谷物语背包存档铜钱"
+
+
+def _font_candidates():
+    windows = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    for path in (
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        windows / "msyh.ttc",
+        windows / "simhei.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    ):
+        if Path(path).is_file():
+            yield path
+    # SDL's family discovery also covers fonts installed in user directories.
+    for family in ("Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei",
+                   "PingFang SC", "WenQuanYi Zen Hei"):
+        path = pg.font.match_font(family)
+        if path:
+            yield path
+
+
+@lru_cache(1)
+def _chinese_face():
+    for path in _font_candidates():
+        try:
+            probe = pg.font.Font(path, 20).metrics(_CJK_PROBE)
+        except (OSError, pg.error):
+            continue
+        if probe and all(metric is not None for metric in probe):
+            return path
+    return None
+
+
 @lru_cache(64)
 def font(size, bold=False):
-    for path in ("/System/Library/Fonts/STHeiti Medium.ttc",
-                 "/System/Library/Fonts/PingFang.ttc",
-                 "C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf",
-                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
-        if Path(path).exists():
-            f = pg.font.Font(path, size)
-            break
-    else:
-        f = pg.font.SysFont("sans", size)
+    path = _chinese_face()
+    f = pg.font.Font(path, size) if path else pg.font.SysFont("sans", size)
     f.set_bold(bold)
     return f
 

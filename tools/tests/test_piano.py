@@ -415,8 +415,13 @@ def run(g, check, H):
         lo = ui.low
         out = "synth silent: voice checks skipped"
         if s.enabled and s._pool():
-            for k in list(s.voices):                      # the LAN junk check never sent
-                s.note_off(k, 1)                          # its partner's note-off
+            # The previous tests leave real, fading SDL channels behind.
+            # Simulated frames don't advance their wall clock; a 1 ms note_off
+            # still leaves overlapping releases in the headroom calculation.
+            # Silence only this synth, not the game's background music.
+            for ch in s._pool():
+                ch.stop()
+            assert s.active() == 0
             key(pygame.K_SPACE)
             vols = []
             for k in (pygame.K_q, pygame.K_w, pygame.K_e, pygame.K_r, pygame.K_t, pygame.K_y) * 4:
@@ -427,6 +432,7 @@ def run(g, check, H):
                 key(k, up=True)
                 ch.stop()                                 # ... and that ring has died away
             assert s.active() == 0, (s.active(), s.voices, s.ringing)
+            assert min(vols) >= s.volume() * 0.9 - 2 / 128, ("a solo note was hushed", vols)
             assert min(vols) >= max(vols) * 0.8 - 2 / 128, ("pedal made the piano fade", vols)
             # a string rung out under the pedal, struck again and HELD: pedal-up keeps it
             key(pygame.K_q)
