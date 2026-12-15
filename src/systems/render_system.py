@@ -1062,7 +1062,7 @@ class RenderMixin:
         # (empty off the beach). Drawn under the actors so players/NPCs pass in
         # front; the sprite mirrors with the crab's facing. Purely decorative.
         for c in getattr(self, "beach_critters", ()):
-            spr = assets.crab(facing=c["dir"])
+            spr = assets.crab(facing=c["dir"], frame=int(c["bob"] * 1.6) % 2)
             self.screen.blit(spr, (int(c["x"] - TILE / 2 - cam.x),
                                    int(c["y"] - TILE / 2 - cam.y)))
         drawables = self.players + self.npcs + self.monsters

@@ -484,6 +484,366 @@ def lookout():
     return _cached("lookout", mk)
 
 
+# ============================================================ Promise Tree
+# The old cherry tree was a handful of big soft circles.  Build it instead as
+# an opaque, outlined pixel-art tree (trunk, exposed boughs, layered crown),
+# then lay the seasonal dressing on top.  Everything stays in the tree's
+# original 3x4-tile footprint and keeps the old light/heart coordinates.
+
+_PROMISE_LIGHTS = ((8, 102), (36, 110), (64, 104), (92, 112), (120, 106), (136, 100))
+
+_PROMISE_CLUMPS = (
+    (72, 42, 34, 28), (47, 61, 29, 26), (98, 61, 29, 26),
+    (27, 85, 23, 24), (118, 85, 23, 24),
+    (24, 94, 20, 21), (120, 94, 20, 21),
+    (43, 101, 26, 23), (102, 101, 26, 23),
+    (72, 82, 40, 33), (69, 110, 36, 20),
+    (38, 78, 17, 17), (107, 78, 17, 17),
+    (23, 105, 14, 16), (121, 105, 14, 16),
+)
+
+_PROMISE_BOUGHS = (
+    (((72, 124), (66, 106), (58, 90), (48, 76), (36, 65), (24, 58)), 11, 4),
+    (((73, 124), (80, 106), (88, 92), (100, 78), (114, 68), (126, 60)), 11, 4),
+    (((68, 112), (64, 94), (58, 76), (52, 58), (48, 40), (45, 28)), 9, 3),
+    (((76, 112), (82, 94), (88, 78), (90, 60), (88, 42), (84, 30)), 8, 3),
+    (((58, 90), (52, 74), (44, 58), (38, 44)), 5, 2),
+    (((48, 76), (40, 68), (30, 62), (22, 54)), 4, 2),
+    (((88, 92), (96, 78), (104, 66), (110, 52), (112, 38)), 5, 2),
+    (((100, 78), (108, 74), (118, 70), (126, 66)), 4, 2),
+    (((64, 94), (70, 82), (70, 64), (66, 48)), 5, 2),
+    (((82, 94), (86, 82), (90, 68), (92, 50)), 5, 2),
+    (((52, 58), (46, 50), (38, 42)), 4, 2),
+    (((90, 60), (84, 50), (78, 40)), 4, 2),
+)
+
+
+def _promise_palette(season):
+    bark = {"bark_dark": (96, 62, 40), "bark_mid": (134, 88, 54),
+            "bark_light": (172, 120, 78), "bark_hi": (208, 160, 106)}
+    if season == "Spring":
+        own = {"outline": (112, 52, 86), "deep": (158, 80, 114),
+               "dark": (182, 98, 132), "shade": (208, 122, 156),
+               "mid": (232, 148, 180), "light": (250, 190, 214),
+               "hi": (255, 228, 240), "accent": (255, 250, 252),
+               "leaf": (108, 172, 112), "leaf_dark": (68, 126, 80),
+               "leaf_light": (166, 214, 156)}
+    elif season == "Summer":
+        own = {"outline": (42, 80, 54), "deep": (62, 108, 64),
+               "dark": (78, 128, 74), "shade": (98, 152, 84),
+               "mid": (126, 180, 100), "light": (160, 208, 124),
+               "hi": (204, 234, 164), "accent": (254, 244, 184),
+               "leaf": (100, 160, 92), "leaf_dark": (64, 118, 68),
+               "leaf_light": (156, 204, 130)}
+    elif season == "Fall":
+        own = {"outline": (94, 48, 32), "deep": (130, 66, 38),
+               "dark": (162, 86, 44), "shade": (198, 108, 54),
+               "mid": (226, 138, 68), "light": (244, 172, 88),
+               "hi": (255, 214, 142), "accent": (255, 238, 176),
+               "leaf": (204, 88, 58), "leaf_dark": (146, 54, 38),
+               "leaf_light": (248, 188, 94), "red": (204, 88, 58)}
+    else:
+        own = {"outline": (60, 42, 32), "deep": (78, 54, 38),
+               "dark": (100, 68, 44), "shade": (124, 86, 54),
+               "mid": (148, 104, 64), "light": (176, 126, 80),
+               "hi": (208, 160, 108), "accent": (244, 248, 254),
+               "leaf": (100, 140, 104), "leaf_dark": (72, 106, 80),
+               "leaf_light": (162, 198, 172)}
+    p = dict(own)
+    p.update(bark)
+    p.update({"snow": (246, 250, 255), "snow_dk": (190, 212, 234),
+              "ice": (174, 218, 248)})
+    return p
+
+
+def _promise_outline(layer, color, radius=2):
+    """Return ``layer`` with a crisp dark pixel outline around its silhouette."""
+    w, h = layer.get_size()
+    opaque = [[layer.get_at((x, y))[3] > 0 for x in range(w)] for y in range(h)]
+    offsets = [(dx, dy) for dx in range(-radius, radius + 1)
+               for dy in range(-radius, radius + 1)
+               if dx * dx + dy * dy <= radius * radius]
+    out = _surf(w, h)
+    rgba = (color[0], color[1], color[2], 255)
+    for y in range(h):
+        row = opaque[y]
+        for x in range(w):
+            if not row[x]:
+                continue
+            for dx, dy in offsets:
+                xx, yy = x + dx, y + dy
+                if 0 <= xx < w and 0 <= yy < h and not opaque[yy][xx]:
+                    out.set_at((xx, yy), rgba)
+    out.blit(layer, (0, 0))
+    return out
+
+
+def _promise_branch(layer, pts, w0, w1, p):
+    n = len(pts) - 1
+    if n <= 0:
+        return
+    widths = [max(2, int(round(w0 + (w1 - w0) * i / n))) for i in range(n + 1)]
+    for i in range(n):
+        a, b = pts[i], pts[i + 1]
+        w = widths[i]
+        pygame.draw.line(layer, p["bark_dark"], (a[0] + 1, a[1] + 2),
+                         (b[0] + 1, b[1] + 2), max(1, w // 3))
+        pygame.draw.line(layer, p["bark_mid"], a, b, w)
+        if w >= 5:
+            pygame.draw.line(layer, p["bark_light"], (a[0] - 1, a[1] - 1),
+                             (b[0] - 1, b[1] - 1), max(1, w // 5))
+    for (x, y), w in zip(pts, widths):
+        pygame.draw.circle(layer, p["bark_mid"], (x, y), max(1, w // 2))
+
+
+def _promise_inside(x, y, scale=0.94):
+    for cx, cy, rx, ry in _PROMISE_CLUMPS:
+        if ((x - cx) / (rx * scale)) ** 2 + ((y - cy) / (ry * scale)) ** 2 <= 1:
+            return True
+    return False
+
+
+def _promise_trunk(layer, p):
+    bark_dark, bark_mid = p["bark_dark"], p["bark_mid"]
+    # gnarled roots spread out from the foot
+    left_root = [(48, 186), (40, 189), (30, 190), (19, 186), (22, 183),
+                 (35, 183), (46, 184), (53, 182)]
+    right_root = [(96, 186), (104, 189), (114, 190), (125, 186), (122, 183),
+                  (109, 183), (98, 184), (91, 182)]
+    for root in (left_root, right_root):
+        pygame.draw.polygon(layer, bark_dark, root)
+    pygame.draw.line(layer, p["bark_light"], (22, 184), (35, 183), 1)
+    pygame.draw.line(layer, p["bark_light"], (122, 184), (109, 183), 1)
+
+    trunk = [(36, 190), (42, 183), (48, 172), (51, 154), (53, 136),
+             (55, 122), (57, 112), (66, 107), (78, 107), (87, 112),
+             (89, 122), (91, 136), (93, 154), (96, 172), (102, 183), (108, 190)]
+    pygame.draw.polygon(layer, bark_mid, trunk)
+    # sunlit left face and shaded right face
+    light_face = [(58, 116), (64, 108), (69, 108), (63, 124),
+                  (60, 142), (58, 160), (55, 176), (48, 187),
+                  (40, 189), (46, 174), (50, 154), (53, 136), (55, 122)]
+    dark_face = [(76, 109), (82, 111), (87, 116), (89, 128),
+                 (91, 146), (94, 166), (99, 180), (106, 188),
+                 (98, 189), (90, 181), (84, 165), (81, 145), (79, 124)]
+    pygame.draw.polygon(layer, p["bark_light"], light_face)
+    pygame.draw.polygon(layer, bark_dark, dark_face)
+    # bark seams and highlights
+    for col, w, a, b in (
+            (bark_dark, 2, (64, 120), (59, 178)),
+            (bark_dark, 2, (76, 114), (82, 166)),
+            (bark_dark, 1, (88, 132), (92, 170)),
+            (bark_dark, 1, (70, 114), (66, 130)),
+            (bark_dark, 1, (66, 176), (62, 186)),
+            (p["bark_light"], 1, (61, 128), (58, 170)),
+            (p["bark_light"], 1, (71, 112), (67, 164)),
+            (p["bark_light"], 1, (84, 128), (88, 160)),
+            (p["bark_hi"], 1, (68, 118), (65, 146)),
+            (p["bark_hi"], 1, (86, 150), (89, 166))):
+        pygame.draw.line(layer, col, a, b, w)
+    # knots
+    pygame.draw.ellipse(layer, bark_dark, (62, 165, 8, 10))
+    pygame.draw.circle(layer, p["bark_hi"], (65, 169), 1)
+    pygame.draw.ellipse(layer, bark_dark, (80, 119, 7, 9))
+    pygame.draw.circle(layer, p["bark_hi"], (83, 122), 1)
+
+
+def _promise_heart(layer, hx, hy, text, p):
+    cavity = p["bark_dark"]
+    lining = (236, 202, 162)
+    shade = (204, 162, 120)
+    shine = (250, 228, 194)
+    for sx in (-7, 7):
+        pygame.draw.circle(layer, cavity, (hx + sx, hy - 4), 9)
+    pygame.draw.polygon(layer, cavity, [(hx - 16, hy - 2), (hx + 16, hy - 2),
+                                        (hx, hy + 17)])
+    for sx in (-6, 6):
+        pygame.draw.circle(layer, lining, (hx + sx, hy - 4), 7)
+    pygame.draw.polygon(layer, lining, [(hx - 13, hy - 2), (hx + 13, hy - 2),
+                                        (hx, hy + 14)])
+    pygame.draw.arc(layer, shade, (hx - 10, hy + 2, 20, 11), 0.2, 2.9, 1)
+    pygame.draw.ellipse(layer, shine, (hx - 11, hy - 10, 6, 3))
+    if text:
+        if not pygame.font.get_init():
+            pygame.font.init()
+        from .wood import font as ui_font
+        msg = str(text)[:5]
+        for sz in (11, 10, 9, 8, 7, 6):
+            f = ui_font(sz, True)
+            rendered = f.render(msg, False, (102, 64, 42))
+            if rendered.get_width() <= 23:
+                break
+        layer.blit(rendered, (hx - rendered.get_width() // 2,
+                              hy + 1 - rendered.get_height() // 2))
+
+
+def _promise_canopy(layer, p, season):
+    clumps = _PROMISE_CLUMPS
+    # deep offset backing, then the main cushion, then lit puffs
+    for x, y, rx, ry in clumps:
+        pygame.draw.ellipse(layer, p["deep"], (x - rx, y - ry + 3, rx * 2, ry * 2))
+    for x, y, rx, ry in clumps:
+        pygame.draw.ellipse(layer, p["shade"], (x - rx, y - ry, rx * 2, ry * 2))
+    for x, y, rx, ry in clumps:
+        rr_x, rr_y = max(4, rx - 4), max(4, ry - 4)
+        pygame.draw.ellipse(layer, p["mid"], (x - 2 - rr_x, y - 3 - rr_y,
+                                              rr_x * 2, rr_y * 2))
+    for x, y, rx, ry in clumps:
+        rr_x, rr_y = max(3, int(rx * 0.55)), max(3, int(ry * 0.55))
+        pygame.draw.ellipse(layer, p["light"], (x - 4 - rr_x, y - 6 - rr_y,
+                                                rr_x * 2, rr_y * 2))
+    # leafy tufts break up the large puffs
+    seed = {"Spring": 31, "Summer": 47, "Fall": 59}.get(season, 71)
+    rng = random.Random(seed)
+    for _ in range(38):
+        x, y = rng.uniform(20, 124), rng.uniform(22, 112)
+        if not _promise_inside(x, y):
+            continue
+        r1, r2 = rng.uniform(2.6, 5.2), rng.uniform(1.6, 3.4)
+        col = p["light"] if rng.random() < 0.66 else p["hi"]
+        pygame.draw.ellipse(layer, col, (int(x - r1), int(y - r2),
+                                         int(r1 * 2), int(r2 * 2)))
+    for _ in range(24):
+        x, y = rng.uniform(42, 132), rng.uniform(64, 122)
+        if not _promise_inside(x, y):
+            continue
+        r1, r2 = rng.uniform(2.6, 5.0), rng.uniform(1.8, 3.2)
+        col = p["dark"] if rng.random() < 0.45 else p["shade"]
+        pygame.draw.ellipse(layer, col, (int(x - r1), int(y - r2),
+                                         int(r1 * 2), int(r2 * 2)))
+    if season == "Spring":
+        # fresh green leaves peeking through the blossom-heavy crown
+        for i, (x, y) in enumerate(((22, 86), (34, 76), (48, 68), (90, 58),
+                                    (112, 76), (126, 92), (120, 108), (98, 116),
+                                    (74, 118), (48, 114), (30, 104), (64, 54))):
+            col = p["leaf"] if i % 3 else p["leaf_dark"]
+            pygame.draw.ellipse(layer, col, (x - 4, y - 2, 8, 4))
+            pygame.draw.ellipse(layer, p["leaf_light"], (x - 2, y - 2, 4, 2))
+        for _ in range(16):
+            x, y = rng.uniform(20, 124), rng.uniform(24, 116)
+            if _promise_inside(x, y):
+                _flower(layer, int(x), int(y), (255, 244, 250), 2)
+    elif season == "Summer":
+        for _ in range(11):
+            x, y = rng.uniform(22, 122), rng.uniform(28, 114)
+            if _promise_inside(x, y):
+                _flower(layer, int(x), int(y), (255, 238, 176), 2)
+    else:
+        for _ in range(12):
+            x, y = rng.uniform(22, 122), rng.uniform(28, 114)
+            if _promise_inside(x, y):
+                pygame.draw.ellipse(layer, p["red"], (int(x - 3), int(y - 2), 6, 4))
+                pygame.draw.ellipse(layer, p["accent"], (int(x - 2), int(y - 2), 3, 2))
+
+
+def _promise_lights(s):
+    wire = (108, 86, 70)
+    pts = list(_PROMISE_LIGHTS)
+    pygame.draw.lines(s, wire, False, pts, 2)
+    cols = ((255, 226, 140), (255, 180, 200), (200, 230, 255))
+    for i, (x, y) in enumerate(pts):
+        col = cols[i % 3]
+        pygame.draw.circle(s, (92, 72, 58), (x, y), 4)
+        pygame.draw.circle(s, col, (x, y), 3)
+        pygame.draw.circle(s, (255, 250, 228), (x - 1, y - 1), 1)
+        pygame.draw.line(s, (128, 102, 78), (x, y - 6), (x, y - 4), 1)
+
+
+def _promise_snow(s, p):
+    for pts, w0, w1 in _PROMISE_BOUGHS:
+        n = len(pts) - 1
+        for i in range(n):
+            t = i / max(1, n - 1)
+            w = max(2, int(round(w0 + (w1 - w0) * t)))
+            if w < 3:
+                continue
+            a, b = pts[i], pts[i + 1]
+            uplift = max(1, w // 4)
+            pygame.draw.line(s, p["snow"], (a[0], a[1] - uplift),
+                             (b[0], b[1] - uplift), max(1, w // 3))
+            pygame.draw.line(s, p["snow_dk"], (a[0], a[1] - uplift + 1),
+                             (b[0], b[1] - uplift + 1), 1)
+            pygame.draw.circle(s, p["snow"], (b[0], b[1] - uplift + 1),
+                               max(1, w // 5))
+    # snow piled at the foot and on the roots
+    pygame.draw.ellipse(s, p["snow"], (27, 183, 42, 9))
+    pygame.draw.ellipse(s, p["snow"], (74, 184, 46, 8))
+    pygame.draw.ellipse(s, p["snow_dk"], (31, 188, 34, 3))
+    pygame.draw.ellipse(s, p["snow_dk"], (78, 188, 38, 3))
+    # a couple of icicles hanging below the outside boughs
+    for x, y, ln in ((29, 74, 10), (118, 72, 9), (53, 52, 7)):
+        pygame.draw.polygon(s, p["ice"], [(x, y), (x + 4, y), (x + 2, y + ln)])
+        pygame.draw.line(s, p["snow"], (x, y), (x + 4, y), 1)
+
+
+def _promise_ground(s, p, season):
+    if season == "Winter":
+        return
+    if season == "Fall":
+        for x, y in ((25, 188), (38, 186), (105, 187), (118, 189)):
+            pygame.draw.ellipse(s, p["light"], (x - 3, y - 1, 6, 3))
+    elif season == "Spring":
+        for x, y in ((25, 187), (118, 187)):
+            pygame.draw.ellipse(s, (250, 204, 224), (x - 3, y - 1, 6, 3))
+    # a little grass at the roots so the trunk sits in the meadow
+    for x, h in ((24, 7), (30, 5), (116, 6), (122, 8), (110, 4), (36, 4)):
+        col = p["leaf"] if (x + h) % 2 else p["leaf_dark"]
+        pygame.draw.line(s, col, (x, 190), (x + 2, 190 - h), 2)
+
+
+def _promise_adorn(s, cx, oy, tier, season):
+    """Milestone decorations the couple earns by returning to the tree."""
+    if season == "Winter":
+        return
+    if tier >= 1:                                    # red ribbons tied on the boughs
+        for x, y in ((cx - 40, oy - 100), (cx + 40, oy - 96)):
+            red, dk, hi = (208, 68, 84), (150, 42, 58), (255, 194, 200)
+            pygame.draw.polygon(s, red, [(x - 2, y), (x - 12, y - 7),
+                                        (x - 16, y - 2), (x - 14, y + 4),
+                                        (x - 2, y + 3)])
+            pygame.draw.polygon(s, red, [(x + 2, y), (x + 12, y - 7),
+                                        (x + 16, y - 2), (x + 14, y + 4),
+                                        (x + 2, y + 3)])
+            pygame.draw.polygon(s, dk, [(x - 1, y + 1), (x - 7, y + 16),
+                                       (x - 3, y + 14), (x, y + 5)])
+            pygame.draw.polygon(s, dk, [(x + 1, y + 1), (x + 7, y + 16),
+                                       (x + 3, y + 14), (x, y + 5)])
+            pygame.draw.circle(s, dk, (x, y + 1), 3)
+            pygame.draw.circle(s, hi, (x - 1, y), 1)
+            pygame.draw.line(s, hi, (x - 11, y - 3), (x - 5, y - 2), 1)
+    if tier >= 2:                                    # paper lanterns under the canopy
+        for i, x in enumerate((cx - 52, cx + 2, cx + 54)):
+            y = oy - 80 + (i % 2) * 6
+            c = [(250, 150, 150), (255, 214, 120), (190, 170, 250)][i]
+            dk = tuple(max(0, int(v * 0.62)) for v in c)
+            lite = tuple(min(255, int(v * 1.25)) for v in c)
+            pygame.draw.line(s, (110, 90, 70), (x, y - 14), (x, y - 1), 1)
+            pygame.draw.rect(s, (128, 88, 54), (x - 5, y - 2, 10, 3), border_radius=1)
+            pygame.draw.ellipse(s, dk, (x - 6, y, 12, 15))
+            pygame.draw.ellipse(s, c, (x - 5, y + 1, 10, 12))
+            pygame.draw.ellipse(s, lite, (x - 3, y + 2, 5, 8))
+            pygame.draw.line(s, dk, (x, y + 2), (x, y + 11), 1)
+            pygame.draw.rect(s, (128, 88, 54), (x - 4, y + 12, 8, 2), border_radius=1)
+            pygame.draw.line(s, dk, (x, y + 14), (x + 1, y + 20), 1)
+    if tier >= 3:                                    # golden blossoms + a little plaque
+        rng = random.Random(9)
+        k = 0
+        while k < 14:
+            x, y = rng.uniform(20, 124), rng.uniform(26, 112)
+            if not _promise_inside(x, y):
+                continue
+            _flower(s, int(x), int(y), (255, 214, 96), 2)
+            pygame.draw.circle(s, (255, 238, 166), (int(x), int(y)), 1)
+            k += 1
+        pygame.draw.rect(s, (106, 68, 42), (cx + 18, oy - 23, 26, 16), border_radius=3)
+        pygame.draw.rect(s, (232, 194, 102), (cx + 20, oy - 21, 22, 12), border_radius=2)
+        pygame.draw.rect(s, (164, 118, 60), (cx + 20, oy - 21, 22, 12), 1, border_radius=2)
+        pygame.draw.circle(s, (196, 74, 82), (cx + 26, oy - 16), 2)
+        pygame.draw.circle(s, (196, 74, 82), (cx + 30, oy - 16), 2)
+        pygame.draw.polygon(s, (196, 74, 82), [(cx + 24, oy - 15), (cx + 32, oy - 15),
+                                              (cx + 28, oy - 10)])
+
+
 def promise_tree():
     """The meadow's big old Promise Tree (3 tiles wide, 4 tall) -- seasonal canopy,
     fairy lights, and (once carved) a heart with both players' initials."""
@@ -492,93 +852,27 @@ def promise_tree():
     def mk():
         W, H = TILE * 3, TILE * 4
         s = _surf(W, H)
-        cx, oy = W // 2, H
-        pygame.draw.ellipse(s, (0, 0, 0, 55), (cx - 56, oy - 18, 112, 18))
-        bark, bdk, bhi = (150, 108, 76), (116, 82, 58), (178, 136, 98)
-        # roots + thick trunk
-        pygame.draw.polygon(s, bark, [(cx - 30, oy - 6), (cx - 14, oy - 22), (cx - 14, oy - 70),
-                                      (cx + 14, oy - 70), (cx + 14, oy - 22), (cx + 30, oy - 6)])
-        pygame.draw.polygon(s, bdk, [(cx - 30, oy - 6), (cx - 14, oy - 22), (cx - 14, oy - 70),
-                                     (cx - 6, oy - 70), (cx - 8, oy - 20), (cx - 18, oy - 6)])
-        pygame.draw.line(s, bhi, (cx + 6, oy - 66), (cx + 8, oy - 24), 2)
-        for (x1, y1, x2, y2) in ((cx - 8, oy - 68, cx - 44, oy - 104), (cx + 8, oy - 68, cx + 46, oy - 100),
-                                 (cx, oy - 70, cx + 4, oy - 118)):
-            pygame.draw.line(s, bark, (x1, y1), (x2, y2), 9)
+        p = _promise_palette(season)
+        # soft ground shadow under the roots
+        pygame.draw.ellipse(s, (34, 50, 34, 82), (18, 167, 108, 23))
+        pygame.draw.ellipse(s, (28, 42, 28, 70), (12, 173, 120, 17))
+        tree = _surf(W, H)
+        for pts, w0, w1 in _PROMISE_BOUGHS:
+            _promise_branch(tree, pts, w0, w1, p)
+        _promise_trunk(tree, p)
+        if season != "Winter":
+            _promise_canopy(tree, p, season)
         if carve:
-            hx, hy = cx, oy - 44
-            hc = (238, 200, 156)
-            pygame.draw.circle(s, bdk, (hx - 6, hy - 3), 8)
-            pygame.draw.circle(s, bdk, (hx + 6, hy - 3), 8)
-            pygame.draw.polygon(s, bdk, [(hx - 14, hy), (hx + 14, hy), (hx, hy + 14)])
-            pygame.draw.circle(s, hc, (hx - 6, hy - 3), 7)
-            pygame.draw.circle(s, hc, (hx + 6, hy - 3), 7)
-            pygame.draw.polygon(s, hc, [(hx - 12, hy), (hx + 12, hy), (hx, hy + 12)])
-            if not pygame.font.get_init():
-                pygame.font.init()
-            f = pygame.font.SysFont("consolas,arial", 10, bold=True)
-            t = f.render(carve[:5], True, (110, 70, 48))
-            s.blit(t, (hx - t.get_width() // 2, hy - 7))
+            _promise_heart(tree, W // 2, 148, carve, p)
+        s.blit(_promise_outline(tree, p["outline"], 2), (0, 0))
         if season == "Winter":
-            for (x, y, r) in ((cx - 44, oy - 106, 10), (cx + 46, oy - 102, 10), (cx + 4, oy - 122, 12)):
-                pygame.draw.ellipse(s, (244, 248, 254), (x - r, y - 4, r * 2, 8))
-            for (x, y) in ((cx - 30, oy - 96), (cx + 30, oy - 92), (cx, oy - 110)):
-                pygame.draw.circle(s, (255, 214, 120), (x, y), 2)
-            return s
-        pal = {"Spring": ((238, 172, 198), (248, 198, 216), (255, 222, 234)),
-               "Summer": ((110, 176, 118), (136, 198, 136), (172, 222, 164)),
-               "Fall": ((222, 134, 78), (238, 170, 96), (250, 206, 128))}.get(
-            season, ((110, 176, 118), (136, 198, 136), (172, 222, 164)))
-        blobs = [(-44, -118, 34), (40, -114, 34), (0, -140, 40), (-20, -104, 30),
-                 (24, -100, 30), (-56, -96, 22), (58, -94, 22), (0, -108, 30)]
-        for (dx, dy, r) in blobs:
-            pygame.draw.circle(s, _dk(pal[0], 0.86), (cx + dx, oy + dy + 3), r)
-        for (dx, dy, r) in blobs:
-            pygame.draw.circle(s, pal[0], (cx + dx, oy + dy), r)
-        for (dx, dy, r) in ((-30, -128, 18), (26, -126, 18), (0, -152, 20), (-2, -118, 16)):
-            pygame.draw.circle(s, pal[1], (cx + dx, oy + dy), r)
-        for (dx, dy, r) in ((-34, -136, 8), (18, -138, 8), (-6, -160, 9)):
-            pygame.draw.circle(s, pal[2], (cx + dx, oy + dy), r)
-        # warm fairy lights looped through the canopy
-        pts = [(cx - 64, oy - 92), (cx - 36, oy - 84), (cx - 8, oy - 90), (cx + 20, oy - 82),
-               (cx + 48, oy - 88), (cx + 64, oy - 94)]
-        pygame.draw.lines(s, (120, 100, 80), False, pts, 1)
-        for i, (x, y) in enumerate(pts):
-            c = [(255, 226, 140), (255, 180, 200), (200, 230, 255)][i % 3]
-            pygame.draw.circle(s, c, (x, y + 2), 3)
-            pygame.draw.circle(s, (255, 255, 240), (x, y + 1), 1)
-        if season == "Spring":
-            rng = random.Random(5)
-            for _ in range(10):
-                pygame.draw.circle(s, (255, 236, 244), (cx + rng.randint(-60, 60),
-                                                        oy - rng.randint(96, 170)), 2)
-        _promise_adorn(s, cx, oy, tier)
+            _promise_snow(s, p)
+        _promise_ground(s, p, season)
+        if season != "Winter":
+            _promise_lights(s)
+            _promise_adorn(s, W // 2, H, tier, season)
         return s
     return _cached(("promise_tree", season, carve, tier), mk)
-
-
-def _promise_adorn(s, cx, oy, tier):
-    """Milestone decorations the couple earns by returning to the tree."""
-    if tier >= 1:                                    # red ribbons tied on the boughs
-        for (x, y) in ((cx - 40, oy - 100), (cx + 40, oy - 96)):
-            pygame.draw.polygon(s, (214, 60, 80), [(x, y), (x - 6, y - 4), (x - 6, y + 4)])
-            pygame.draw.polygon(s, (214, 60, 80), [(x, y), (x + 6, y - 4), (x + 6, y + 4)])
-            pygame.draw.line(s, (190, 44, 66), (x, y), (x - 3, y + 10), 2)
-            pygame.draw.line(s, (190, 44, 66), (x, y), (x + 3, y + 10), 2)
-            pygame.draw.circle(s, (240, 110, 120), (x, y), 2)
-    if tier >= 2:                                    # paper lanterns under the canopy
-        for i, x in enumerate((cx - 52, cx + 2, cx + 54)):
-            y = oy - 80 + (i % 2) * 6
-            c = [(250, 150, 150), (255, 214, 120), (190, 170, 250)][i]
-            pygame.draw.line(s, (110, 90, 70), (x, y - 8), (x, y), 1)
-            pygame.draw.ellipse(s, c, (x - 5, y, 10, 13))
-            pygame.draw.ellipse(s, (255, 246, 220), (x - 2, y + 3, 4, 6))
-    if tier >= 3:                                    # golden blossoms + a little plaque
-        rng = random.Random(9)
-        for _ in range(14):
-            x, y = cx + rng.randint(-62, 62), oy - rng.randint(100, 172)
-            _flower(s, x, y, (255, 214, 96), 2)
-        pygame.draw.rect(s, (150, 110, 70), (cx + 20, oy - 20, 22, 12), border_radius=2)
-        pygame.draw.rect(s, (236, 200, 110), (cx + 22, oy - 18, 18, 8), border_radius=2)
 
 
 # ============================================================ mine: hazards & ruins

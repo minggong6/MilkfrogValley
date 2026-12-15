@@ -609,21 +609,55 @@ def beach_ball_sprite():
     if "beach_ball" in _cache:
         return _cache["beach_ball"]
     s = _surf()
-    cx, cy, r = TILE // 2, TILE // 2 + 4, 12
-    pygame.draw.circle(s, (248, 248, 250), (cx, cy), r)
-    cols = [(228, 86, 84), (244, 210, 90), (96, 168, 220), (120, 196, 130)]
-    for i, col in enumerate(cols):                                       # coloured gores
-        a0 = -math.pi / 2 + i * math.pi / 2
-        a1 = -math.pi / 2 + (i + 1) * math.pi / 2
-        pts = [(cx, cy)]
-        steps = 6
-        for k in range(steps + 1):
-            a = a0 + (a1 - a0) * k / steps
-            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-        if i % 2 == 0:
-            pygame.draw.polygon(s, col, pts)
-    pygame.draw.circle(s, (120, 130, 140), (cx, cy), r, 1)
-    pygame.draw.circle(s, (255, 255, 255), (cx - 4, cy - 4), 3)          # gloss
+    cx, cy, r = TILE // 2, TILE // 2 + 1, 16
+    # soft contact shadow keeps the ball sitting on the warm sand
+    pygame.draw.ellipse(s, (54, 43, 38, 64), (9, 35, 30, 8))
+    # eight classic gores: four bright colours alternating with cream
+    gores = [
+        ((226, 76, 82), (252, 150, 140), (176, 48, 58)),      # coral red
+        ((242, 232, 208), (255, 251, 236), (190, 178, 156)),  # cream
+        ((78, 160, 220), (148, 208, 242), (48, 110, 168)),    # sky blue
+        ((242, 232, 208), (255, 251, 236), (190, 178, 156)),
+        ((246, 196, 74), (255, 228, 132), (190, 134, 40)),    # sunny yellow
+        ((242, 232, 208), (255, 251, 236), (190, 178, 156)),
+        ((102, 180, 110), (160, 220, 152), (58, 126, 70)),    # meadow green
+        ((242, 232, 208), (255, 251, 236), (190, 178, 156)),
+    ]
+    outline = (44, 52, 72)
+    for y in range(TILE):
+        for x in range(TILE):
+            dx, dy = x - cx, y - cy
+            d2 = dx * dx + dy * dy
+            if d2 > (r + 1) * (r + 1):
+                continue
+            if d2 > r * r:
+                s.set_at((x, y), outline)
+                continue
+            ang = math.atan2(dy, dx)
+            a = (ang + math.pi / 2) / (math.pi / 4)
+            sector = math.floor(a)
+            i = sector % len(gores)
+            frac = a - sector
+            base, light, dark = gores[i]
+            lx, ly = dx / r, dy / r
+            lum = -0.52 * lx - 0.68 * ly
+            c = base
+            if frac < 0.045 or frac > 0.955:            # gore seam
+                c = dark
+            elif lum > 0.24:
+                c = light
+            elif lum < -0.36:
+                c = dark
+            if lx * 0.50 + ly * 0.86 > 0.76:            # shaded lower rim
+                c = dark
+            s.set_at((x, y), c)
+    # curved gloss near the upper-left shoulder
+    pygame.draw.ellipse(s, (255, 252, 240), (cx - 9, cy - 10, 8, 5))
+    pygame.draw.ellipse(s, (255, 255, 250), (cx - 7, cy - 7, 3, 2))
+    # central valve cap
+    pygame.draw.circle(s, outline, (cx, cy), 4)
+    pygame.draw.circle(s, (246, 242, 226), (cx, cy), 3)
+    pygame.draw.circle(s, (176, 164, 142), (cx, cy), 1)
     _cache["beach_ball"] = s
     return s
 
@@ -666,59 +700,107 @@ def surfboard_sprite():
     return s
 
 
-def crab_sprite():
-    """A small red shore crab."""
-    if "crab" in _cache:
-        return _cache["crab"]
+def _crab_art(palette, frame=0):
+    """Shared, hand-shaded crab drawing.  ``frame`` alternates the legs/claws."""
+    outline, dark, mid, light, hi, cream, pupil = palette
     s = _surf()
-    cx, cy = TILE // 2, TILE // 2 + 5
-    red, rdk = (224, 96, 84), (184, 66, 58)
-    pygame.draw.ellipse(s, red, (cx - 11, cy - 6, 22, 12))                # shell
-    pygame.draw.ellipse(s, rdk, (cx - 11, cy - 6, 22, 12), 1)
-    for sx in (-1, 1):                                                    # legs
-        for i, ly in enumerate((-2, 1, 4)):
-            pygame.draw.line(s, rdk, (cx + sx * 9, cy + ly - 2),
-                             (cx + sx * 15, cy + ly + 2 + i), 2)
-    for sx in (-1, 1):                                                    # eyestalks
-        pygame.draw.line(s, rdk, (cx + sx * 3, cy - 5), (cx + sx * 3, cy - 9), 1)
-        pygame.draw.circle(s, (40, 40, 48), (cx + sx * 3, cy - 10), 2)
-    for sx in (-1, 1):                                                    # claws
-        pygame.draw.circle(s, red, (cx + sx * 14, cy - 4), 3)
-        pygame.draw.circle(s, rdk, (cx + sx * 14, cy - 4), 3, 1)
-    _cache["crab"] = s
+    cx, cy = TILE // 2, TILE // 2 + 3
+
+    def stroke(a, b, outer=4, inner=2, col=mid, edge=None):
+        pygame.draw.line(s, edge or outline, a, b, outer)
+        pygame.draw.line(s, col, a, b, inner)
+
+    # soft sand shadow
+    pygame.draw.ellipse(s, (46, 36, 32, 72), (8, 37, 32, 7))
+
+    # six jointed walking legs, alternating between two frames
+    for sx in (-1, 1):
+        for i in range(3):
+            nudge = 1 if (i + frame + (0 if sx > 0 else 1)) % 2 else -1
+            hip = (cx + sx * 11, 24 + i * 5)
+            knee = (cx + sx * (18 + (i == 1)), 22 + i * 6 + nudge)
+            foot = (cx + sx * (22 - (i == 2)), 26 + i * 5 + nudge)
+            stroke(hip, knee, 4, 2, dark)
+            stroke(knee, foot, 3, 1, mid)
+            pygame.draw.circle(s, outline, hip, 2)
+            pygame.draw.circle(s, dark, hip, 1)
+            pygame.draw.circle(s, outline, knee, 2)
+            pygame.draw.circle(s, mid, knee, 1)
+            pygame.draw.circle(s, outline, foot, 2)
+            pygame.draw.circle(s, light, foot, 1)
+
+    # eye stalks rise behind the shell
+    eye_y = cy - 15
+    for sx in (-1, 1):
+        ex = cx + sx * 6
+        stroke((cx + sx * 4, cy - 8), (ex, eye_y + 1), 4, 2, dark)
+
+    # rounded shell with a dark rim, under-shade and a lit crown
+    pygame.draw.ellipse(s, outline, (cx - 16, cy - 10, 32, 21))
+    pygame.draw.ellipse(s, dark, (cx - 15, cy - 9, 30, 19))
+    pygame.draw.ellipse(s, mid, (cx - 14, cy - 9, 28, 17))
+    pygame.draw.ellipse(s, light, (cx - 12, cy - 8, 20, 10))
+    pygame.draw.ellipse(s, hi, (cx - 10, cy - 7, 9, 4))
+    pygame.draw.arc(s, dark, (cx - 4, cy + 1, 8, 5), 0.15, 2.95, 1)
+    pygame.draw.circle(s, hi, (cx - 9, cy - 5), 1)
+
+    # bright eyes on top of the stalks
+    for sx in (-1, 1):
+        ex = cx + sx * 6
+        pygame.draw.circle(s, outline, (ex, eye_y), 4)
+        pygame.draw.circle(s, cream, (ex, eye_y), 3)
+        pygame.draw.circle(s, pupil, (ex + 1, eye_y), 2)
+        s.set_at((ex + 1, eye_y - 2), (255, 255, 248, 255))
+        s.set_at((ex, eye_y - 2), (255, 255, 248, 255))
+
+    # raised pincers, one on each side; the lead claw is a touch larger
+    for sx in (-1, 1):
+        wrist = (cx + sx * 15, cy - 8)
+        shoulder = (cx + sx * 11, cy - 4)
+        stroke(shoulder, wrist, 5, 3, mid)
+        big = sx > 0
+        r = 6 if big else 5
+        pygame.draw.circle(s, outline, wrist, r + 1)
+        pygame.draw.circle(s, mid, wrist, r)
+        pygame.draw.circle(s, light, (wrist[0] - 1, wrist[1] - 2), max(2, r - 3))
+        # two separated fingers make a readable pincer notch
+        tipx = wrist[0] + sx * (6 if big else 5)
+        upper = (tipx, wrist[1] - 4)
+        lower = (wrist[0] + sx * (6 if big else 5), wrist[1] + 1)
+        stroke((wrist[0] + sx * 2, wrist[1] - 3), upper, 5, 3, light, dark)
+        stroke((wrist[0] + sx * 2, wrist[1] + 2), lower, 5, 3, light, dark)
+        pygame.draw.circle(s, outline, upper, 2)
+        pygame.draw.circle(s, mid, upper, 1)
+        pygame.draw.circle(s, outline, lower, 2)
+        pygame.draw.circle(s, mid, lower, 1)
     return s
 
 
-def crab(facing=1):
+def crab_sprite():
+    """A small red shore crab (static beach decoration)."""
+    if "crab" in _cache:
+        return _cache["crab"]
+    red = ((84, 32, 30), (128, 44, 40), (206, 78, 66), (238, 124, 96),
+           (255, 196, 160), (250, 248, 232), (26, 30, 32))
+    _cache["crab"] = _crab_art(red)
+    return _cache["crab"]
+
+
+def crab(facing=1, frame=0):
     """A small *green* shore crab for the wandering beach critters.
 
     Core spawns these on ``area.crab_spawns`` tiles and moves them; this is the
     moving-critter art (the static decorative crab is ``crab_sprite``). The
-    leading claw is drawn larger and ``facing`` (+1 right / -1 left) mirrors the
-    sprite so a crab visibly turns around when it changes direction.
+    lead claw is drawn larger, ``frame`` alternates the scuttling legs, and
+    ``facing`` (+1 right / -1 left) mirrors the sprite so a crab visibly turns
+    around when it changes direction.
     """
-    key = ("crab_walk", 1 if facing >= 0 else -1)
+    key = ("crab_walk", 1 if facing >= 0 else -1, int(frame) % 2)
     if key in _cache:
         return _cache[key]
-    s = _surf()
-    cx, cy = TILE // 2, TILE // 2 + 5
-    grn, gdk = (96, 184, 96), (60, 138, 66)
-    pygame.draw.ellipse(s, grn, (cx - 11, cy - 6, 22, 12))                # shell
-    pygame.draw.ellipse(s, gdk, (cx - 11, cy - 6, 22, 12), 1)
-    pygame.draw.arc(s, gdk, (cx - 8, cy - 5, 16, 9), 3.4, 6.0, 1)         # shell ridge
-    for sx in (-1, 1):                                                    # legs
-        for i, ly in enumerate((-2, 1, 4)):
-            pygame.draw.line(s, gdk, (cx + sx * 9, cy + ly - 2),
-                             (cx + sx * 15, cy + ly + 2 + i), 2)
-    for sx in (-1, 1):                                                    # eyestalks
-        pygame.draw.line(s, gdk, (cx + sx * 3, cy - 5), (cx + sx * 3, cy - 9), 1)
-        pygame.draw.circle(s, (40, 40, 48), (cx + sx * 3, cy - 10), 2)
-    for sx in (-1, 1):                                                    # claws (lead bigger)
-        r = 4 if sx > 0 else 3
-        pygame.draw.circle(s, grn, (cx + sx * 14, cy - 4), r)
-        pygame.draw.circle(s, gdk, (cx + sx * 14, cy - 4), r, 1)
-        pygame.draw.line(s, gdk, (cx + sx * 14, cy - 4 - r),
-                         (cx + sx * (14 + r), cy - 4), 1)                 # pincer notch
+    green = ((30, 72, 44), (44, 104, 58), (88, 172, 88), (138, 208, 112),
+             (212, 238, 164), (250, 248, 232), (26, 30, 32))
+    s = _crab_art(green, int(frame) % 2)
     if facing < 0:
         s = pygame.transform.flip(s, True, False)
     _cache[key] = s
@@ -844,16 +926,68 @@ def sun_lounger_sprite():
         return _cache["sun_lounger"]
     h = TILE + 6
     s = _surf((TILE, h))
-    blue, bdk, pillow = (96, 156, 220), (66, 120, 184), (230, 238, 248)
-    pygame.draw.line(s, (180, 184, 196), (8, h - 4), (12, h - 16), 3)        # legs
-    pygame.draw.line(s, (180, 184, 196), (TILE - 8, h - 4), (TILE - 12, h - 16), 3)
-    pygame.draw.rect(s, blue, (6, h - 22, TILE - 12, 14), border_radius=5)   # mattress
-    pygame.draw.rect(s, bdk, (6, h - 22, TILE - 12, 14), 1, border_radius=5)
-    pygame.draw.polygon(s, blue, [(6, h - 22), (6, h - 34), (16, h - 30), (16, h - 18)])  # backrest
-    pygame.draw.polygon(s, bdk, [(6, h - 22), (6, h - 34), (16, h - 30), (16, h - 18)], 1)
-    pygame.draw.rect(s, pillow, (8, h - 31, 7, 6), border_radius=2)          # pillow
-    for sx in range(13, TILE - 10, 7):                                       # seams
-        pygame.draw.line(s, bdk, (sx, h - 21), (sx, h - 10), 1)
+    # palette: warm wooden frame, sky-blue cushion, cream pillow & striped towel
+    w_out, w_dk, w_mid, w_lt, w_hi = ((84, 54, 34), (120, 78, 46),
+                                      (166, 118, 70), (206, 160, 98), (236, 202, 138))
+    b_out, b_dk, b_mid, b_lt, b_hi = ((28, 66, 104), (46, 108, 158),
+                                      (78, 154, 208), (126, 194, 232), (188, 224, 244))
+    pygame.draw.ellipse(s, (48, 38, 34, 76), (5, h - 9, 38, 8))               # contact shadow
+    # legs and the wooden bed frame under the cushions
+    for lx in (9, 37):
+        pygame.draw.rect(s, w_out, (lx - 1, h - 15, 8, 15), border_radius=2)
+        pygame.draw.rect(s, w_dk, (lx, h - 14, 6, 13), border_radius=2)
+        pygame.draw.rect(s, w_mid, (lx + 1, h - 13, 2, 11), border_radius=1)
+    pygame.draw.rect(s, w_out, (7, h - 24, 36, 9), border_radius=4)
+    pygame.draw.rect(s, w_dk, (8, h - 23, 34, 8), border_radius=4)
+    pygame.draw.line(s, w_mid, (11, h - 22), (41, h - 22), 1)
+    pygame.draw.line(s, w_lt, (12, h - 20), (40, h - 20), 1)
+    # backrest frame behind the padded backrest
+    back_back = [(3, 15), (16, 12), (26, 32), (14, 40)]
+    pygame.draw.polygon(s, w_out, back_back)
+    pygame.draw.polygon(s, w_dk, [(5, 17), (15, 15), (23, 31), (14, 37)])
+    # raised backrest cushion
+    back = [(5, 16), (15, 14), (25, 33), (14, 39)]
+    pygame.draw.polygon(s, b_dk, back)
+    pygame.draw.polygon(s, b_mid, [(6, 17), (14, 15), (23, 32), (14, 37)])
+    pygame.draw.line(s, b_hi, (7, 18), (14, 16), 1)
+    pygame.draw.line(s, b_lt, (8, 21), (12, 20), 1)
+    pygame.draw.line(s, b_dk, (21, 33), (16, 38), 1)
+    for t in (0.34, 0.62):
+        x0 = int(9 + (22 - 9) * t)
+        y0 = int(20 + (35 - 20) * t)
+        x1 = int(16 + (25 - 16) * t)
+        y1 = int(18 + (33 - 18) * t)
+        pygame.draw.line(s, b_dk, (x0, y0), (x1, y1), 1)
+    # seat cushion with a visible padded side
+    seat = pygame.Rect(14, h - 26, 32, 13)
+    pygame.draw.rect(s, b_out, seat, border_radius=5)
+    pygame.draw.rect(s, b_dk, (seat.x + 1, seat.y + 1, seat.w - 2, seat.h - 2),
+                     border_radius=4)
+    pygame.draw.rect(s, b_mid, (seat.x + 1, seat.y + 1, seat.w - 2, 9),
+                     border_radius=4)
+    pygame.draw.line(s, b_hi, (seat.x + 3, seat.y + 3), (seat.right - 5, seat.y + 3), 1)
+    for sx in (22, 29, 36, 43):
+        pygame.draw.line(s, b_dk, (sx, seat.y + 3), (sx, seat.y + 10), 1)
+    pygame.draw.line(s, b_lt, (seat.x + 4, seat.y + 8), (seat.right - 6, seat.y + 8), 1)
+    pygame.draw.line(s, b_dk, (seat.x + 2, seat.bottom - 2), (seat.right - 4, seat.bottom - 2), 1)
+    # plump cream pillow at the head (drawn flat, then tilted to sit on the cushion)
+    pill = pygame.Surface((18, 11), pygame.SRCALPHA)
+    pygame.draw.rect(pill, (74, 106, 136), (0, 0, 18, 11), border_radius=4)
+    pygame.draw.rect(pill, (248, 242, 226), (1, 1, 16, 9), border_radius=3)
+    pygame.draw.line(pill, (222, 220, 212), (4, 5), (13, 5), 1)
+    pygame.draw.line(pill, (255, 255, 252), (3, 2), (14, 2), 1)
+    tilted = pygame.transform.rotate(pill, 18)
+    s.blit(tilted, tilted.get_rect(center=(12, 21)))
+    # striped towel folded over the foot end
+    towel = [(33, h - 26), (43, h - 28), (44, h - 14), (40, h - 7), (35, h - 11), (34, h - 18)]
+    pygame.draw.polygon(s, (110, 54, 46), towel)
+    pygame.draw.polygon(s, (244, 236, 216), [(34, h - 25), (42, h - 27),
+                                             (43, h - 14), (40, h - 9),
+                                             (36, h - 12), (35, h - 18)])
+    for i, y in enumerate((h - 23, h - 19, h - 15, h - 11)):
+        pygame.draw.line(s, (222, 92, 78), (36 + (i % 2), y), (42, y - 2), 1)
+    # little sand shadow under the foot of the towel
+    pygame.draw.line(s, (122, 98, 72), (34, h - 16), (37, h - 10), 1)
     _cache["sun_lounger"] = s
     return s
 
