@@ -342,6 +342,25 @@ def run(g, check, H):
     check("buff foods: eat -> buff, cook menu", buff_foods)
 
     # ---------------------------------------------------------- shop & market
+    def seasonal_supplies():
+        # The local balance table overlaps the base catalogue. In particular,
+        # the Spring strawberry must keep its rack and its localised price.
+        from src.core.content import CROP_DATA
+        from src.settings import SEASONS
+        menu = shop.ShopMenu()
+        for season in SEASONS:
+            menu.build(season)
+            premium = crops.premium_seeds(season)
+            assert premium, f"no premium seed in {season}"
+            for seed in premium:
+                rows = [(label, price) for label, price, kind in menu.options
+                        if kind == "buy:" + seed]
+                assert len(rows) == 1 and rows[0][0].endswith("(premium)"), (season, seed, rows)
+                assert rows[0][1] == crops.CROPS[seed]["seed"], (season, seed, rows)
+        assert "strawberry" in crops.premium_seeds("Spring")
+        assert crops.CROPS["strawberry"]["seed"] == CROP_DATA["strawberry"]["seed"]
+    check("shop: seasonal premium seeds survive local balance overrides", seasonal_supplies)
+
     def market():
         hot = shop.HOT.get("item")
         assert hot, "no hot item today"

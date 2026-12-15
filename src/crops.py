@@ -39,7 +39,10 @@ CROPS = {
 from .core.content import CROP_DATA
 VALLEY = {key: spec["label"] for key, spec in CROP_DATA.items()}
 for key, spec in CROP_DATA.items():
-    CROPS[key] = dict(season="Summer" if key == "tomato" else "Spring",
+    # Local crop balance overrides must not erase the existing season or
+    # Farm Supplies classification (e.g. Spring's premium strawberry).
+    base = CROPS.get(key, {})
+    CROPS[key] = dict(base, season=base.get("season", "Spring"),
                       grow=spec["grow"], sell=spec["sell"], seed=spec["seed"],
                       regrow=0, color=tuple(spec["color"]))
 

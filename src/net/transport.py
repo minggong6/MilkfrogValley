@@ -219,9 +219,10 @@ def _trim_inbox(msgs):
 class Host(_Link):
     """Listens for one client and serves it. Non-blocking to the game loop."""
 
-    def __init__(self, port=PORT):
+    def __init__(self, port=PORT, *, bind_address="0.0.0.0"):
         super().__init__()
         self.port = port
+        self._bind_address = bind_address
         self._listen = None
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
@@ -230,7 +231,7 @@ class Host(_Link):
         try:
             ls = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            ls.bind(("0.0.0.0", self.port))
+            ls.bind((self._bind_address, self.port))
             ls.listen(1)
             self._listen = ls
             # serve clients one after another: after a drop (game closed, Wi-Fi

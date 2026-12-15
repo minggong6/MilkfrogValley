@@ -599,7 +599,8 @@ def run(g, check, H):
     def client_never_saves_host_world():
         from src import savegame
         g.state = "play"
-        g._save()
+        g.started = True  # --only domain has not created an earlier farm
+        assert g._save(), "could not create the local farm to protect"
         own = savegame.load_game()
         assert own, "no local save to protect"
         own_gold = own["gold"]
@@ -636,30 +637,33 @@ def run(g, check, H):
     def transport_never_blocks():
         """A peer that stops reading must never block send() on the game
         thread; the link drops itself once the backlog can't drain."""
+        import gc
         import socket
         import time as _t
         from src.net import transport as T
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-        probe.close()
+        # Collect leftovers from the preceding asset and map sweeps before
+        # timing individual send calls. Keep GC enabled and the 50 ms budget.
+        gc.collect()
         old_stall = T._STALL_S
-        T._STALL_S = 0.6
-        h = T.Host(port)
+        h = T.Host(0, bind_address="127.0.0.1")
         peer = None
         try:
-            for _ in range(40):
-                try:
-                    peer = socket.create_connection(("127.0.0.1", port), timeout=1)
-                    break
-                except OSError:
-                    _t.sleep(0.05)
-            assert peer, "could not connect to the test host"
+            T._STALL_S = 0.6
+            t_end = _t.monotonic() + 2.0
+            while h._listen is None and not h.error and _t.monotonic() < t_end:
+                _t.sleep(0.01)
+            assert h._listen is not None, h.error or "test host did not start"
+            # Cap BOTH ends: Linux autotuning can buffer the entire burst
+            # after stale snapshots coalesce, so an unread peer need not stall.
+            peer = socket.socket()
+            peer.settimeout(1)
             peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
-            t_end = _t.time() + 1.0
-            while not h.connected and _t.time() < t_end:
+            peer.connect(h._listen.getsockname())
+            t_end = _t.monotonic() + 1.0
+            while not h.connected and _t.monotonic() < t_end:
                 _t.sleep(0.01)
             assert h.connected
+            h._conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
             blob = "x" * 9000
             worst = 0.0
             for i in range(600):                   # ~5 MB offered, never read
@@ -668,8 +672,8 @@ def run(g, check, H):
                 worst = max(worst, _t.perf_counter() - a)
             assert worst < 0.05, f"send() blocked the game loop for {worst:.2f}s"
             assert h.backlog() <= T._BACKLOG_MAX + 20000, f"backlog {h.backlog()}"
-            t_end = _t.time() + 4.0
-            while h.connected and _t.time() < t_end:
+            t_end = _t.monotonic() + 4.0
+            while h.connected and _t.monotonic() < t_end:
                 h.send({"t": "snap", "b": blob})
                 _t.sleep(0.02)
             assert not h.connected, "stalled peer never dropped"
@@ -708,7 +712,9 @@ def run(g, check, H):
             assert g._card_welcome is False, "client greets with its OWN pre-sync area"
             g._apply_world(host)
             card = getattr(g, "_area_card", None)
-            want = host["save"]["current"].replace("_", " ").title()
+            from src.farm_hud import LOCATIONS
+            assert g.world.current == host["save"]["current"], "wrong area on join"
+            want = LOCATIONS[host["save"]["current"]]
             assert card and card[0] == want, f"client area card {card!r} != {want}"
             # a second Join while connected closes the first link (never orphaned)
             g.start_client("127.0.0.1")
