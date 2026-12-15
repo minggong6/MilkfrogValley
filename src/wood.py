@@ -10,15 +10,20 @@ LEAF = "#365c35"
 RED = "#9d3c23"
 GOLD = "#ffcb64"
 
+_BUNDLED_FONT = (Path(__file__).resolve().parent.parent / "assets" / "fonts"
+                 / "fusion-pixel-12px-proportional-zh_hans.ttf")
+
 
 @lru_cache(64)
 def font(size, bold=False):
-    for path in ("/System/Library/Fonts/STHeiti Medium.ttc",
+    """Shared UI font: bundled CJK pixel face, then system CJK fallbacks."""
+    for path in (_BUNDLED_FONT,
+                 "/System/Library/Fonts/STHeiti Medium.ttc",
                  "/System/Library/Fonts/PingFang.ttc",
                  "C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf",
                  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
         if Path(path).exists():
-            f = pg.font.Font(path, size)
+            f = pg.font.Font(str(path), size)
             break
     else:
         f = pg.font.SysFont("sans", size)

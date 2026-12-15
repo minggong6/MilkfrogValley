@@ -75,7 +75,8 @@ class UIMixin:
         cache = self.__dict__.setdefault("_ui_fonts", {})
         f = cache.get((size, bold))
         if f is None:
-            f = cache[(size, bold)] = pygame.font.SysFont("consolas", size, bold=bold)
+            from ..wood import font as wood_font
+            f = cache[(size, bold)] = wood_font(size, bold)
         return f
 
     # ================================================================ toasts

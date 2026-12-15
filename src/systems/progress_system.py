@@ -408,7 +408,8 @@ class ProgressMixin:
                 ff = _TITLE_SYS.get(sz)
                 if ff is None:
                     try:
-                        ff = pygame.font.SysFont("consolas", sz)
+                        from ..wood import font as wood_font
+                        ff = wood_font(sz)
                     except Exception:
                         ff = None
                     _TITLE_SYS[sz] = ff
