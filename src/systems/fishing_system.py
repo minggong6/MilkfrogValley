@@ -188,15 +188,16 @@ class FishingMixin:
         import random as _r
         tier = fishing.tier_of(caught)
         color = fishing.TIER_COLOR.get(tier, (150, 200, 240))
-        name = fishing.display_name(caught)
+        from ..local_text import item_name
+        name = item_name(caught, fishing.display_name(caught))
         idx = self.players.index(p)
         fort = self.fortune.get(idx)
         everyday = tier in ("common", "uncommon")
         # bad luck can make an everyday catch slip off the hook (specials are safe)
         if fort == "unlucky" and everyday and _r.random() < 0.35:
             self.parts.sparkle(cx, cy, n=5, color=(150, 110, 180))
-            self._popup(cx, cy - 8, "slipped!", (180, 130, 210))
-            self.fishing[idx].message = f"Bad luck -- the {name} slipped off the hook!"
+            self._popup(cx, cy - 8, "脱钩了", (180, 130, 210))
+            self.fishing[idx].message = f"运气不佳，{name}脱钩了！"
             return
         # quantity bonus only for the everyday fish (specials are always single)
         if everyday:
@@ -230,18 +231,19 @@ class FishingMixin:
         if record:
             rec["big"] = size
             rec["by"] = p.name
-        adj = fishing.size_label(caught, size)
+        adj = {"Whopper!": "巨型", "Big one!": "大型", "Tiddler": "小家伙"}.get(
+            fishing.size_label(caught, size), "")
         wb = 0
         if fishing.size_frac(caught, size) >= 0.85:          # a whopper sells a bit better
             wb = max(5, int(fishing.FISH.get(caught, 30) * 0.2))
             self.gold += wb
         # one size line + one gold line (they used to be 3-4 stacked popups)
         if record and not first:
-            self._popup(cx, cy - 30, f"NEW RECORD!  {size} cm", (255, 226, 120))
+            self._popup(cx, cy - 30, f"新纪录！{size} 厘米", (255, 226, 120))
         else:
-            self._popup(cx, cy - 30, f"{size} cm" + (f" - {adj}" if adj else ""), _lift(color))
+            self._popup(cx, cy - 30, f"{size} 厘米" + (f" · {adj}" if adj else ""), _lift(color))
         if gbonus or wb:
-            self._popup(cx, cy - 8, f"+{gbonus + wb}g" + ("  whopper!" if wb else ""), (255, 220, 120))
+            self._popup(cx, cy - 8, f"+{gbonus + wb}g" + ("  · 大鱼奖励" if wb else ""), (255, 220, 120))
         st = self.fishing[idx]
         # feedback scaled by how special the catch is
         if fishing.is_special(caught):                 # legendary / leviathan
@@ -250,23 +252,23 @@ class FishingMixin:
             self.parts.sparkle(cx, cy - 6, color=(255, 255, 255))
             self.add_shake(5)
             self.audio.play("catch")
-            verb = "LEVIATHAN" if tier == "leviathan" else "LEGENDARY"
-            self.fishing_banner = (f"{verb}!  {name}  {size} cm", color, 3.0)
-            self.ui.log(f"{verb} CATCH! Landed the {name} ({size} cm)! +{gbonus}g, trophy earned!")
+            verb = "巨兽级鱼获" if tier == "leviathan" else "传说级鱼获"
+            self.fishing_banner = (f"{verb}！{name} · {size} 厘米", color, 3.0)
+            self.ui.log(f"{verb}：{name}（{size} 厘米），获得奖杯和 {gbonus} G！")
         else:
             self.parts.sparkle(cx, cy, color=color)
             self.audio.play("catch")
             if qty > 1:
-                st.message = f"Big haul! {name} x{qty}  ({size} cm)"
+                st.message = f"丰收！{name} ×{qty}（{size} 厘米）"
             else:
-                st.message = f"Landed {name}!  {size} cm" + (f" -- {adj}" if adj else "")
+                st.message = f"钓到{name}！{size} 厘米" + (f" · {adj}" if adj else "")
         # ---- collection moments ----
         toast = getattr(self, "toast", None)
         if first:
             if toast:
-                toast("New Fish!", f"{name} -- {size} cm", icon=caught, color=color)
+                toast("发现新品种", f"{name} · {size} 厘米", icon=caught, color=color)
         elif record:                                   # (its popup is the size line above)
-            self.ui.log(f"{p.name} set a new {name} record: {size} cm!")
+            self.ui.log(f"{p.name}刷新了{name}的纪录：{size} 厘米！")
             # the big fanfare once a species has a little history (early records
             # come thick and fast -- a popup is enough for those)
             if rec["n"] - qty >= 3:

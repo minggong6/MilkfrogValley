@@ -8,6 +8,7 @@ from .settings import SCREEN_W, SCREEN_H
 from .crops import CROPS
 from .fishing import FISH
 from . import loot
+from .local_text import item_name as ui_item
 
 
 
@@ -214,8 +215,7 @@ _SOURCES = {
 
 
 def _item_title(item):
-    from .valley import item_name
-    return item_name(item, label(item))
+    return ui_item(item, label(item))
 
 
 class QuestMenu:
@@ -270,7 +270,7 @@ class QuestMenu:
             self.g.active_quests.remove(q)
             self.g.audio.play("sell")
             self.g._popup(self.p.x, self.p.y - 12, f"+{q['reward']}g", (255, 220, 120))
-            self.g.ui.log(f"Quest complete! +{q['reward']}g")
+            self.g.ui.log(f"委托已交付，获得 {q['reward']} G。")
             self.msg = f"已交付，获得 {q['reward']} G。"
             who = q.get("npc")
             friend = getattr(getattr(self.g, "world", None), "friend", None)
@@ -282,8 +282,7 @@ class QuestMenu:
                 gain = friend[who] - before
                 bond = f"好感 +{gain}" if gain else "好感已满"
                 self.msg = f"{nm} 很开心！  +{q['reward']} G    {bond}"
-                bonus = " (+friendship)" if gain else ""
-                self.g.ui.log(f"{nm} thanks you for the {label(q['item'])}!{bonus}")
+                self.g.ui.log(f"{nm}谢谢你带来的{_item_title(q['item'])}。{bond}")
             # juice + shared event bus (Story domain emits quest_done)
             parts = getattr(self.g, "parts", None)
             if parts is not None:

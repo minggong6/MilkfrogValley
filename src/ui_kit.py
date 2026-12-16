@@ -222,7 +222,7 @@ def button(surf, rect, label, selected=False, fnt=None, t=0.0):
     return rect
 
 
-def tabs(surf, rects, labels, active, fnt_sizes=(16, 14, 13, 12, 11, 10), t=0.0):
+def tabs(surf, rects, labels, active, fnt_sizes=(16, 14, 13, 12, 11, 10), t=0.0, *, font_factory=font):
     """A row of parchment tabs; each label shrinks to fit its own tab (and is
     ellipsized as a last resort) so labels never spill into a neighbour."""
     for i, (r, lab) in enumerate(zip(rects, labels)):
@@ -230,7 +230,11 @@ def tabs(surf, rects, labels, active, fnt_sizes=(16, 14, 13, 12, 11, 10), t=0.0)
         on = i == active
         wood.bevel(surf,r,WOOD)
         wood.bevel(surf,r.inflate(-4,-4),HILITE if on else WELL)
-        f = fit_font(lab, r.w - 10, fnt_sizes, bold=True)
+        f = font_factory(fnt_sizes[-1], True)
+        for size in fnt_sizes:
+            f = font_factory(size, True)
+            if f.size(lab)[0] <= r.w - 10:
+                break
         blit_text(surf, f, ellipsize(f, lab, r.w - 8), INK if on else INK_SOFT, r.center)
 
 

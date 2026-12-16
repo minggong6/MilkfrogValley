@@ -200,8 +200,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self.audio.play("levelup")
             self.add_shake(4)
             self.parts.sparkle(p.x, p.y - 8, n=16, color=(180, 240, 170))
-            self.ui.log(f"{p.name}: {SKILL_LABEL[sk]} Lv {lv}!")
-            self._popup(p.x, p.y - 10, f"{SKILL_LABEL[sk]} Lv{lv}!", (150, 235, 150))
+            self.ui.log(f"{p.name}的{SKILL_LABEL[sk]}升到 {lv} 级！")
+            self._popup(p.x, p.y - 10, f"{SKILL_LABEL[sk]} {lv} 级！", (150, 235, 150))
 
     def _count_all(self, item):
         """Total of an item held across BOTH players' inventories."""
@@ -589,7 +589,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 from .inventory_screen import InventoryScreen
                 self.inv_screen = InventoryScreen(self, player_index=pi)
             except Exception:
-                self.ui.log("Inventory screen unavailable.")
+                self.ui.log("背包界面暂不可用。")
                 return
         self.inv_screen.pi = pi
         self.state = "inventory"
@@ -677,10 +677,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.time.update(dt)
         if self.time.new_day_flag and (self.time.day, self.time.season_idx) != prev_day:
             # passed out at 2am (not via bed)
-            names = " & ".join(p.name for p in self.players)
+            names = "和".join(p.name for p in self.players)
             self.on_new_day()
-            self.ui.log(f"{names} stayed up too late and passed out... "
-                        f"(only 55% energy - sleep in bed before 2 AM)")
+            self.ui.log(f"{names}熬夜累倒了，体力只剩 55%。请在凌晨 2 点前上床。")
             self.state = "sleep"
             self.sleep_timer = 1.4
             return
@@ -876,7 +875,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     self.warp_player(i, AREA_FARM, (12, 12))
                 else:
                     self.warp(AREA_FARM, (12, 12))
-                self.ui.log(f"{p.name} fainted! Rescued home (-50g).")
+                self.ui.log(f"{p.name}晕倒了，已被送回家，扣除 50 金币。")
                 return
 
         if globals_:

@@ -140,7 +140,8 @@ class UIMixin:
     def _toast_card(self, t):
         """Render (once) the static part of a toast card."""
         from .. import assets
-        title, sub, icon, col = t[0], t[1], t[2], t[3]
+        from ..hint_translation import display_hint
+        title, sub, icon, col = display_hint(t[0]), display_hint(t[1]), t[2], t[3]
         maxt = 330                                  # subtitle column width cap
         # title: never hard-clipped mid-word -- full size when it fits the
         # (right-anchored) card, else a slightly smaller font, else two

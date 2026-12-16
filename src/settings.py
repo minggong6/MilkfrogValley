@@ -85,9 +85,9 @@ JOURNAL_KEY = pygame.K_j        # open the Journal (tabs contributed by every do
 DEFAULT_P1_KEYS = dict(P1_KEYS)
 DEFAULT_P2_KEYS = dict(P2_KEYS)
 # order + labels shown in the controls screen
-KEY_ACTIONS = [("up", "Up"), ("down", "Down"), ("left", "Left"), ("right", "Right"),
-               ("action", "Use"), ("prev", "Prev Tool"), ("next", "Next Tool"),
-               ("emote", "Emote")]
+KEY_ACTIONS = [("up", "向上"), ("down", "向下"), ("left", "向左"), ("right", "向右"),
+               ("action", "使用"), ("prev", "上一格"), ("next", "下一格"),
+               ("emote", "整活")]
 # NOTE: older settings.json files have no "emote" binding -- SaveMixin._apply_settings
 # MERGES saved codes into these dicts (never replaces them), so the defaults above
 # survive. Code reading an optional action should still use K.get("emote").

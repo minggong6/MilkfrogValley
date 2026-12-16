@@ -732,19 +732,19 @@ def run(g, check, H):
             g._net_client_step(1 / 60)
             assert g.net_mode is None and not getattr(g, "_net_client_session", False)
             assert g.gold == own_gold, "joiner's own farm not restored"
-            assert "host left" in logs(), logs()
+            assert "房主已离开联机" in logs(), logs()
             assert g.state in ("play", "menu"), g.state
             # a failed join (nothing ever connected) also returns home
             g.start_client("127.0.0.1")
             links[-1].connected = False
             links[-1].error = "timed out"
             g._net_client_step(1 / 60)
-            assert g.net_mode is None and "Could not reach" in logs(), logs()
+            assert g.net_mode is None and "无法连接房主" in logs(), logs()
             # the menu's "Leave online game" helper
             g.start_client("127.0.0.1")
             g.net_leave()
             assert g.net_mode is None and g.gold == own_gold and g.state == "play"
-            assert "left the online game" in logs(), logs()
+            assert "已退出联机" in logs(), logs()
         finally:
             NS.Client = oldc
             if g.net_mode:
@@ -783,15 +783,16 @@ def run(g, check, H):
             g.ui.messages = []
             g._net_host_seen_conn = False
             g._net_host_broadcast(1 / 60)
-            assert "joined" in logs(), logs()
+            assert "玩家 2 已加入联机" in logs(), logs()
             g.state = "mistcity"
             g.net.sent.clear()
             g._net_host_broadcast(1 / 60)
-            assert any("Mist City" in m.get("text", "") for m in g.net.sent), g.net.sent
+            assert any(m.get("t") == "toast" and m.get("text") ==
+                       "玩家 1 正在探索雾城，农场已暂停。" for m in g.net.sent), g.net.sent
             g.state = "play"
             g.net.connected = False
             g._net_host_broadcast(1 / 60)
-            assert "disconnected" in logs(), logs()
+            assert "玩家 2 已断开" in logs(), logs()
             # P2's bed press while P1 is busy gets an honest answer
             g.net.connected = True
             g.net, g.net_mode = None, None
@@ -880,7 +881,7 @@ def run(g, check, H):
         assert select(p1, "item", "stone")
         g.player_action(0)
         assert g.state == "play" and g.time.day == day0, "one press slept at 6 AM"
-        assert "Press again" in logs(), logs()
+        assert "再按一次确认睡觉" in logs(), logs()
         H.sleep_to_banner(g, start=lambda: g.player_action(0))
         assert g.state == "sleep", "second press did not sleep"
         H.settle(g)
@@ -970,7 +971,7 @@ def run(g, check, H):
             if g.state != "play":
                 break
         assert g.state == "sleep", g.state
-        assert "passed out" in logs(), logs()
+        assert "熬夜累倒了" in logs(), logs()
         H.settle(g)
         g.state = "play"
     check("core: passing out at 2 AM says so", passed_out_feedback)
@@ -1018,7 +1019,7 @@ def run(g, check, H):
             codes = list(P1_KEYS.values()) + list(P2_KEYS.values())
             assert len(codes) == len(set(codes)), (P1_KEYS, P2_KEYS)
             assert P1_KEYS == DEFAULT_P1_KEYS and P2_KEYS == DEFAULT_P2_KEYS
-            assert any("defaults" in n for n in g._settings_notes), g._settings_notes
+            assert "P1 的冲突按键已恢复为默认值。" in g._settings_notes, g._settings_notes
         finally:
             g._settings_notes = []
             P1_KEYS.clear(); P1_KEYS.update(saved1)

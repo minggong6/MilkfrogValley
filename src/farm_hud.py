@@ -381,6 +381,8 @@ def strip(s,msg):
 
 
 def message_text(msg):
+    from .hint_translation import display_hint
+    msg = display_hint(msg)
     phrases = {
         "Need tilled, empty soil here.": "先锄一块空地，种子可不想睡草坪。",
         "Pulled up the crop.": "这株作物被拔掉了。",

@@ -199,8 +199,11 @@ class RenderMixin:
         s = cache.get(key)
         if s is None:
             from .. import ui_kit
-            # bold + a 2 px outline: readable on sand, snow and water alike
-            s = ui_kit.outlined(ui_kit.font(15, True), text, color, (30, 22, 30), 2)
+            from ..local_text import uses_cjk
+            from ..wood import font
+            # Bold + a 2 px outline, with an actual CJK font for Chinese text.
+            face = font(15, True) if uses_cjk(text) else ui_kit.font(15, True)
+            s = ui_kit.outlined(face, text, color, (30, 22, 30), 2)
             if len(cache) > 160:
                 cache.clear()
             cache[key] = s
@@ -1243,15 +1246,16 @@ class RenderMixin:
         """Small daily-fortune pill per player (lucky = gold, unlucky = violet),
         on the row just above each player's panel. Returns {idx: width used}
         so the buff chips line up after it."""
-        style = {"lucky": ((250, 222, 120), (70, 56, 24), "LUCKY"),
-                 "unlucky": ((196, 150, 224), (52, 36, 64), "UNLUCKY")}
+        from ..wood import font
+        style = {"lucky": ((250, 222, 120), (70, 56, 24), "好运"),
+                 "unlucky": ((196, 150, 224), (52, 36, 64), "霉运")}
         used = {}
         for idx in (0, 1):
             fort = (getattr(self, "fortune", None) or {}).get(idx)
             if fort not in style:
                 continue
             fg, bg, label = style[fort]
-            txt = self.ui.small.render(label, True, fg)
+            txt = font(15, True).render(label, True, fg)
             w = txt.get_width() + 34
             x = 8 if idx == 0 else SCREEN_W - w - 8
             y = SCREEN_H - 94 - 30
@@ -1275,7 +1279,8 @@ class RenderMixin:
     def _draw_fishing_banner(self):
         txt, col, t = self.fishing_banner
         pulse = (math.sin(self.anim_t * 6) + 1) * 0.5
-        big = self.ui.bigfont if hasattr(self.ui, "bigfont") else self.ui.font
+        from ..wood import font
+        big = font(25, True)
         label = big.render(txt, True, col)
         w = label.get_width() + 48
         h = label.get_height() + 22

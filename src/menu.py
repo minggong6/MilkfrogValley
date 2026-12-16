@@ -68,10 +68,10 @@ class Menu:
             inner_l, inner_r = P.x + 40, P.right - 40
             ry = P.y + 67
             tog = pygame.Rect(inner_r - 104, ry + 1, 104, 36)
-            rows.append({"kind": "toggle", "label": "Fullscreen", "action": "fullscreen",
+            rows.append({"kind": "toggle", "label": "全屏显示", "action": "fullscreen",
                          "hit": pygame.Rect(inner_l, ry, inner_r - inner_l, 38), "ctrl": tog})
-            for label, which in (("Master Volume", "master"), ("Sound Effects", "sfx"),
-                                 ("Music", "music")):
+            for label, which in (("主音量", "master"), ("动作音效", "sfx"),
+                                 ("背景音乐", "music")):
                 ry += 60
                 # track ends leaving room for a right-aligned "100%"
                 track = pygame.Rect(inner_r - 75 - 265, ry + 14, 265, 10)
@@ -80,11 +80,11 @@ class Menu:
                              "track": track})
             ry += 73
             ctrl_btn = pygame.Rect(P.centerx - 177, ry, 354, 46)
-            rows.append({"kind": "button", "label": "Controls (rebind keys)",
+            rows.append({"kind": "button", "label": "自定义按键",
                          "action": "controls", "hit": ctrl_btn})
             ry += 62
             back = pygame.Rect(P.centerx - 90, ry, 180, 46)
-            rows.append({"kind": "button", "label": "Back", "action": "back", "hit": back})
+            rows.append({"kind": "button", "label": "返回", "action": "back", "hit": back})
         elif self.page == "controls":
             P = _page_rect("controls")
             col_w = (P.w - 60 - 40) // 2
@@ -102,23 +102,23 @@ class Menu:
             # the pair is centred as a group; wide enough for "Reset to Defaults"
             bw1, bw2, gap = 320, 200, 24
             bx = P.centerx - (bw1 + gap + bw2) // 2
-            rows.append({"kind": "button", "label": "Reset to Defaults",
+            rows.append({"kind": "button", "label": "恢复默认",
                          "action": "resetkeys", "hit": pygame.Rect(bx, rrow, bw1, 46)})
-            rows.append({"kind": "button", "label": "Back", "action": "back",
+            rows.append({"kind": "button", "label": "返回", "action": "back",
                          "hit": pygame.Rect(bx + bw1 + gap, rrow, bw2, 46)})
         elif self.page == "online":
             P = _page_rect("online")
             w = 440
             x = P.centerx - w // 2
-            rows.append({"kind": "button", "label": "Host Game  (you are P1)",
+            rows.append({"kind": "button", "label": "建立农场   P1",
                          "action": "host", "hit": pygame.Rect(x, P.y + 114, w, 52)})
             # the "Host IP" caption sits in the gap above the field, clear of
             # the Host button's selection glow
-            rows.append({"kind": "ipfield", "label": "Host IP",
+            rows.append({"kind": "ipfield", "label": "房主 IP 地址",
                          "action": "editip", "hit": pygame.Rect(x, P.y + 218, w, 46)})
-            rows.append({"kind": "button", "label": "Join Game  (you are P2)",
+            rows.append({"kind": "button", "label": "加入农场   P2",
                          "action": "join", "hit": pygame.Rect(x, P.y + 282, w, 52)})
-            rows.append({"kind": "button", "label": "Back", "action": "back",
+            rows.append({"kind": "button", "label": "返回", "action": "back",
                          "hit": pygame.Rect(P.centerx - 90, P.y + 354, 180, 46)})
         elif self.page == "help":
             rows.append({"kind": "button", "label": "返回", "action": "back", "hit": _HELP_BACK})

@@ -7,8 +7,8 @@ displayed level. No pygame import -> unit-testable.
 
 SKILLS = ["combat", "mining", "farming", "foraging", "fishing"]
 SKILL_LABEL = {
-    "combat": "Combat", "mining": "Mining", "farming": "Farming",
-    "foraging": "Foraging", "fishing": "Fishing",
+    "combat": "战斗", "mining": "采矿", "farming": "耕作",
+    "foraging": "采集", "fishing": "钓鱼",
 }
 SKILL_COLOR = {
     "combat": (208, 80, 72), "mining": (150, 160, 175), "farming": (110, 190, 90),

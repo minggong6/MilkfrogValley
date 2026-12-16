@@ -285,10 +285,6 @@ def draw_options(menu,s,box):
     panel(s,r,"green")
     title={"controls":"按键设置","settings":"游戏设置","online":"局域网联机"}
     text(s,title[menu.page],r.center,25,CREAM,"center",True)
-    names={"controls":"自定义按键","resetkeys":"恢复默认","back":"返回",
-           "host":"建立农场   P1","join":"加入农场   P2"}
-    actions={"up":"上","left":"左","right":"右","down":"下","prev":"上一格","next":"下一格",
-             "action":"使用","emote":"整活"}
     if menu.page in ("controls", "settings"):
         for edge, sign in ((box.left + 17, 1), (box.right - 17, -1)):
             sprig(s, edge, box.top + 26, sign)
@@ -301,22 +297,22 @@ def draw_options(menu,s,box):
     if menu.page=="online":
         from .net import PORT
         text(s,f"同一局域网   ·   本机 {menu.lan_ip or '…'}:{PORT}",(640,box.y+78),19,LEAF,"center")
-        text(s,"房主 IP 地址",(640,box.y+191),17,INK,"center")
     for i,row in enumerate(menu.layout()):
         r=row["hit"]
         sel=i==menu.sel
         kind=row["kind"]
         if kind=="button":
             lift = round(3 * menu.focus.get(row["action"], 0))
-            button(s,r.move(0,-lift),names[row["action"]],sel,19)
+            button(s,r.move(0,-lift),row["label"],sel,19)
         elif kind=="rebind":
-            text(s,actions[row["act"]],(row["lx"],r.centery),17,INK,"midleft")
+            text(s,row["label"],(row["lx"],r.centery),17,INK,"midleft")
             waiting=menu.binding and menu.binding[0] is row["kd"] and menu.binding[1]==row["act"]
             panel(s,r,"active" if sel else "paper")
             label = "请按键" if waiting else key_label(row["kd"][row["act"]])
             size = 16 if font(16).size(label)[0] <= r.w - 20 else 12
             text(s, label, r.center, size, INK, "center")
         elif kind=="ipfield":
+            text(s,row["label"],(640,r.y-27),17,INK,"center")
             panel(s,r,"active" if sel or menu.editing_ip else "paper")
             value = menu.ip_text or ("请输入房主 IP" if menu.editing_ip else "点击输入房主 IP")
             text(s, value + ("|" if menu.editing_ip and int(menu.t*2)%2 else ""),
@@ -328,13 +324,12 @@ def draw_options(menu,s,box):
             else:
                 bevel(s, r.inflate(20, 13), "#f9d998", 6)
             if kind=="toggle":
-                text(s, "全屏显示", (r.x + 9, r.centery), 20, INK, "midleft")
+                text(s, row["label"], (r.x + 9, r.centery), 20, INK, "midleft")
                 text(s, "F11", (r.x + 138, r.centery), 16, LEAF, "midleft", True)
                 panel(s,row["ctrl"],"green" if menu.g.fullscreen else "dark")
                 text(s,"开" if menu.g.fullscreen else "关",row["ctrl"].center,18,CREAM,"center")
             else:
-                tag={"master":"主音量","sfx":"动作音效","music":"背景音乐"}[row["which"]]
-                text(s, tag, (r.x + 9, r.centery), 20, INK, "midleft")
+                text(s, row["label"], (r.x + 9, r.centery), 20, INK, "midleft")
                 track=row["track"]
                 v=menu._slider_val(row["which"])
                 fill = round(track.w * v)
@@ -347,7 +342,7 @@ def draw_options(menu,s,box):
                 bevel(s, thumb.inflate(-4, -4), CREAM)
                 bevel(s, thumb.inflate(-8, -10), "#f1af41" if sel else "#d99546")
                 text(s,f"{round(v*100)}%",r.midright,17,INK,"midright")
-    note="方向键选择和调整     Enter 确认     Esc 返回"
+    note="方向键选择和调整     回车确认     Esc 返回"
     if menu.settings_error and menu.page in ("settings", "controls"):
         note = "本次设置未能保存到文件，仅在本次游戏生效。"
     if menu.page == "settings" and menu.notice_until > menu.t:
@@ -355,7 +350,7 @@ def draw_options(menu,s,box):
     if menu.binding:
         note = menu.bind_msg if menu.bind_msg_t > 0 else "请按下新的按键     Esc 取消"
     if menu.editing_ip:
-        note = menu.ip_error or "输入房主 IP     Enter 连接     Esc 取消输入"
+        note = menu.ip_error or "输入房主 IP     回车连接     Esc 取消输入"
     elif menu.page=="online" and menu.g.net_status:
         note=menu.g.net_status
     panel(s,(322,654,636,45),"dark")

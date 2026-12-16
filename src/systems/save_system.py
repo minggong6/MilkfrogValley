@@ -35,7 +35,8 @@ class SaveMixin:
         if s.get("fullscreen") and not self.fullscreen:
             self.toggle_fullscreen(persist=False)
         keys = s.get("keys", {})
-        from ..settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS
+        from ..settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS, KEY_ACTIONS
+        control_label = dict(KEY_ACTIONS)
         from ..menu import _reserved_keys
         import pygame as _pg
         # Older settings may predate the current shortcut and rebinding rules.
@@ -55,8 +56,8 @@ class SaveMixin:
                     dst[act] = dflt[act]
                     self._settings_notes = getattr(self, "_settings_notes", [])
                     self._settings_notes.append(
-                        f"Controls: {name.upper() or 'unknown key'} unavailable - "
-                        f"{who} {act} reset to {_pg.key.name(dflt[act]).upper()}")
+                        f"按键 {name.upper() or '未知'} 不可用，"
+                        f"{who} 的「{control_label[act]}」已恢复为 {_pg.key.name(dflt[act]).upper()}。")
         # Duplicate assignments can also come from old settings with no
         # reserved keys. Repair only conflicts; a reset can reveal the next
         # conflict, but each pass permanently restores at least one default.
@@ -74,8 +75,7 @@ class SaveMixin:
         if repaired:
             self._settings_notes = getattr(self, "_settings_notes", [])
             self._settings_notes.append(
-                "Controls: conflicting " + " & ".join(sorted(repaired))
-                + " keys reset to defaults")
+                "、".join(sorted(repaired)) + " 的冲突按键已恢复为默认值。")
 
     def save_settings(self):
         return savegame.save_settings(self._settings_dict())
@@ -269,10 +269,10 @@ class SaveMixin:
         t = getattr(self, "toast", None)
         try:
             if t:
-                t("Some progress couldn't load", "It is kept safe - your save won't lose it.",
+                t("有部分进度未能读取", "原存档仍保留。",
                   color=(235, 170, 110), seconds=6.0)
             else:
-                self.ui.log("Some progress couldn't load - it is kept safe in your save.")
+                self.ui.log("部分进度暂未能读取，原存档仍保留。")
         except Exception:
             pass
 
