@@ -39,7 +39,7 @@ class SaveMixin:
         # global single-purpose hotkeys (same set menu._reserved_keys refuses):
         # a settings.json from before that guard may still bind them to a player
         # action, which would make Build / Inventory / Journal unreachable
-        reserved = {_pg.K_i, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
+        reserved = {_pg.K_i, _pg.K_m, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
                     _pg.K_TAB, _pg.K_h, _pg.K_f, _pg.K_F5, _pg.K_F6, _pg.K_F8, _pg.K_F9}
         reset_who = []
         for dst, src, dflt, who in ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),

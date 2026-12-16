@@ -828,7 +828,7 @@ class UIMixin:
                 self._keycap(surf,col+115,cy-10,key_label(keys[act]))
         text(surf,"两人共用",(x,y+311),20,LEAF,"midleft",True)
         shared=[("农场手册",pygame.K_h),("双人背包",pygame.K_i),
-                ("斗舞",pygame.K_g),("布置场景",BUILD_KEY),("按住看地图",pygame.K_m),
+                ("斗舞",pygame.K_g),("布置场景",BUILD_KEY),("全谷地图",pygame.K_m),
                 ("日志",JOURNAL_KEY),("暂停",pygame.K_ESCAPE),("全屏",pygame.K_F11)]
         for j,(desc,k) in enumerate(shared):
             col=x+(j%2)*258

@@ -233,6 +233,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.cook = None           # active CookingMenu (state == "cook")
         self.storage = None        # active StorageMenu (state == "storage")
         self.inv_screen = None     # lazy InventoryScreen (state == "inventory")
+        self.atlas = None
         self.weather = weather.pick(self.time.season)
         self.tilled_idle = {}      # (area,gx,gy) -> mornings a tilled tile sat empty
                                    #   (farm_system._revert_idle_tilled reverts to grass)
@@ -444,6 +445,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self._text_input = editing
 
     def handle_events(self):
+        from .farm_hud import MAP_BUTTON
         self._sync_text_input()
         # Key-repeat: enable hold-to-scroll only in menu/overlay states (they consume
         # KEYDOWN via on_keydown / handle_event). Off during play, so actions and F11
@@ -467,6 +469,13 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             elif self.meme.active:
                 self.meme.handle_event(e)
                 self.finish_clip()
+            elif self.state == "atlas":
+                self.atlas.handle_event(self, e)
+            elif self.state in ("play", "mistcity") and e.type == pygame.KEYDOWN and e.key == pygame.K_m:
+                self._open_atlas()
+            elif (self.state == "play" and e.type == pygame.MOUSEBUTTONDOWN
+                  and e.button == 1 and MAP_BUTTON.collidepoint(e.pos)):
+                self._open_atlas()
             elif e.type == pygame.KEYDOWN and self.local_shortcut(e.key):
                 continue
             elif (self.state == "play" and not self.net_mode and
@@ -558,6 +567,12 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 elif key == K["action"]:
                     with self.area_ctx(self.p_area[idx]):
                         self.player_action(idx)
+
+    def _open_atlas(self):
+        from .atlas import Atlas
+        self.atlas = Atlas(self)
+        self.state = "atlas"
+        self.audio.play("ui_select")
 
     def _open_inventory(self, pi=0):
         """Open the hotbar-arrange screen (press I; I/ESC inside it closes back

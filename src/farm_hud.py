@@ -22,6 +22,7 @@ PINK = "#a12c58"
 ACCENT = (RED, PINK)
 TINT = ("#ffca83", "#f9b8c9")
 _KEYS = (P1_KEYS, P2_KEYS)
+MAP_BUTTON = pg.Rect(1178, 124, 76, 26)
 _BAR_WIDTH = 614
 _BAR_HEIGHT = 69
 _BAR_Y = SCREEN_H - 82
@@ -158,7 +159,7 @@ def clock(g, s):
     pg.draw.circle(s, "#ffdf76", (1057 + int(day*192), 88), 2)
     draw_balance(g, s, (1056, 96, 194, 28))
     text(s, ellipsize(font(15), location(g), 133), (1058, 135), 15, INK, "midleft")
-    text(s, "M 地图", (1248, 135), 14, "#98512d", "midright")
+    text(s, "M 全谷地图", (1248, 135), 14, "#98512d", "midright")
 
 
 def selected_name(p):
@@ -333,10 +334,7 @@ def draw(g):
             g._hud_faded(rect, 90, fn)
         else:
             fn(g.screen)
-    if g.state=="play" and pg.key.get_pressed()[pg.K_m]:
-        g.ui.draw_minimap(g.screen, g.world.area, g.players, g.npcs, g.world.current.upper())
-    else:
-        show((0,0,245,190), lambda s:status(g,s))
+    show((0,0,245,190), lambda s:status(g,s))
     show((1030,0,250,165), lambda s:clock(g,s))
     for i in range(2):
         show((i*640,620,640,100),lambda s:hotbar(g,s,i))

@@ -74,6 +74,10 @@ class RenderMixin:
 
     # ---------- draw ----------
     def draw(self):
+        if self.state == "atlas" and not self.meme.active:
+            self.atlas.draw(self)
+            pygame.display.flip()
+            return
         if self.meme.active:
             self.meme.draw(self.screen)
             pygame.display.flip()
