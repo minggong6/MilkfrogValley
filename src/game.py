@@ -73,6 +73,7 @@ DEFAULT_LOOK = [
 ]
 
 
+from .input_state import MovementInput
 from .valley import ValleyMixin
 from .villagers import VillagerMixin
 from .dance import DanceMixin
@@ -100,6 +101,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self._apply_display()
         self.clock = pygame.time.Clock()
         self.running = True
+        self.movement = MovementInput()
+        self._text_input_enabled = None
         self.started = False
         self.load_failed = False   # set if a save couldn't load -> never overwrite it
         self.state = "menu"        # menu, play, shop, dialogue, sleep
@@ -421,6 +424,14 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self._ctx_rest_tasks()           # sleep etc. (nobody parked here)
 
     # ---------- events ----------
+    def _set_text_input(self):
+        # Windows IME can capture letters while SDL text input is enabled.
+        # Keep it available in overlays (names, LAN addresses and notes).
+        enabled = self.state != "play"
+        if self._text_input_enabled != enabled:
+            (pygame.key.start_text_input if enabled else pygame.key.stop_text_input)()
+            self._text_input_enabled = enabled
+
     def handle_events(self):
         # Key-repeat: enable hold-to-scroll only in menu/overlay states (they consume
         # KEYDOWN via on_keydown / handle_event). Off during play, so actions and F11
@@ -435,7 +446,14 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         if getattr(self, "_kr", 0) != want:
             self._kr = want
             pygame.key.set_repeat(*want) if want else pygame.key.set_repeat()
+        self._set_text_input()
+        from .systems.net_system import CLIENT_KEYS
         for e in pygame.event.get():
+            active = self.state == "play" and not self.meme.active
+            if not active:
+                self.movement.held.clear()
+            bindings = (CLIENT_KEYS,) if self.net_mode == "client" else (P1_KEYS, P2_KEYS)
+            self.movement.handle(e, active, bindings)
             if self.menu.block_repeat(e):
                 continue
             if e.type == pygame.QUIT:
@@ -451,7 +469,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             elif (self.state == "play" and not self.net_mode and
                   e.type == pygame.MOUSEBUTTONDOWN and e.button == 1):
                 from .farm_hud import click_hotbar
-                if not click_hotbar(self, e.pos):
+                if self.screen.get_rect().collidepoint(e.pos) and not click_hotbar(self, e.pos):
                     self.player_action(0)
             elif self.state == "menu":
                 self.menu.handle_event(e)
@@ -478,6 +496,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                         self._client_capture_key(e.key)   # relay action/cycle to host
                 else:
                     self.on_keydown(e.key)
+        if self.state != "play" or self.meme.active:
+            self.movement.held.clear()
+        self._set_text_input()
 
     def on_keydown(self, key):
         # menu states route keys to their overlay object. If the object is
@@ -699,7 +720,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     hy = anniv[1] * TILE
                     self.parts.heart_float(hx + random.uniform(-7, 7), hy - TILE * 0.15)
 
-        pressed = pygame.key.get_pressed()
+        pressed = self.movement.sample()
         area = self.world.area
         inputs = self._player_inputs(pressed)   # online host drives P2 from the client
         from .settings import P1_KEYS, P2_KEYS, AREA_HOME as _HOME

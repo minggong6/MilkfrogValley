@@ -71,4 +71,5 @@ python tools/test_menu_flow.py
 python tools/test_conversation.py
 python tools/test_savegame.py
 python tools/test_valley_chinese_font.py
+python tools/test_keyboard_movement.py
 ```

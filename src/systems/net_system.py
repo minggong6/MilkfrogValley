@@ -913,7 +913,7 @@ class NetMixin:
         # neutral (no-movement) input so Player 2 stands still on the host.
         if self.net and self.net.connected:
             if self.state == "play":
-                pressed = pygame.key.get_pressed()
+                pressed = self.movement.sample()
                 K = CLIENT_KEYS
                 dirs = [bool(pressed[K["up"]]), bool(pressed[K["down"]]),
                         bool(pressed[K["left"]]), bool(pressed[K["right"]])]
