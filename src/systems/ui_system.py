@@ -12,7 +12,7 @@ PUBLIC API used by every domain (keep the signature stable):
         an item id (drawn with assets.item_icon) or a pygame Surface.
 
 Features here:
-  * toasts        -- slide-in cards (right edge) with a glowing icon + timer bar
+  * toasts        -- upper-middle cards with a glowing icon + timer bar
   * journal       -- state "journal" (key settings.JOURNAL_KEY): a book with one
                      tab per ``_journal_tab_*`` hook + the built-in "Guide" tab
   * area cards    -- "~ Farm ~" title card + subtitle after every warp
@@ -50,9 +50,8 @@ _GENERIC_SUB = "来都来了，逛一圈吧"
 _CARD_SECS = 2.2
 _TOAST_IN = 0.35
 _TOAST_OUT = 0.4
-_TOAST_TITLE_MAX = 330      # px: title column cap (card is right-anchored)
-_TOAST_W = 420              # every toast card has the same width (tidy right edge)
-_TOAST_Y0 = 162             # first card: 8 px below the clock card
+_TOAST_TITLE_MAX = 330      # px: title column cap
+_TOAST_W = 420              # minimum width shared by the notification cards
 # toasts are shown (and their timers run) only while the world is on screen;
 # while a panel / cut-scene is open they wait, then slide in when it closes
 _TOAST_LIVE_STATES = ("play", "casting", "reeling", "decor")
@@ -71,13 +70,68 @@ class UIMixin:
     """Journal screen, HUD extras, transitions and other screen-space UI."""
 
     def _state_event_dialogue(self, event):
-        # The modal consumes the click; don't route it to a play-state tool.
-        if event.type == pygame.KEYDOWN:
-            self.on_keydown(event.key)
+        from ..ui.conversation import DIALOGUE_FOOTER, action_keys, dialogue_controls, focusable
+
+        ui = self.ui
+        hit = getattr(ui, "dialogue_hit", None)
+        key = event.key if event.type == pygame.KEYDOWN and not getattr(event, "repeat", False) else None
+        if key == pygame.K_ESCAPE:
+            ui.dialogue_hit = None
+            self.state = "play"
+            return
+        # A page must be displayed before a second queued input can turn it.
+        if not hit or hit[0] != str(self.dialogue_text) or ui.dialogue_rendered != ui.dialogue_page:
+            return
+        advance, step = False, 0
+        if key == pygame.K_TAB:
+            items = focusable(ui.dialogue_page, ui.dialogue_total)
+            i = items.index(ui.dialogue_focus) if ui.dialogue_focus in items else None
+            shift = bool(getattr(event, "mod", 0) & pygame.KMOD_SHIFT)
+            if i is None:
+                ui.dialogue_focus = "close" if shift else "forward"
+            else:
+                ui.dialogue_focus = items[(i + (-1 if shift else 1)) % len(items)]
+            self.audio.play("ui_move")
+            return
+        if key is not None:
+            if key in action_keys(self):
+                if ui.dialogue_focus == "close":
+                    ui.dialogue_hit = None
+                    self.state = "play"
+                    return
+                if ui.dialogue_focus == "back":
+                    step = -1
+                else:
+                    advance = True
+            elif key in (pygame.K_PAGEDOWN, pygame.K_RIGHT):
+                step = 1
+            elif key in (pygame.K_PAGEUP, pygame.K_LEFT):
+                step = -1
+        elif event.type == pygame.MOUSEMOTION:
+            ui.dialogue_pointer = event.pos
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            hit = getattr(self.ui, "dialogue_hit", None)
-            if hit and hit[0] == str(self.dialogue_text) and hit[1].collidepoint(event.pos):
+            box = hit[1]
+            back, forward, close = dialogue_controls(box)
+            if close.collidepoint(event.pos):
+                ui.dialogue_hit = None
                 self.state = "play"
+                return
+            if ui.dialogue_total > 1 and back.collidepoint(event.pos):
+                step = -1
+            else:
+                advance = forward.collidepoint(event.pos) or (
+                    box.collidepoint(event.pos) and event.pos[1] < box.bottom - DIALOGUE_FOOTER)
+        elif event.type == pygame.MOUSEWHEEL:
+            step = (event.y < 0) - (event.y > 0)
+        if advance and ui.dialogue_page + 1 == ui.dialogue_total:
+            ui.dialogue_hit = None
+            self.state = "play"
+        elif advance or step:
+            page = max(0, min(ui.dialogue_total - 1, ui.dialogue_page + (1 if advance else step)))
+            if ui.dialogue_page != page:
+                ui.dialogue_page = page
+                ui.dialogue_focus = None
+                self.audio.play("page")
 
     def _state_event_quest(self, event):
         if event.type == pygame.KEYDOWN:
@@ -120,10 +174,11 @@ class UIMixin:
     def _toast_card(self, t):
         """Render (once) the static part of a toast card."""
         from .. import assets
-        title, sub, icon, col = t[0], t[1], t[2], t[3]
+        from ..hint_translation import display_hint
+        title, sub, icon, col = display_hint(t[0]), display_hint(t[1]), t[2], t[3]
         maxt = 330                                  # subtitle column width cap
         # title: never hard-clipped mid-word -- full size when it fits the
-        # (right-anchored) card, else a slightly smaller font, else two
+        # notification card, else a slightly smaller font, else two
         # word-wrapped lines; '...' only for a single over-long word
         # text Consolas can't draw (Thai, CJK, emoji...) gets a face that can
         # (_toast_text); plain toasts never take that path (pixel-identical)
@@ -270,61 +325,66 @@ class UIMixin:
     # they wait until the panel closes, so they never cover its contents)
     _TOAST_OVER_STATES = ()
 
-    def _draw_hud_ui_toasts(self):
+    def _draw_hud_zz_notices(self):
+        # The shared lane is laid out after other domains draw/claim their HUD.
         if getattr(self, "state", None) not in _TOAST_LIVE_STATES:
+            self._toast_rects_last = []
+            self._feed_rects_last = []
             return
         self._ui_draw_toasts()
 
     def _ui_draw_toasts(self):
-        y = _TOAST_Y0
-        prev_bottom = -999
-        reserved = sorted(self.hud_reserved(), key=lambda rect: rect.top)
+        from ..notice_layout import NoticeLane, message_card
+
+        view = self.screen.get_rect()
+        reserved = self.hud_reserved()
+        for name in ("_hud_player_rects", "_popup_rects_last", "_seltag_last"):
+            reserved.extend(getattr(self, name, ()) or ())
+        if self.world.current != "home":
+            reserved.extend(getattr(self, "_prompt_rects_last", ()) or ())
+        area = getattr(self, "_area_card_rect", None)
+        if area is not None:
+            reserved.append(area)
+        lane = NoticeLane(view, reserved)
         self._toast_rects_last = []
-        for t in self.toasts[:3]:
-            while len(t) < 8:
-                t.append(None)
+        self._feed_rects_last = []
+        still = getattr(self, "reduce_motion", False)
+        feed = [x for x in reversed(self.ui.messages[-2:]) if x[1] > 0] if self.state == "play" else []
+
+        def draw_message(msg, ttl):
+            card = message_card(msg, min(584, view.w-16))
+            rect = lane.place(*card.get_size())
+            if rect is not None:
+                card.set_alpha(round(245 * min(1.0, ttl / .5)))
+                self.screen.blit(card, rect)
+                self._feed_rects_last.append(rect)
+
+        # A receipt for the action just taken should not disappear under a
+        # backlog of taller celebration cards. Give it a slot first.
+        if feed:
+            draw_message(*feed[0])
+        for t in reversed(self.toasts[-3:]):
             if t[6] is None:
                 t[6] = self._toast_card(t)
             card = t[6]
             ttl, total = t[4], t[5]
             age = total - ttl
-            w, h = card.get_size()
-            # slide in from the right; leave by fading out with a short drift
-            # (sliding off the edge showed half-cut text for a moment)
-            slide = 1.0 - _ease_out(age / _TOAST_IN)
-            out = 1.0 - ttl / _TOAST_OUT if ttl < _TOAST_OUT else 0.0
-            x = SCREEN_W - w - 12 + int(slide * (w + 24))      # leaves by fading in place
-            a = int(255 * max(0.0, min(1.0, (1.0 - slide) * (1.0 - out))))
-            # Resolve the destination before easing. Otherwise the clock pushes
-            # the card down every time it drifts back toward the nominal top.
-            slot = pygame.Rect(SCREEN_W - w - 12, max(y, prev_bottom + 8), w, h)
-            for rect in reserved:
-                if slot.colliderect(rect):
-                    slot.top = rect.bottom + 8
-            ty = slot.top
-            if t[7] is not None and t[7] > ty + 0.5:
-                candidate = ty + (t[7] - ty) * 0.75
-                if slot.move(0, int(candidate) - ty).collidelist(reserved) == -1:
-                    ty = candidate
-            t[7] = ty
-            ty = int(ty)
-            prev_bottom = ty + h
-            card.set_alpha(a)
-            self.screen.blit(card, (x, ty))
-            self._toast_rects_last.append(pygame.Rect(SCREEN_W - w - 12, ty, w, h))
-            # remaining-time bar under the text
-            frac = max(0.0, min(1.0, ttl / max(0.01, total)))
-            bw = int((w - 76) * frac)
-            if bw > 0 and a > 200:
-                pygame.draw.rect(self.screen, t[3], (x + 62, ty + h - 7, bw, 2))
-            # sparkle while it lands
-            if age < 0.6:
-                s = int(6 + 10 * age)
-                cx, cy = x + 36, ty + h // 2
-                col = (255, 250, 230)
-                pygame.draw.line(self.screen, col, (cx - s, cy - s - 4), (cx - s, cy - s + 2), 1)
-                pygame.draw.line(self.screen, col, (cx - s - 3, cy - s - 1), (cx - s + 3, cy - s - 1), 1)
-            y = max(y + h + 8, prev_bottom + 8)
+            enter = 1.0 if still else _ease_out(age / _TOAST_IN)
+            alpha = round(255 * enter * max(0.0, min(1.0, ttl / _TOAST_OUT)))
+            if not alpha:
+                continue
+            rect = lane.place(*card.get_size())
+            if rect is None:
+                continue
+            card.set_alpha(alpha)
+            self.screen.blit(card, rect)
+            self._toast_rects_last.append(rect)
+            fraction = max(0.0, min(1.0, ttl / max(0.01, total)))
+            if alpha > 200 and fraction > 0:
+                pygame.draw.rect(self.screen, t[3],
+                                 (rect.left+62, rect.bottom-7, int((rect.w-76)*fraction), 2))
+        for msg, ttl in feed[1:]:
+            draw_message(msg, ttl)
 
     # ================================================================ area card + select tags
     def _on_reset_ui_card(self):
@@ -386,6 +446,7 @@ class UIMixin:
         """Drawn in the HUD pass (after night lighting, so it stays readable);
         skipped in the iso home where world x/y are not screen-projected."""
         from .. import assets
+        self._seltag_last = []
         tags = getattr(self, "_sel_tags", None)
         if not tags or self.state != "play" or self.world.current == "home":
             return
@@ -433,7 +494,6 @@ class UIMixin:
                 right[1] += ov // 2
         panel_top = SCREEN_H - 134
         panels = (pygame.Rect(0,panel_top,SCREEN_W,134),)
-        self._seltag_last = []                         # screen rects (read by test_ui)
         for tag in placed:
             surf, sx, sy, a, feet = tag
             w, h = surf.get_size()
@@ -507,6 +567,10 @@ class UIMixin:
             a *= 110 / 255
         return surf, pygame.Rect(cx, cy, w, h), a, age
 
+    def _draw_hud_quest_watch(self):
+        from ..quests import draw_watch
+        draw_watch(self)
+
     def _draw_hud_ui_card(self):
         lay = self._area_card_layout()
         self._area_card_rect = lay[1] if lay else None
@@ -528,6 +592,10 @@ class UIMixin:
         """Rects reserved last frame + so far this frame (see hud_reserve)."""
         return (list(self.__dict__.get("_hud_res", ())) +
                 list(self.__dict__.get("_hud_res_cur", ())))
+
+    def _on_keydown_ui_controls(self, key):
+        from ..farm_hud import controls_key
+        return controls_key(self, key)
 
     def _ui_player_rects(self):
         """Screen rects of the farmers (none in the iso home)."""
@@ -814,6 +882,7 @@ class UIMixin:
         from ..wood import text, INK, LEAF
         from ..naiwa_poses import pose
         from ..farm_hud import ACCENT
+        from ..player_profiles import short_name
         x,y = rect.x+10, rect.y+6
         mid=rect.centerx+8
         pygame.draw.line(surf,"#d09252",(mid,y+3),(mid,rect.bottom-8),2)
@@ -821,7 +890,7 @@ class UIMixin:
                  "action":"使用 / 交谈","prev":"上一件","next":"下一件","emote":"表情动作"}
         for i,keys in enumerate((P1_KEYS,P2_KEYS)):
             col=x+i*258
-            text(surf,f"P{i+1}   "+("奶娃","奶粉")[self.skin(i)],(col,y+16),22,ACCENT[i],"midleft",True)
+            text(surf,f"P{i+1}   "+short_name(self.players[i], 177, 22),(col,y+16),22,ACCENT[i],"midleft",True)
             for j,(act,_) in enumerate(KEY_ACTIONS):
                 cy=y+57+j*31
                 text(surf,actions.get(act,act),(col,cy),17,INK,"midleft")

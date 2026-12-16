@@ -11,6 +11,8 @@ furniture and survive being moved in Build mode. Tools are never stored.
 """
 import pygame
 from .settings import SCREEN_W, SCREEN_H, WHITE, GOLD, P1_KEYS, P2_KEYS
+from .local_text import item_name as ui_item
+from .wood import font as ui_font
 from . import ui_kit
 
 ACCENT = (200, 168, 96)
@@ -32,10 +34,9 @@ class StorageMenu:
         self.title = title            # e.g. "FRIDGE" / "TOY CHEST"
         self.side = 0                 # 0 = bag, 1 = chest
         self.sel = [0, 0]
-        self.msg = "Stash items you want to keep. Shift+Action moves a whole stack."
+        self.msg = "按住 Shift 可搬运整组物品。"
         if linked > 1:
-            self.msg = (f"{linked} linked chests share this inventory. "
-                        "Shift+Action moves a whole stack.")
+            self.msg = f"{linked} 个相连的箱子共用库存。按住 Shift 可搬运整组物品。"
 
     # ---- data ----
     def bag_items(self):
@@ -78,7 +79,7 @@ class StorageMenu:
                 return
             self.p.inv.remove(item, qty)
             self.chest.store[item] = self.chest.store.get(item, 0) + qty
-            self.msg = f"Stored {qty} {label(item)}"
+            self.msg = f"已存入{ui_item(item, label(item))} ×{qty}"
         else:                                    # chest -> bag
             have = self.chest.store.get(item, 0)
             qty = have if whole else 1
@@ -88,7 +89,7 @@ class StorageMenu:
             if self.chest.store[item] <= 0:
                 del self.chest.store[item]
             self.p.inv.add(item, qty)
-            self.msg = f"Took {qty} {label(item)}"
+            self.msg = f"已取出{ui_item(item, label(item))} ×{qty}"
         self.g.audio.play("sell")
         self._clamp()
 
@@ -120,21 +121,21 @@ class StorageMenu:
         pw, ph = 760, 504
         # a little below centre: the ribbon clears the hotbar strips up top
         px, py = (SCREEN_W - pw) // 2, (SCREEN_H - ph) // 2 + 8
-        title = self.title or ("STORAGE CHEST" if self.linked <= 1
-                               else f"BIG CHEST ({self.linked} LINKED)")
-        K.modal(surf, (px, py, pw, ph), title.title(), K.font(26, True), dim_alpha=130)
-        K.blit_text(surf, K.font(14, True), f"{self.p.name} sorting items", K.INK_SOFT,
+        drawer = {"FRIDGE": "冰箱", "TOY CHEST": "玩具箱"}.get(self.title, self.title)
+        title = drawer or ("储物箱" if self.linked <= 1 else f"组合储物箱（{self.linked} 个相连）")
+        K.modal(surf, (px, py, pw, ph), title, ui_font(26, True), dim_alpha=130)
+        K.blit_text(surf, ui_font(14, True), f"{self.p.name}正在整理物品", K.INK_SOFT,
                     (px + pw // 2, py + 44))
 
         colw = (pw - 60) // 2
-        pane = (self.title or "Chest").title()
-        cols = [("Your Bag", self.bag_items(), px + 20),
+        pane = drawer or "储物箱"
+        cols = [("背包", self.bag_items(), px + 20),
                 (pane, self.chest_items(), px + 40 + colw)]
         top = py + 64
         rows_h = 368
         # header lane (32) | ▲ lane | VIS rows | ▼ lane
         ROW_TOP, PITCH, ROWH, VIS = top + 44, 38, 34, 8   # scrolling window of VIS rows
-        head_f, row_f, cnt_f = K.font(18, True), K.font(15, True), K.font(12, True)
+        head_f, row_f, cnt_f = ui_font(18, True), ui_font(15, True), ui_font(12, True)
         t = pygame.time.get_ticks() / 1000.0
         for ci, (title, items, cx) in enumerate(cols):
             active = (ci == self.side)
@@ -144,7 +145,7 @@ class StorageMenu:
                         (cx + 18, top + 20), align="left")
             n = len(items)
             if not items:
-                K.blit_text(surf, K.font(15), "(empty)", K.INK_FAINT,
+                K.blit_text(surf, ui_font(15), "空空的", K.INK_FAINT,
                             (box.centerx, ROW_TOP + 2 * PITCH))
             # scroll the visible window so the selected row is always shown, even
             # past row 8 -- start is clamped to keep [start, start+VIS) inside [0, n)
@@ -171,7 +172,7 @@ class StorageMenu:
                 qtxt = f"x{qty}"
                 qw = row_f.size(qtxt)[0]
                 K.blit_text(surf, row_f, qtxt, K.GOLD_TXT, (r.right - 12, r.centery), align="right")
-                K.blit_text(surf, row_f, K.ellipsize(row_f, label(it), r.w - 64 - qw - 20),
+                K.blit_text(surf, row_f, K.ellipsize(row_f, ui_item(it, label(it)), r.w - 64 - qw - 20),
                             K.INK if active else K.INK_SOFT, (r.x + 52, r.centery), align="left")
             # overflow affordances when the list is longer than the window
             if n > VIS:
@@ -194,10 +195,13 @@ class StorageMenu:
                 K.blit_text(surf, cnt_f, f"{start + 1}-{min(start + VIS, n)} / {n}",
                             K.INK_SOFT, (box.right - 16, top + 20), align="right")
 
-        msg_f = K.fit_font(self.msg, pw - 60, (15, 14, 13, 12), bold=True)
+        msg_f = ui_font(15, True)
         K.blit_text(surf, msg_f, self.msg, K.GOLD_TXT, (px + pw // 2, py + ph - 56))
         K.divider(surf, px + pw // 2, py + ph - 40, 150, heart=False)
-        K.blit_text(surf, K.font(12, True),
-                    "Left/Right switch  -  Up/Down select  -  Action move 1  -  "
-                    "Shift+Action move all  -  Esc close",
-                    K.INK_SOFT, (px + pw // 2, py + ph - 24))
+        from .farmbook import keyname
+        keys = self.p.keys
+        action = keyname(keys["action"])
+        hint = (f"{keyname(keys['left'])}/{keyname(keys['right'])} 切换 · "
+                f"{keyname(keys['up'])}/{keyname(keys['down'])} 选择 · "
+                f"{action} 移动一件 · Shift+{action} 搬整组 · Esc / B 关闭")
+        K.blit_text(surf, ui_font(12, True), hint, K.INK_SOFT, (px + pw // 2, py + ph - 24))

@@ -18,6 +18,12 @@ python main.py
 
 Windows 在项目根目录用 `py -3 -m venv .venv`，再在 PowerShell 执行 `.\.venv\Scripts\Activate.ps1`，之后的 python 命令相同。源码整合包已经带齐动图，可以离线游玩。下载原文件只需要 Python 标准库。制作透明精灵、头像和播放动图需要 Pillow。
 
+Windows 已有项目虚拟环境时，可在项目根目录直接运行以下 PowerShell 命令，不触发启动器的自动更新。
+
+```powershell
+.\.venv\Scripts\python.exe main.py
+```
+
 ## 90 秒演示路线
 
 1. 点「放映室」或按 F8。共 29 段，鼠标滚轮或 PgUp / PgDn 翻页，点卡片全屏播放。空格、Esc 或鼠标左键可以跳过。用 Esc 回到主菜单。
@@ -27,6 +33,9 @@ Windows 在项目根目录用 `py -3 -m venv .venv`，再在 PowerShell 执行 `
 5. 在演示场、村民对话或演示农场按 F6 返回原进度。演示期间不会写入正式农场。演示中的 Esc 从农场退出演示，放映时仅跳过动图。
 
 ## 同屏玩法
+
+- 主菜单和暂停菜单右上角有全屏按钮，也可按 **F11** 在窗口和全屏之间切换。
+- 进入同屏农场后，右上角的「操作按键」卡片显示两位玩家的当前键位。点击卡片标题可折叠；若 F1 未被自定义绑定，也可按 **F1**。
 
 | 操作 | 一号玩家 | 二号玩家 |
 | --- | --- | --- |
@@ -64,4 +73,6 @@ python tools/member5_smoke.py
 python tools/test_menu_flow.py
 python tools/test_conversation.py
 python tools/test_savegame.py
+python tools/test_valley_chinese_font.py
+python tools/test_keyboard_movement.py
 ```

@@ -4,6 +4,8 @@ Open the menu at a Stove. Cooked food is an inventory item; selecting it and usi
 it (Action) eats it. Pure data + a pygame menu (driven by either player's keys).
 """
 import pygame
+from .local_text import item_name as ui_item
+from .wood import font as ui_font
 from .settings import SCREEN_W, SCREEN_H, WHITE, GOLD, P1_KEYS, P2_KEYS
 
 ACCENT = (235, 170, 110)
@@ -60,6 +62,8 @@ BUFFS = {
 }
 BUFF_LABEL = {"speed": "Speed", "luck": "Luck", "mining": "Mining", "fishing": "Fishing",
               "farming": "Farming", "combat": "Attack", "defense": "Defense", "regen": "Regen"}
+_BUFF_LABEL_ZH = {"speed": "移速", "luck": "幸运", "mining": "采矿", "fishing": "钓鱼",
+                  "farming": "耕种", "combat": "攻击", "defense": "防御", "regen": "恢复"}
 BUFF_COLOR = {"speed": (140, 220, 250), "luck": (120, 230, 140), "mining": (210, 180, 130),
               "fishing": (120, 180, 250), "farming": (170, 230, 110), "combat": (250, 130, 110),
               "defense": (190, 190, 230), "regen": (250, 210, 120)}
@@ -70,13 +74,14 @@ def buff_of(food_id):
     return BUFFS.get(food_id)
 
 
-def buff_text(food_id):
+def buff_text(food_id, *, chinese=False):
     """Short menu/popup text, e.g. '+Speed 3:00'."""
     b = BUFFS.get(food_id)
     if not b:
         return ""
     kind, _amt, secs = b
-    return f"+{BUFF_LABEL.get(kind, kind.title())} {int(secs) // 60}:{int(secs) % 60:02d}"
+    names = _BUFF_LABEL_ZH if chinese else BUFF_LABEL
+    return f"+{names.get(kind, kind.title())} {int(secs) // 60}:{int(secs) % 60:02d}"
 
 # food id -> {ingredient item id: qty}
 RECIPES = {
@@ -129,7 +134,7 @@ class CookingMenu:
         self.p = player
         self.sel = 0
         self.items = list(RECIPES.keys())
-        self.msg = "Cooks with both bags AND the fridge."
+        self.msg = "料理可使用两位玩家背包及冰箱里的食材。"
 
     def move(self, d):
         self.sel = (self.sel + d) % len(self.items)
@@ -140,7 +145,7 @@ class CookingMenu:
         if getattr(self.g, "net_mode", None) == "client" and getattr(self.g, "net", None):
             self.g.net.send({"t": "menu", "m": "cook", "food": fid})
             self.g.audio.play("ui_select")
-            self.msg = "Cooking... (sent to host)"
+            self.msg = "已向房主发送烹饪请求。"
             return
         need = RECIPES[fid]
         count = getattr(self.g, "_kitchen_count", None) or self.g._count_all
@@ -150,7 +155,7 @@ class CookingMenu:
                 remove(i, q)
             self.p.inv.add(fid, 1)
             self.g.audio.play("harvest")
-            self.msg = f"Cooked {FOODS[fid]['label']}!"
+            self.msg = f"已完成{ui_item(fid, FOODS[fid]['label'])}！"
             self.g.ui.log(self.msg)
             parts = getattr(self.g, "parts", None)
             if parts is not None:
@@ -159,8 +164,8 @@ class CookingMenu:
             if emit:
                 emit("cooked", p=self.p, food=fid)
         else:
-            miss = ", ".join(f"{q} {label(i)}" for i, q in need.items())
-            self.msg = f"Need: {miss}"
+            miss = ", ".join(f"{ui_item(i, label(i))} ×{q}" for i, q in need.items())
+            self.msg = f"需要食材：{miss}"
             self.g.audio.play("ui_move")
 
     def handle_key(self, key):
@@ -195,15 +200,15 @@ class CookingMenu:
         ph = 84 + vis * self.PITCH + 74
         # centred in the band under both HUD hotbar rows (the ribbon clears y=108)
         px, py = (SCREEN_W - pw) // 2, 130 + max(0, (SCREEN_H - 10 - 130 - ph) // 2)
-        P = K.modal(surf, (px, py, pw, ph), "Kitchen", K.font(28, True))
-        K.blit_text(surf, K.font(15, True), f"{self.p.name} at the stove", K.GOLD_TXT,
+        P = K.modal(surf, (px, py, pw, ph), "厨房", ui_font(28, True))
+        K.blit_text(surf, ui_font(15, True), f"{self.p.name}正在料理", K.GOLD_TXT,
                     (P.centerx, P.y + 48))
 
         if total:
             self.sel %= total
         start, end = scroll_window(total, self.VIS, self.sel)
         y0 = P.y + 84                       # room above for the 'more above' arrow
-        f_name, f_sub, f_ing = K.font(17, True), K.font(14, True), K.font(14, True)
+        f_name, f_sub, f_ing = ui_font(17, True), ui_font(14, True), ui_font(14, True)
         for j, fid in enumerate(self.items[start:end]):
             i = start + j
             r = pygame.Rect(P.x + 24, y0 + j * self.PITCH, pw - 48 - 12, self.ROW_H)
@@ -218,10 +223,10 @@ class CookingMenu:
                 pass
             f = FOODS[fid]
             tx = r.x + 60
-            K.blit_text(surf, f_name, f["label"], K.INK, (tx, r.y + 15), align="left")
-            sr = K.blit_text(surf, f_sub, f"+{f['energy']} energy, +{f['health']} HP",
+            K.blit_text(surf, f_name, ui_item(fid, f["label"]), K.INK, (tx, r.y + 15), align="left")
+            sr = K.blit_text(surf, f_sub, f"体力 +{f['energy']} · 生命 +{f['health']}",
                              (64, 128, 52), (tx, r.y + 34), align="left")
-            bt = buff_text(fid)
+            bt = buff_text(fid, chinese=True)
             if bt:                                   # buff dishes: coloured buff tag
                 kind = BUFFS[fid][0]
                 col = tuple(int(v * 0.6) for v in BUFF_COLOR.get(kind, GOLD))
@@ -229,7 +234,7 @@ class CookingMenu:
             need = RECIPES[fid]
             count = getattr(self.g, "_kitchen_count", None) or self.g._count_all
             afford = all(count(it) >= q for it, q in need.items())
-            txt = "   ".join(f"{q} {label(it)}" for it, q in need.items())
+            txt = "   ".join(f"{ui_item(it, label(it))} ×{q}" for it, q in need.items())
             K.blit_text(surf, f_ing, txt, K.INK_SOFT if afford else K.WARN,
                         (r.right - 16, r.centery), align="right")
         # scroll affordances when the list runs past the window
@@ -239,8 +244,10 @@ class CookingMenu:
         self.g.ui.draw_scroll_arrows(surf, start, end, total, P.x + 24, y0, pw - 60, region_h,
                                      vertical=True, color=K.WOOD)
         if self.msg:
-            fm = K.font(15, True)
+            fm = ui_font(15, True)
             K.blit_text(surf, fm, K.ellipsize(fm, self.msg, pw - 60), K.INK, (P.centerx, P.bottom - 52))
         K.divider(surf, P.centerx, P.bottom - 35, pw // 2 - 60, heart=False)
-        K.blit_text(surf, K.font(13), "Up/Down select  -  Action cook  -  Esc close", K.INK_SOFT,
-                    (P.centerx, P.bottom - 20))
+        from .farmbook import keyname
+        keys = self.p.keys
+        hint = f"{keyname(keys['up'])}/{keyname(keys['down'])} 选择 · {keyname(keys['action'])} 烹饪 · Esc / B 关闭"
+        K.blit_text(surf, ui_font(13), hint, K.INK_SOFT, (P.centerx, P.bottom - 20))

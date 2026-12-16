@@ -39,6 +39,9 @@ VERSION_FILE = os.path.join(HERE, ".version")
 SKIP = {".git", ".gitignore", ".version", "savegame.json", "savegame.bak",
         "savegame.corrupt", "settings.json", "memories", "anniversary.html",
         "Anniversary-Surprise.zip", "__pycache__"}
+SKIP.add("last_slot.json")
+SKIP.update(f"savegame-{n}{suffix}" for n in (2, 3)
+            for suffix in (".json", ".bak", ".corrupt", "_error.txt"))
 
 
 def _log(msg):

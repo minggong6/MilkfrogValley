@@ -27,8 +27,8 @@ from ..world import (GRASS, GRASS2, PATH, DIRT, SAND, SAND2, TILE_COLORS, WATER,
 # outdoor walkable ground that turns snowy in winter
 _SNOW_GROUND = (GRASS, GRASS2, PATH, DIRT, SAND, SAND2)
 _SNOW_AREAS = (AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH)
-# rain/snow overlay areas (the meadow turns its own tiles to SNOW in winter, so
-# it is NOT in _SNOW_AREAS)
+# Snow overlay areas (the meadow turns its own tiles to SNOW in winter, so
+# it is NOT in _SNOW_AREAS).
 _WEATHER_AREAS = (AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH, AREA_MEADOW)
 # subtle biome hue blended into mine boulders so they match the floor
 # (fallback only -- world.BIOME_STYLE[biome]["rock_tint"] wins when present)
@@ -74,7 +74,9 @@ class RenderMixin:
 
     # ---------- draw ----------
     def draw(self):
-        if self.state == "atlas" and not self.meme.active:
+        if self.menu.exit_prompt is not None:
+            self.menu.exit_prompt.draw(self.screen)
+        elif self.state == "atlas" and not self.meme.active:
             self.atlas.draw(self)
             pygame.display.flip()
             return
@@ -105,6 +107,11 @@ class RenderMixin:
 
         if self.state == "dance":
             self._state_draw_dance()
+            pygame.display.flip()
+            return
+
+        if self.state == "profiles":
+            self.profiles.draw(self.screen)
             pygame.display.flip()
             return
 
@@ -167,9 +174,11 @@ class RenderMixin:
         self._run_hooks("_draw_hud_")                       # domain HUD widgets
 
         if self.state == "shop":
-            self.ui.draw_shop(self.screen, self.shop)
+            self.ui.draw_shop(self.screen, self.shop, getattr(self, "shop_buyer", 0))
         elif self.state == "dialogue":
-            self.ui.draw_dialogue(self.screen, self.dialogue_text)
+            from ..ui.conversation import action_keys
+            self.ui.draw_dialogue(self.screen, self.dialogue_text,
+                                  still=getattr(self, "reduce_motion", False), keys=action_keys(self))
         elif self.state == "craft":
             self.craft.draw(self.screen)
         elif self.state == "quest":
@@ -198,13 +207,19 @@ class RenderMixin:
     def _popup_surf(self, text, color):
         """Floating text with a soft dark outline so it reads on any ground
         (cached per text/colour)."""
+        from ..hint_translation import display_hint
+
+        text = display_hint(text)
         cache = self.__dict__.setdefault("_popup_cache", {})
         key = (text, tuple(color[:3]))
         s = cache.get(key)
         if s is None:
             from .. import ui_kit
-            # bold + a 2 px outline: readable on sand, snow and water alike
-            s = ui_kit.outlined(ui_kit.font(15, True), text, color, (30, 22, 30), 2)
+            from ..local_text import uses_cjk
+            from ..wood import font
+            # Bold + a 2 px outline, with an actual CJK font for Chinese text.
+            face = font(15, True) if uses_cjk(text) else ui_kit.font(15, True)
+            s = ui_kit.outlined(face, text, color, (30, 22, 30), 2)
             if len(cache) > 160:
                 cache.clear()
             cache[key] = s
@@ -227,6 +242,7 @@ class RenderMixin:
         if f:
             out += f()
         out += list(getattr(self, "_toast_rects_last", None) or [])
+        out += list(getattr(self, "_feed_rects_last", None) or [])
         out += list(getattr(self, "_prompt_rects_last", None) or [])
         f = getattr(self, "area_card_rect", None)
         card = f() if f else None
@@ -690,6 +706,8 @@ class RenderMixin:
             if not (x0 <= gx < x1 and y0 <= gy < y1):
                 continue
             scr.blit(wet_t if key in watered else dry_t, (gx * TILE - fx, gy * TILE - fy))
+        if weather.waters(self.weather):
+            self._draw_rain_ground()
         # TALL world objects (buildings / tall props / boulders / trees) are no
         # longer blitted here -- they're queued with a baseline key and merged
         # into draw_entities' y-sort, so an actor standing BEHIND one is
@@ -1088,26 +1106,18 @@ class RenderMixin:
                              tuple(int(c * 0.62) for c in col[:3]), (sx, by))
             if show_key:
                 keys = P1_KEYS if near == 0 else P2_KEYS
-                key = key_label(keys["action"])       # follows rebinding
-                # the one world-prompt style (ui_kit.key_pill), key only
+                from ..farmbook import keyname
+                from ..wood import font
+                key = keyname(keys["action"])         # follows rebinding
                 ui_kit.key_pill(self.screen, key, None, (sx, by + r + 14),
-                                accent=ui_kit.P_COL[near % 2], fnt=ui_kit.font(12, True))
+                                accent=ui_kit.P_COL[near % 2], fnt=font(12, True))
 
     def _draw_weather(self):
         if self.world.current not in _WEATHER_AREAS:
             return
         scr = self.screen
         at = self.anim_t
-        if self.weather == weather.RAIN:
-            # two depth layers of slanted streaks -> denser, with a sense of depth
-            for cnt, spd, length, col, wd in ((58, 720, 13, (148, 178, 220), 1),
-                                              (38, 1120, 20, (188, 208, 238), 2)):
-                t = int(at * spd)
-                for i in range(cnt):
-                    x = (i * 53 + t) % (SCREEN_W + 40) - 20
-                    y = (i * 37 + t) % SCREEN_H
-                    pygame.draw.line(scr, col, (x, y), (x - 5, y + length), wd)
-        elif self.weather == weather.SNOW:
+        if self.weather == weather.SNOW:
             # two layers: far small fast flakes + near big slow drifting flakes
             for cnt, spd, swing, base_r, col in ((80, 64, 12, 2, (236, 242, 250)),
                                                  (46, 38, 22, 3, (255, 255, 255))):
@@ -1267,15 +1277,16 @@ class RenderMixin:
         """Small daily-fortune pill per player (lucky = gold, unlucky = violet),
         on the row just above each player's panel. Returns {idx: width used}
         so the buff chips line up after it."""
-        style = {"lucky": ((250, 222, 120), (70, 56, 24), "LUCKY"),
-                 "unlucky": ((196, 150, 224), (52, 36, 64), "UNLUCKY")}
+        from ..wood import font
+        style = {"lucky": ((250, 222, 120), (70, 56, 24), "好运"),
+                 "unlucky": ((196, 150, 224), (52, 36, 64), "霉运")}
         used = {}
         for idx in (0, 1):
             fort = (getattr(self, "fortune", None) or {}).get(idx)
             if fort not in style:
                 continue
             fg, bg, label = style[fort]
-            txt = self.ui.small.render(label, True, fg)
+            txt = font(15, True).render(label, True, fg)
             w = txt.get_width() + 34
             x = 8 if idx == 0 else SCREEN_W - w - 8
             y = SCREEN_H - 94 - 30
@@ -1299,7 +1310,8 @@ class RenderMixin:
     def _draw_fishing_banner(self):
         txt, col, t = self.fishing_banner
         pulse = (math.sin(self.anim_t * 6) + 1) * 0.5
-        big = self.ui.bigfont if hasattr(self.ui, "bigfont") else self.ui.font
+        from ..wood import font
+        big = font(25, True)
         label = big.render(txt, True, col)
         w = label.get_width() + 48
         h = label.get_height() + 22

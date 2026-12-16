@@ -8,6 +8,7 @@ from .title_valley import actor, landscape, petals
 from .villagers import VILLAGERS, portrait
 from .wood import panel, text, button, CREAM, INK, RED, LEAF
 from .settings import P1_KEYS, P2_KEYS, TILE
+from .player_profiles import model_index, short_name
 
 MOVES = ("wave","belly","dance","shock","dab","sleep","heart","squat","spin")
 SHOUTS = ("隔壁的韭菜，早上好！","这一亩，种我肚子里了。","锄头放下，胯先上班。",
@@ -43,7 +44,7 @@ class DanceMixin:
         self.high_steps=list(d.get("dance_best",[0,0]))
         for i,p in enumerate(self.players):
             # Earlier saves used Nuomi as the second farmer's placeholder.
-            if p.name=="Nuomi" and i==1:
+            if p.name=="Nuomi" and i==1 and not p.appearance.get("custom_name"):
                 p.name=self.look[i]["name"]=p.appearance["name"]="Naifen"
             if "naiwa" not in p.appearance:
                 self.look[i]["naiwa"]=i
@@ -171,7 +172,7 @@ class DanceMixin:
         for i,x in enumerate((288,992)):
             ans=self._dance_answer[i]
             n=self._dance_points[i]
-            name=("奶娃","奶粉")[self.skin(i)]
+            name=short_name(self.players[i], 138, 25)
             panel(s,(x-133,166,266,60),"paper")
             text(s,f"{name}   {n:02d} 分" if playing or done else f"{name}   P{i+1}",(x,195),25,INK,"center",True)
             if playing:
@@ -183,7 +184,7 @@ class DanceMixin:
             else:
                 act=("dance","wave")[i]
                 msg=("A   W   S   D","左   上   下   右")[i]
-            actor(s,self.skin(i),act,t,x,518,285)
+            actor(s,model_index(self.players[i]),act,t,x,518,285)
             panel(s,(x-140,535,280,50),"dark")
             text(s,msg,(x,560),20,CREAM,"center")
         if playing:
@@ -206,7 +207,7 @@ class DanceMixin:
             text(s,self._dance_guest.name+"  ·  本场裁判",(640,332),19,LEAF,"center",True)
             if done:
                 n,m=self._dance_points
-                line="平手！今晚一起洗碗" if n==m else ("奶娃","奶粉")[self.skin(int(n<m))]+"赢了，免洗一天碗！"
+                line="平手！今晚一起洗碗" if n==m else short_name(self.players[int(n<m)], 130, 20)+"赢了，免洗一天碗！"
                 sub=f"个人最高分    {self.high_steps[0]}  /  {self.high_steps[1]}"
             else:
                 line="看箭头，按同方向的键！"

@@ -8,6 +8,7 @@ from .settings import SCREEN_W, SCREEN_H
 from .crops import CROPS
 from .fishing import FISH
 from . import loot
+from .local_text import item_name as ui_item
 
 
 
@@ -214,50 +215,214 @@ _SOURCES = {
 
 
 def _item_title(item):
-    from .valley import item_name
-    return item_name(item, label(item))
+    return ui_item(item, label(item))
+
+
+def watch_identity(q):
+    if not isinstance(q, dict):
+        return None
+    item, qty, reward, who = (q.get(k) for k in ("item", "qty", "reward", "npc"))
+    if (not isinstance(item, str) or not item or type(qty) is not int or qty <= 0
+            or type(reward) is not int or reward < 0 or (who is not None and not isinstance(who, str))):
+        return None
+    return item, qty, reward, who or None
+
+
+def restore_watch(active, raw):
+    """Malformed or out-of-date display metadata cannot invalidate a save."""
+    key = watch_identity(raw)
+    return key if key and any(watch_identity(q) == key for q in active) else None
+
+
+def watched(g):
+    key = getattr(g, "quest_watch", None)
+    return next((q for q in g.active_quests if watch_identity(q) == key), None) if key else None
+
+
+def _pin(s, cx, cy, color):
+    pygame.draw.polygon(s, color, [(cx-6, cy-8), (cx+6, cy-8), (cx+4, cy-3),
+                                   (cx+8, cy+1), (cx-8, cy+1), (cx-4, cy-3)])
+    pygame.draw.line(s, color, (cx, cy+1), (cx, cy+7), 2)
+
+
+def draw_watch(g):
+    """One compact local HUD card, reading the same inventory counts as the board."""
+    if g.state != "play" or g.net_mode:
+        return
+    q = watched(g)
+    if q is None:
+        return
+    from .ui.conversation import meter
+    from .ui_kit import ellipsize
+    from .wood import INK, LEAF, RED, font, panel, text
+
+    r = pygame.Rect(19, 194, 252, 88)
+    item, target = q["item"], q["qty"]
+    held = g._count_all(item)
+    missing = max(0, target-held)
+
+    def paint(s):
+        panel(s, r)
+        pygame.draw.line(s, "#cc9652", (r.left+14, r.top+33), (r.right-14, r.top+33))
+        _pin(s, r.left+20, r.top+20, LEAF)
+        title = f"追踪 · {requester_name(q) or '小镇委托'}"
+        text(s, ellipsize(font(15, True), title, 133), (r.left+34, r.top+20),
+             15, LEAF, "midleft", True)
+        status = f"还差 {missing} 份" if missing else "可交付"
+        text(s, ellipsize(font(14, True), status, 126), (r.right-15, r.top+20),
+             14, RED if missing else LEAF, "midright", True)
+        icon = assets_icon(item)
+        if icon:
+            s.blit(icon, icon.get_rect(center=(r.left+26, r.top+53)))
+        text(s, ellipsize(font(16, True), _item_title(item), 115),
+             (r.left+47, r.top+51), 16, INK, "midleft", True)
+        qty = ellipsize(font(14, True), f"{held:,} / {target:,}", 72)
+        text(s, qty, (r.right-15, r.top+52), 14, LEAF, "midright", True)
+        meter(s, (r.left+15, r.bottom-22, r.w-30, 9), held, target)
+
+    g.hud_reserve(r)
+    if r.collidelist(getattr(g, "_hud_player_rects", ())) != -1:
+        g._hud_faded(r, 85, paint)
+    else:
+        paint(g.screen)
 
 
 class QuestMenu:
+    CAPACITY = 4
+    FILTERS = ("全部", "可交付", "进行中", "待接取")
+    EMPTY = ("今天的委托都办好啦，明天再来看看吧。", "暂时没有可以交付的委托。",
+             "暂时没有需要补货的委托。", "今天的委托都已接取，明天再来看看吧。")
+
     def __init__(self, game, player):
         self.g = game
         self.p = player
         self.sel = 0
-        self.msg = "接下委托，凑齐物品后回来交付。"
+        self.msg = ""
+        self.filter = 0
+        self._shown = ()
 
-    # rows: ("turnin", quest) for each active, ("accept", quest) for each offer
+    def _groups(self):
+        """A live view, not a second quest list or a reservation of shared items."""
+        groups = [[] for _ in self.FILTERS]
+        for q in self.g.active_quests:
+            row = ("turnin", q)
+            groups[0].append(row)
+            ready = self.g._count_all(q["item"]) >= q["qty"]
+            groups[1 if ready else 2].append(row)
+        for q in self.g.quest_offers:
+            row = ("accept", q)
+            groups[0].append(row)
+            groups[3].append(row)
+        return groups
+
     def _rows(self):
-        rows = [("turnin", q) for q in self.g.active_quests]
-        rows += [("accept", q) for q in self.g.quest_offers]
-        return rows
+        return self._groups()[self.filter]
+
+    @staticmethod
+    def _identity(row):
+        op, q = row
+        return op, q["item"], q["qty"], q["reward"], q.get("npc")
+
+    def _switch(self, index):
+        index %= len(self.FILTERS)
+        if index == self.filter:
+            return
+        old = self._rows()
+        focus = old[self.sel] if 0 <= self.sel < len(old) else None
+        self.filter = index
+        rows = self._rows()
+        self.sel = rows.index(focus) if focus in rows else 0
+        self._shown = ()
+        self.msg = ""
+        self.g.audio.play("page")
+
+    def _sync(self, rows):
+        # LAN snapshots reconstruct quest dicts. Keep the same request, including
+        # its villager and operation, or reject a stale click on a replacement.
+        if not getattr(self.g, "net_mode", None):
+            return True
+        keys = tuple(map(self._identity, rows))
+        old = self._shown
+        self._shown = keys
+        if not old or old == keys:
+            return True
+        if self.sel < len(old) and old[self.sel] in keys:
+            self.sel = keys.index(old[self.sel])
+            return True
+        self.sel = min(self.sel, max(0, len(keys) - 1))
+        self.msg = "委托已更新，请重新选择。"
+        return False
+
+    def _watch_key(self):
+        used = {key for p in self.g.players for key in getattr(p, "keys", {}).values()}
+        return next((key for key in (pygame.K_t, pygame.K_F3, pygame.K_F4) if key not in used), None)
+
+    def _toggle_watch(self):
+        rows = self._rows()
+        if not self._sync(rows) or not rows:
+            return
+        if getattr(self.g, "net_mode", None):
+            self.msg = "委托追踪仅在本地农场可用。"
+            return
+        kind, q = rows[self.sel % len(rows)]
+        if kind != "turnin":
+            self.msg = "请先接取这份委托。"
+            self.g.audio.play("ui_move")
+            return
+        key = watch_identity(q)
+        same = getattr(self.g, "quest_watch", None) == key
+        self.g.quest_watch = None if same else key
+        self.msg = "已停止追踪这份委托。" if same else "已追踪，在主画面查看进度。"
+        self.g.audio.play("ui_select")
+
+    def _clear_stale_watch(self):
+        if getattr(self.g, "quest_watch", None) and not watched(self.g):
+            self.g.quest_watch = None
+
+    def _relay(self, op, q):
+        if getattr(self.g, "net_mode", None) != "client":
+            return False
+        net = getattr(self.g, "net", None)
+        if not net or not getattr(net, "connected", True) or getattr(net, "error", None):
+            self.msg = "未连接房主，暂时无法办理委托。"
+            self.g.audio.play("error")
+        else:
+            net.send({"t": "menu", "m": "quest", "op": op, "q": to_dict(q)})
+            action = {"accept": "接取", "turnin": "交付", "cancel": "撤回"}[op]
+            self.msg = f"已向房主发送{action}请求"
+            self.g.audio.play("ui_move" if op == "cancel" else "ui_select")
+        return True
 
     def move(self, d):
         rows = self._rows()
+        self._sync(rows)
         if rows:
             self.sel = (self.sel + d) % len(rows)
-        self.g.audio.play("ui_move")
+            self.msg = ""
+            self.g.audio.play("ui_move")
 
     def confirm(self):
         rows = self._rows()
+        if not self._sync(rows):
+            return
         if not rows:
+            if self.g.active_quests or self.g.quest_offers:
+                self._switch(0)
             return
         self.sel %= len(rows)
         kind, q = rows[self.sel]
-        if getattr(self.g, "net_mode", None) == "client" and getattr(self.g, "net", None):
-            # client: the host owns gold/inventory/quests — relay the choice
-            self.g.net.send({"t": "menu", "m": "quest", "op": kind, "q": to_dict(q)})
-            self.g.audio.play("ui_select")
-            self.msg = "已向房主发送接取请求" if kind == "accept" else "已向房主发送交付请求"
+        if self._relay(kind, q):
             return
         if kind == "accept":
-            if len(self.g.active_quests) >= 4:
-                self.msg = "已有 4 份委托，先完成一份吧。"
+            if len(self.g.active_quests) >= self.CAPACITY:
+                self.msg = f"已有 {self.CAPACITY} 份委托，先完成一份吧。"
                 self.g.audio.play("ui_move")
                 return
             self.g.quest_offers.remove(q)
             self.g.active_quests.append(q)
             self.g.audio.play("ui_select")
-            self.sel = len(self.g.active_quests) - 1
+            if not self.filter:
+                self.sel = len(self.g.active_quests) - 1
             self.msg = f"已接取：{_item_title(q['item'])} × {q['qty']}"
         else:  # turn in
             have = self.g._count_all(q["item"])
@@ -268,18 +433,22 @@ class QuestMenu:
             self.g._remove_all(q["item"], q["qty"])
             self.g.gold += q["reward"]
             self.g.active_quests.remove(q)
+            self._clear_stale_watch()
             self.g.audio.play("sell")
             self.g._popup(self.p.x, self.p.y - 12, f"+{q['reward']}g", (255, 220, 120))
-            self.g.ui.log(f"Quest complete! +{q['reward']}g")
+            self.g.ui.log(f"委托已交付，获得 {q['reward']} G。")
             self.msg = f"已交付，获得 {q['reward']} G。"
             who = q.get("npc")
             friend = getattr(getattr(self.g, "world", None), "friend", None)
             if who and isinstance(friend, dict):
-                cap = 500
-                friend[who] = min(cap, int(friend.get(who, 0)) + QUEST_FRIEND_PTS)
+                from .npc import MAX_FRIEND
+                before = int(friend.get(who, 0))
+                friend[who] = min(MAX_FRIEND, before + QUEST_FRIEND_PTS)
                 nm = requester_name(q)
-                self.msg = f"{nm} 很开心！  +{q['reward']} G    好感提升"
-                self.g.ui.log(f"{nm} thanks you for the {label(q['item'])}! (+friendship)")
+                gain = friend[who] - before
+                bond = f"好感 +{gain}" if gain else "好感已满"
+                self.msg = f"{nm} 很开心！  +{q['reward']} G    {bond}"
+                self.g.ui.log(f"{nm}谢谢你带来的{_item_title(q['item'])}。{bond}")
             # juice + shared event bus (Story domain emits quest_done)
             parts = getattr(self.g, "parts", None)
             if parts is not None:
@@ -293,12 +462,13 @@ class QuestMenu:
             emit = getattr(self.g, "emit", None)
             if emit:
                 emit("quest_done", p=self.p, quest=to_dict(q))
+        self._shown = ()
         self.sel = min(self.sel, max(0, len(self._rows()) - 1))
 
     def cancel(self):
         """Abandon the selected accepted quest, returning it to the offer list."""
         rows = self._rows()
-        if not rows:
+        if not self._sync(rows) or not rows:
             return
         self.sel %= len(rows)
         kind, q = rows[self.sel]
@@ -306,15 +476,14 @@ class QuestMenu:
             self.msg = "请选择一份已接取的委托。"
             self.g.audio.play("ui_move")
             return
-        if getattr(self.g, "net_mode", None) == "client" and getattr(self.g, "net", None):
-            self.g.net.send({"t": "menu", "m": "quest", "op": "cancel", "q": to_dict(q)})
-            self.g.audio.play("ui_move")
-            self.msg = "已向房主发送撤回请求"
+        if self._relay("cancel", q):
             return
         self.g.active_quests.remove(q)
-        if q not in self.g.quest_offers:
-            self.g.quest_offers.append(q)
+        self._clear_stale_watch()
+        # Independently rolled errands can be equal. Return exactly one copy.
+        self.g.quest_offers.append(q)
         self.g.audio.play("ui_move")
+        self._shown = ()
         self.msg = f"已撤回：{_item_title(q['item'])} × {q['qty']}，可以重新接取。"
         self.sel = min(self.sel, max(0, len(self._rows()) - 1))
 
@@ -330,18 +499,31 @@ class QuestMenu:
             self.move(1)
         elif key in (pygame.K_RETURN, P1_KEYS["action"], P2_KEYS["action"]):
             self.confirm()
+        elif key == self._watch_key():
+            self._toggle_watch()
         elif key in (pygame.K_x, pygame.K_DELETE, pygame.K_BACKSPACE):
             self.cancel()
+        elif key in (pygame.K_LEFT, P1_KEYS["left"], P2_KEYS["left"]):
+            self._switch(self.filter - 1)
+        elif key in (pygame.K_TAB, pygame.K_RIGHT, P1_KEYS["right"], P2_KEYS["right"]):
+            self._switch(self.filter + 1)
 
     # Draw and input share the same geometry, including the scrolled window.
     VIS = 5
     ROW_H = 87
 
+    def _tabs(self, board):
+        return [pygame.Rect(board.x + 268 + i * 117, board.y + 19, 110, 43)
+                for i in range(len(self.FILTERS))]
+
     def _layout(self, total):
         from .ui import scroll_window
         n = max(1, min(self.VIS, total))
-        board = pygame.Rect(0, 0, 984, 194 + n * self.ROW_H)
+        board = pygame.Rect(0, 0, 984, 198 + n * self.ROW_H)
         board.center = SCREEN_W // 2, SCREEN_H // 2 + 12
+        # Keep the filter chips under the pointer as the results shrink.
+        all_count = len(self.g.active_quests) + len(self.g.quest_offers)
+        board.y -= max(0, min(self.VIS, all_count) - n) * self.ROW_H // 2
         close = pygame.Rect(board.right - 66, board.y - 15, 50, 50)
         submit = pygame.Rect(board.right - 237, board.bottom - 98, 201, 51)
         cancel = pygame.Rect(submit.left - 175, submit.y, 161, 51)
@@ -351,6 +533,10 @@ class QuestMenu:
                                 board.w - 73, self.ROW_H - 6) for i in range(start, end)}
         return board, close, submit, cancel, rects
 
+    @staticmethod
+    def _track_button(cancel):
+        return pygame.Rect(cancel.left - 165, cancel.y, 151, cancel.h)
+
     def pointer(self, event):
         if event.type == pygame.MOUSEWHEEL:
             if event.y:
@@ -359,13 +545,22 @@ class QuestMenu:
         if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
             return
         rows = self._rows()
-        _, close, submit, cancel, rects = self._layout(len(rows))
+        if not self._sync(rows):
+            return
+        board, close, submit, cancel, rects = self._layout(len(rows))
+        for i, tab in enumerate(self._tabs(board)):
+            if tab.collidepoint(event.pos):
+                self._switch(i)
+                return
         if close.collidepoint(event.pos):
             self.handle_key(pygame.K_ESCAPE)
-        elif rows and submit.collidepoint(event.pos):
+        elif submit.collidepoint(event.pos):
             self.confirm()
         elif rows and rows[self.sel][0] == "turnin" and cancel.collidepoint(event.pos):
             self.cancel()
+        elif (rows and rows[self.sel][0] == "turnin" and not getattr(self.g, "net_mode", None)
+              and self._track_button(cancel).collidepoint(event.pos)):
+            self._toggle_watch()
         else:
             for i, rect in rects.items():
                 if rect.collidepoint(event.pos):
@@ -379,7 +574,10 @@ class QuestMenu:
         from .ui_kit import ellipsize
         from .wood import CREAM, INK, LEAF, RED, bevel, button, dim, font, panel, text
 
-        rows = self._rows()
+        groups = self._groups()
+        rows = groups[self.filter]
+        tracked = None if getattr(self.g, "net_mode", None) else watched(self.g)
+        self._sync(rows)
         board, close, submit, cancel, rects = self._layout(len(rows))
         dim(surf, 136)
         panel(surf, board)
@@ -387,12 +585,16 @@ class QuestMenu:
         text(surf, "小镇委托板", tag.center, 25, CREAM, "center", True)
         panel(surf, close, "wood")
         text(surf, "×", close.center, 25, INK, "center", True)
-        text(surf, f"已接 {len(self.g.active_quests)}    待接 {len(self.g.quest_offers)}",
-             (tag.right + 25, board.y + 42), 18, LEAF, "midleft", True)
-        text(surf, f"钱包  {self.g.gold:,} G", (board.right - 97, board.y + 42),
+        for i, tab in enumerate(self._tabs(board)):
+            active = i == self.filter
+            panel(surf, tab, "green" if active else "wood")
+            text(surf, f"{self.FILTERS[i]}  {len(groups[i])}", tab.center,
+                 17, CREAM if active else INK, "center", True)
+        wallet = f"{self.g.gold:,} G"
+        text(surf, ellipsize(font(18, True), wallet, 165), (board.right - 75, board.y + 41),
              18, RED, "midright", True)
         if not rows:
-            text(surf, "今天的委托都办好啦，明天再来看看吧。",
+            text(surf, self.EMPTY[self.filter if groups[0] else 0],
                  (board.centerx, board.y + 119), 21, INK, "center")
         for i, r in rects.items():
             kind, q = rows[i]
@@ -408,6 +610,8 @@ class QuestMenu:
             size = 16 if font(16, True).size(name)[0] <= 157 else 14
             text(surf, ellipsize(font(size, True), name, 157),
                  (r.x + 73, r.centery), size, INK, "midleft", True)
+            if q is tracked:
+                _pin(surf, r.x + 220, r.centery, LEAF)
             icon = assets_icon(item)
             if icon:
                 icon = pygame.transform.scale(icon, (36, 36))
@@ -418,7 +622,7 @@ class QuestMenu:
             source = where(item)
             text(surf, ellipsize(font(15), _SOURCES.get(source, source), 238),
                  (r.x + 278, r.y + 53), 15, LEAF, "midleft")
-            status = ("可交付" if ready else "进行中") if accepted else "待接取"
+            status = self.FILTERS[(1 if ready else 2) if accepted else 3]
             badge = pygame.Rect(r.x + 531, r.y + 24, 80, 33)
             bevel(surf, badge, (LEAF if ready else RED) if accepted else "#89522e")
             text(surf, status, badge.center, 16, CREAM, "center", True)
@@ -433,10 +637,44 @@ class QuestMenu:
             accepted = rows[self.sel][0] == "turnin"
             if accepted:
                 button(surf, cancel, "X  撤回", False, 18)
-            button(surf, submit, "回车  交付" if accepted else "回车  接取", True, 18)
-        text(surf, ellipsize(font(17, True), self.msg if rows else "", 525), (board.x + 38, submit.centery),
-             17, LEAF, "midleft", True)
-        hint = "上下键 / 滚轮  选择      点击委托后按按钮确认      Esc  离开" if rows else "Esc  离开"
+            _, selected = rows[self.sel]
+            item = selected["item"]
+            missing = max(0, selected["qty"] - self.g._count_all(item))
+            label = "回车  接取" if not accepted else "回车  交付"
+            if accepted and missing:
+                label = f"还差 {missing} 份"
+            button(surf, submit, label, not (accepted and missing), 18)
+            stock = "    ".join(f"P{i}  {p.inv.count(item)}" for i, p in enumerate(self.g.players, 1))
+            note = f"还差 {missing} 份" if missing else "物品已齐"
+            message = f"{_item_title(item)}    {stock}    |    {note}"
+            width = (cancel.left if accepted else submit.left) - board.x - 50
+            if accepted and not getattr(self.g, "net_mode", None):
+                from .farmbook import keyname
+                track = self._track_button(cancel)
+                key = self._watch_key()
+                active = watch_identity(selected) == getattr(self.g, "quest_watch", None)
+                label = "停止追踪" if active else "追踪委托"
+                caption = f"{keyname(key)}  {label}" if key is not None else label
+                if active:
+                    panel(surf, track, "green")
+                    text(surf, caption, track.center, 16, CREAM, "center", True)
+                else:
+                    button(surf, track, caption, False, 16)
+                width = track.left - board.x - 50
+            text(surf, ellipsize(font(17, True), message, width),
+                 (board.x + 38, submit.centery - 12), 17, LEAF, "midleft", True)
+            detail = self.msg or f"已接 {len(self.g.active_quests)} / {self.CAPACITY}    背包共同计数"
+            text(surf, ellipsize(font(16), detail, width),
+                 (board.x + 38, submit.centery + 14), 16, INK, "midleft")
+        elif groups[0]:
+            button(surf, submit, "回车  查看全部", True, 18)
+            text(surf, ellipsize(font(17, True), self.msg, submit.left - board.x - 50),
+                 (board.x + 38, submit.centery), 17, LEAF, "midleft", True)
+        elif self.msg:
+            # The last hand-in still needs a receipt after its row disappears.
+            text(surf, ellipsize(font(17, True), self.msg, board.w - 76),
+                 (board.centerx, submit.centery), 17, LEAF, "center", True)
+        hint = "左右键 / Tab  筛选      上下键 / 滚轮  选择      Esc  离开" if rows else "Esc  离开"
         text(surf, hint,
              (board.centerx, board.bottom - 30), 15, INK, "center")
 

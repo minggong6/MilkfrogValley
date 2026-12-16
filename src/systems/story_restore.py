@@ -1324,7 +1324,7 @@ class FestivalGamesMixin:
 
     # ---- Winter Lantern Night (beach, festival day, evening) ----
     def _story_lantern_press(self, idx, p):
-        if self.time.minutes < 17 * 60:
+        if self.time.minutes < festival.LANTERN_START_MIN:
             # a gentle, throttled hint -- the press still falls through to tools /
             # forage, so the pier foot stays usable all day
             now = self.anim_t

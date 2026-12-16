@@ -7,15 +7,17 @@ import pygame
 from .settings import (SCREEN_W, SCREEN_H, WHITE, GOLD, UI_BORDER,
                        P1_KEYS, P2_KEYS)
 from . import loot
+from .local_text import item_name as ui_item
+from .wood import font as ui_font
 
-TIER_NAMES = ["Basic", "Copper", "Iron", "Gold", "Iridium"]
+TIER_NAMES = ["基础", "铜制", "铁制", "金制", "铱制"]
 TIER_COLORS = [(170, 170, 178), (205, 120, 70), (200, 205, 215),
                (240, 205, 80), (175, 130, 235)]
 MAX_TIER = len(TIER_NAMES) - 1
 
 UPGRADABLE = ["hoe", "watering_can", "pickaxe", "axe", "sword", "fishing_rod"]
-TOOL_LABEL = {"hoe": "Hoe", "watering_can": "Watering Can", "pickaxe": "Pickaxe",
-              "axe": "Axe", "sword": "Sword", "fishing_rod": "Fishing Rod"}
+TOOL_LABEL = {"hoe": "锄头", "watering_can": "水壶", "pickaxe": "镐子",
+              "axe": "斧头", "sword": "剑", "fishing_rod": "鱼竿"}
 
 # recipe to reach tier index i (from i-1): (gold, {material: qty}); index 0 unused
 RECIPES = [
@@ -28,12 +30,12 @@ RECIPES = [
 
 # what each tier improves, for the tooltip
 TIER_PERK = {
-    "hoe": "till a wider patch",
-    "watering_can": "water a wider patch",
-    "pickaxe": "more ore, less energy",
-    "axe": "more wood, less energy",
-    "sword": "+4 damage per tier",
-    "fishing_rod": "easier catches",
+    "hoe": "扩大翻地范围",
+    "watering_can": "扩大浇水范围",
+    "pickaxe": "提高矿物产量，减少体力消耗",
+    "axe": "提高木材产量，减少体力消耗",
+    "sword": "每级增加 4 点伤害",
+    "fishing_rod": "鱼更容易上钩",
 }
 
 
@@ -72,12 +74,12 @@ def apply_upgrade(game, player, tool):
 #      id -> {label, gold, mats{item: qty}, qty (made per craft), desc}
 CRAFTABLES = {
     "bomb": {"label": "Bomb", "gold": 0, "mats": {"stone": 3, "copper": 1, "slime_goo": 1},
-             "qty": 1, "desc": "Use in the mine: blasts rocks & monsters"},
+             "qty": 1, "desc": "在矿洞使用，可炸开岩石并伤害怪物"},
     "mega_bomb": {"label": "Mega Bomb", "gold": 0,
                   "mats": {"stone": 6, "iron": 1, "essence": 1, "slime_goo": 2},
-                  "qty": 1, "desc": "A huge blast radius - clears half a cave"},
+                  "qty": 1, "desc": "爆炸范围大，可清理大片矿洞"},
     "rope_ladder": {"label": "Rope Ladder", "gold": 0, "mats": {"stone": 20, "wood": 5},
-                    "qty": 1, "desc": "Use in the mine: drop straight to the next level"},
+                    "qty": 1, "desc": "在矿洞使用，可直接下到下一层"},
 }
 
 
@@ -110,7 +112,7 @@ class UpgradeMenu:
         self.tab = 0                       # 0 = tool upgrades, 1 = crafting
         self.items = list(UPGRADABLE)
         self.crafts = list(CRAFTABLES)
-        self.msg = "Spend ore, monster loot & gold to upgrade."
+        self.msg = "消耗矿石、怪物掉落物和金币升级工具。"
         self.flash = 0.0                   # green pulse on the row just crafted
 
     # ---- input ----
@@ -122,8 +124,8 @@ class UpgradeMenu:
     def switch_tab(self):
         self.tab = 1 - self.tab
         self.sel = 0
-        self.msg = ("Craft handy consumables from your loot." if self.tab == 1
-                    else "Spend ore, monster loot & gold to upgrade.")
+        self.msg = ("用收集到的材料制作实用道具。" if self.tab == 1
+                    else "消耗矿石、怪物掉落物和金币升级工具。")
         self.g.audio.play("ui_move")
 
     def confirm_craft(self):
@@ -132,17 +134,17 @@ class UpgradeMenu:
         if getattr(self.g, "net_mode", None) == "client" and getattr(self.g, "net", None):
             self.g.net.send({"t": "menu", "m": "craft", "tool": what})
             self.g.audio.play("ui_select")
-            self.msg = "Crafting... (sent to host)"
+            self.msg = "已向房主发送制作请求。"
             return
         if not craft_item(self.g, self.p, what):
-            need = ", ".join(f"{q} {loot.label(m)}" for m, q in c["mats"].items())
-            self.msg = f"Need {need}" + (f" + {c['gold']}g." if c["gold"] else ".")
+            need = ", ".join(f"{ui_item(m, loot.label(m))} ×{q}" for m, q in c["mats"].items())
+            self.msg = f"需要：{need}" + (f" + {c['gold']} G" if c["gold"] else "")
             self.g.audio.play("ui_move")
             return
         self.g.audio.play("craft" if "craft" in getattr(self.g.audio, "sfx", {}) else "sell")
         self.flash = 0.5
         have = self.p.inv.count(what)
-        self.msg = f"Crafted {c['qty']} {c['label']}! (you have {have})"
+        self.msg = f"已制作{ui_item(what, c['label'])} ×{c['qty']}（现有 {have}）"
         self.g.ui.log(self.msg)
 
     def confirm(self):
@@ -153,23 +155,23 @@ class UpgradeMenu:
         if getattr(self.g, "net_mode", None) == "client" and getattr(self.g, "net", None):
             self.g.net.send({"t": "menu", "m": "craft", "tool": tool})
             self.g.audio.play("ui_select")
-            self.msg = "Upgrading... (sent to host)"
+            self.msg = "已向房主发送升级请求。"
             return
         tier = self.p.tool_tiers.get(tool, 0)
         rec = next_recipe(tier)
         if rec is None:
-            self.msg = f"{TOOL_LABEL[tool]} is already Iridium (max)."
+            self.msg = f"{TOOL_LABEL[tool]}已达到最高等级。"
             self.g.audio.play("ui_move")
             return
         if not can_afford(self.g, self.p, rec):
             gold, mats = rec
-            need = ", ".join(f"{q} {loot.label(m)}" for m, q in mats.items())
-            self.msg = f"Need {gold}g + {need}."
+            need = ", ".join(f"{ui_item(m, loot.label(m))} ×{q}" for m, q in mats.items())
+            self.msg = f"需要 {gold} G + {need}"
             self.g.audio.play("ui_move")
             return
         apply_upgrade(self.g, self.p, tool)
         self.g.audio.play("sell")
-        self.msg = f"{TOOL_LABEL[tool]} upgraded to {TIER_NAMES[tier + 1]}!"
+        self.msg = f"{TOOL_LABEL[tool]}已升级至{TIER_NAMES[tier + 1]}。"
         self.g.ui.log(self.msg)
 
     def handle_key(self, key):
@@ -207,22 +209,22 @@ class UpgradeMenu:
         from . import ui_kit as K
         self._t = getattr(self, "_t", 0.0) + 1 / 60
         K.dim(surf, 150)
-        P = K.modal(surf, self._panel_rect(), "Workbench", K.font(28, True))
+        P = K.modal(surf, self._panel_rect(), "工作台", ui_font(28, True))
         pw = P.w
-        K.blit_text(surf, K.font(15, True), f"{self.p.name}'s tools   -   Gold: {self.g.gold:,}g",
+        K.blit_text(surf, ui_font(15, True), f"{self.p.name} · 钱包 {self.g.gold:,} G",
                     K.GOLD_TXT, (P.centerx, P.y + 48))
         # tabs (Left/Right switch), centred under the title
         tw, th, gap = 190, 32, 12
         tx0 = P.centerx - tw - gap // 2
         K.tabs(surf, [pygame.Rect(tx0, P.y + 64, tw, th), pygame.Rect(tx0 + tw + gap, P.y + 64, tw, th)],
-               ["Tool Upgrades", "Crafting"], self.tab)
+               ["工具升级", "道具制作"], self.tab, font_factory=ui_font)
 
         row_y = P.y + self._TOP
         if self.tab == 1:
             self._draw_crafts(surf, P.x, pw, row_y)
             self._draw_footer(surf, P.x, P.y, P.h)
             return
-        f_name, f_sub, f_small = K.font(18, True), K.font(14), K.font(14, True)
+        f_name, f_sub, f_small = ui_font(18, True), ui_font(14), ui_font(14, True)
         for i, tool in enumerate(self.items):
             tier = self.p.tool_tiers.get(tool, 0)
             r = pygame.Rect(P.x + 24, row_y + i * self.TOOL_ROW, pw - 48, self.TOOL_ROW - 8)
@@ -241,16 +243,16 @@ class UpgradeMenu:
             # recipe / status on the right
             rec = next_recipe(tier)
             if rec is None:
-                K.blit_text(surf, f_small, "MAX (Iridium)", _ink(TIER_COLORS[MAX_TIER]),
+                K.blit_text(surf, f_small, "铱制 · 满级", _ink(TIER_COLORS[MAX_TIER]),
                             (r.right - 16, r.centery), align="right")
             else:
                 gold, mats = rec
                 afford = can_afford(self.g, self.p, rec)
-                parts = [f"{gold}g"] + [f"{q} {loot.label(m)}" for m, q in mats.items()]
+                parts = [f"{gold}g"] + [f"{ui_item(m, loot.label(m))} ×{q}" for m, q in mats.items()]
                 col = (64, 128, 52) if afford else K.WARN
                 K.blit_text(surf, f_small, "  +  ".join(parts), col,
                             (r.right - 16, r.y + 17), align="right")
-                K.blit_text(surf, K.font(13, True), f"-> {TIER_NAMES[tier + 1]}",
+                K.blit_text(surf, ui_font(13, True), f"→ {TIER_NAMES[tier + 1]}",
                             _ink(TIER_COLORS[tier + 1]), (r.right - 16, r.y + 37), align="right")
 
         self._draw_footer(surf, P.x, P.y, P.h)
@@ -260,18 +262,21 @@ class UpgradeMenu:
         pw = 760
         cx = px + pw // 2
         if self.msg:
-            f = K.font(15, True)
+            f = ui_font(15, True)
             K.blit_text(surf, f, K.ellipsize(f, self.msg, pw - 60), K.INK, (cx, py + ph - 52))
         K.divider(surf, cx, py + ph - 35, pw // 2 - 60, heart=False)
-        verb = "craft" if self.tab == 1 else "upgrade"
-        K.blit_text(surf, K.font(13), f"Up/Down select   -   Left/Right switch tab   -   Action {verb}"
-                    "   -   Esc / B close", K.INK_SOFT, (cx, py + ph - 20))
+        from .farmbook import keyname
+        keys = self.p.keys
+        verb = "制作" if self.tab == 1 else "升级"
+        hint = (f"{keyname(keys['up'])}/{keyname(keys['down'])} 选择 · Tab 切换页签 · "
+                f"{keyname(keys['action'])} {verb} · Esc / B 关闭")
+        K.blit_text(surf, ui_font(13), hint, K.INK_SOFT, (cx, py + ph - 20))
 
     def _draw_crafts(self, surf, px, pw, row_y):
         from . import assets
         from . import ui_kit as K
         self.flash = max(0.0, self.flash - 1 / 60)
-        f_name, f_sub, f_small = K.font(18, True), K.font(14), K.font(14, True)
+        f_name, f_sub, f_small = ui_font(18, True), ui_font(14), ui_font(14, True)
         for i, what in enumerate(self.crafts):
             c = CRAFTABLES[what]
             r = pygame.Rect(px + 24, row_y + i * self.CRAFT_ROW, pw - 48, self.CRAFT_ROW - 8)
@@ -292,17 +297,17 @@ class UpgradeMenu:
                 pass
             have = self.p.inv.count(what)
             tx = r.x + 78
-            K.blit_text(surf, f_name, f"{c['label']}  x{c['qty']}", K.INK, (tx, r.y + 17),
+            K.blit_text(surf, f_name, f"{ui_item(what, c['label'])} ×{c['qty']}", K.INK, (tx, r.y + 17),
                         align="left")
-            K.blit_text(surf, f_small, f"you have {have}", K.GOLD_TXT, (r.right - 16, r.y + 17),
+            K.blit_text(surf, f_small, f"持有 {have}", K.GOLD_TXT, (r.right - 16, r.y + 17),
                         align="right")
             K.blit_text(surf, f_sub, c["desc"], K.INK_SOFT, (tx, r.y + 38), align="left")
             rec = craft_recipe(what)
             afford = can_afford(self.g, self.p, rec)
             parts = ([f"{c['gold']}g"] if c["gold"] else []) + \
-                [f"{q} {loot.label(m)} ({self.p.inv.count(m)})" for m, q in c["mats"].items()]
+                [f"{ui_item(m, loot.label(m))} ×{q}（持有 {self.p.inv.count(m)}）" for m, q in c["mats"].items()]
             col = (64, 128, 52) if afford else K.WARN
-            K.blit_text(surf, f_small, K.ellipsize(f_small, "Needs: " + " + ".join(parts),
+            K.blit_text(surf, f_small, K.ellipsize(f_small, "需要：" + " + ".join(parts),
                                                    r.right - 16 - tx),
                         col, (tx, r.y + 59), align="left")
 

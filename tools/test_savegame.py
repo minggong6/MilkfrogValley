@@ -92,6 +92,59 @@ class FarmSaveTests(unittest.TestCase):
         self.assertTrue(loaded.quick_load())
         self.assertTrue(loaded.save_recovered)
 
+    def test_nonfinite_extension_never_enters_a_saveable_session(self):
+        game = self.g
+        base = self.main.read_bytes()
+        expected = json.loads(base)["gold"]
+        for numeric in (b"NaN", b"Infinity", b"-Infinity", b"1e999"):
+            with self.subTest(numeric=numeric):
+                self.bak.write_bytes(base)
+                raw = base[:-1] + b', "add_on": [{"number": ' + numeric + b"}]}"
+                self.main.write_bytes(raw)
+                self.assertEqual(savegame.slot_info(1)["status"], "backup")
+                self.press(pg.K_F6)
+                self.assertTrue(game.save_recovered)
+                self.assertEqual(game.gold, expected)
+                self.assertEqual(self.corrupt.read_bytes(), raw)
+                self.press(pg.K_F5)
+                self.assertEqual(self.bak.read_bytes(), base)
+                self.assertTrue(game.has_save and not game.save_error)
+
+        future = b'{"save_schema":999,"add_on":{"number":NaN}}'
+        self.main.write_bytes(future)
+        self.assertEqual(savegame.slot_info(1)["status"], "future")
+        self.press(pg.K_F6)
+        self.assertTrue(game.load_failed)
+        self.assertFalse(game._save())
+        self.assertEqual(self.main.read_bytes(), future)
+
+    def test_broken_idle_counter_cannot_crash_the_next_morning(self):
+        g = self.g
+        key = ("farm", 13, 14)
+        g.world.tilled.add(key)
+        g.tilled_idle[key] = 1
+        g.gold = 831
+        self.assertTrue(g._save())
+        good = self.main.read_bytes()
+        self.bak.write_bytes(good)
+        broken = json.loads(good)
+        broken["gold"] = 1
+        broken["tilled_idle"]["farm|13|14"] = "1"
+        raw = json.dumps(broken).encode()
+        self.main.write_bytes(raw)
+
+        preview = savegame.slot_info(1)
+        self.assertEqual((preview["status"], preview["gold"]), ("backup", 831))
+        self.assertTrue(g.quick_load())
+        self.assertTrue(g.save_recovered)
+        self.assertEqual(g.gold, 831)
+        self.assertEqual(self.corrupt.read_bytes(), raw)
+        g._revert_idle_tilled()
+        self.assertNotIn(key, g.world.tilled)
+        self.assertNotIn(key, g.tilled_idle)
+        self.assertTrue(g._save())
+        self.assertEqual(self.bak.read_bytes(), good)
+
     def test_failed_domain_load_restores_all_live_objects(self):
         g = self.g
         g.gold = 878
@@ -148,6 +201,75 @@ class FarmSaveTests(unittest.TestCase):
         self.assertTrue(boot.new_game())
         self.assertFalse(boot.load_failed)
         self.assertEqual(boot.gold, savegame.load_game()["gold"])
+
+    def test_invalid_backpack_or_ledger_recovers_before_play(self):
+        g = self.g
+        g.players[1].inv.add("wood", 13)
+        g.valley["harvest"] = 5
+        self.assertTrue(g._save())
+        good = self.main.read_bytes()
+        self.bak.write_bytes(good)
+        for field in ("inv", "harvest", "claimed"):
+            with self.subTest(field=field):
+                broken = json.loads(good)
+                if field == "inv":
+                    broken["players"][1]["inv"] = {}
+                else:
+                    broken["valley"][field] = "bad"
+                raw = json.dumps(broken).encode()
+                self.main.write_bytes(raw)
+                self.assertTrue(g.quick_load())
+                self.assertTrue(g.save_recovered)
+                self.assertEqual(g.players[1].inv.count("wood"), 13)
+                self.assertEqual(g.guest_level(), 3)
+                self.assertEqual(self.corrupt.read_bytes(), raw)
+                g.gold += 1
+                self.assertTrue(g._save())
+                self.assertEqual(self.bak.read_bytes(), good)
+
+    def test_migrate_farm_pair_independently_of_settings(self):
+        with tempfile.TemporaryDirectory() as home:
+            old, newer, dst = (Path(home, name) for name in
+                               ("NaiwaValley", "NaiwaValley-0.3", "NaiwaValley-0.4"))
+            for path in (old, newer, dst):
+                path.mkdir()
+            main, bak, settings = dst / "savegame.json", dst / "savegame.bak", dst / "settings.json"
+            (old / main.name).write_bytes(b'{"gold": 131}')
+            (old / bak.name).write_bytes(b'{"gold": 72}')
+            (newer / settings.name).write_bytes(b'{"music": 0.1}')
+            with patch.multiple(savegame, _DIR=str(dst), SAVE_PATH=str(main),
+                                BAK_PATH=str(bak), SETTINGS_PATH=str(settings)):
+                write = savegame._atomic_write
+
+                def interrupt_backup(path, raw):
+                    if path == str(bak):
+                        raise OSError("disk full")
+                    write(path, raw)
+
+                with patch.object(savegame, "_atomic_write", side_effect=interrupt_backup):
+                    savegame._migrate_once()
+                self.assertTrue(main.exists())
+                self.assertFalse(bak.exists())
+                self.assertFalse((dst / ".migrated").exists())
+                savegame._migrate_once()
+                self.assertEqual(savegame.load_game(), {"gold": 131})
+                self.assertEqual(bak.read_bytes(), (old / bak.name).read_bytes())
+                self.assertEqual(savegame.load_settings(), {"music": 0.1})
+                bak.unlink()
+                (dst / ".migrated").unlink()
+                main.write_bytes(b'{"gold": 222}')
+                savegame._migrate_once()
+                self.assertEqual(savegame.load_game(), {"gold": 222})
+                self.assertFalse(bak.exists())
+                # A backup-only 0.3 farm must not be hidden by an older primary.
+                for path in (main, settings, dst / ".migrated"):
+                    path.unlink()
+                (newer / settings.name).replace(old / settings.name)
+                (newer / bak.name).write_bytes(b'{"gold": 590}')
+                savegame._migrate_once()
+                self.assertFalse(main.exists())
+                self.assertEqual(savegame.load_game(), {"gold": 590})
+                self.assertEqual(savegame.load_settings(), {"music": 0.1})
 
     def test_migration_legacy_farm_and_future_version_lock(self):
         old = self.root.parent / "NaiwaValley-0.3" / "savegame.json"
@@ -227,6 +349,22 @@ class FarmSaveTests(unittest.TestCase):
         for text in ('{"master":"quiet"}', '{"keys":{"p1":[]}}', '[]', '{"music":NaN}'):
             Path(savegame.SETTINGS_PATH).write_text(text, encoding="utf-8")
             self.assertIsNone(savegame.load_settings())
+
+    def test_old_bindings_repair_only_shortcuts_and_conflicts(self):
+        from src.settings import P1_KEYS, P2_KEYS, DEFAULT_P1_KEYS, DEFAULT_P2_KEYS
+
+        with patch.dict(P1_KEYS, DEFAULT_P1_KEYS), patch.dict(P2_KEYS, DEFAULT_P2_KEYS):
+            self.g._apply_settings({"keys": {
+                "p1": {"prev": pg.K_2, "action": pg.K_g, "next": pg.K_m, "emote": pg.K_z,
+                       "left": 10**60, "right": -100, "down": 99999},
+                "p2": {"emote": pg.K_UNKNOWN, "up": pg.K_x, "down": pg.K_DOWN}}})
+            self.assertEqual(P1_KEYS, dict(DEFAULT_P1_KEYS, emote=pg.K_z))
+            self.assertEqual(P2_KEYS, dict(DEFAULT_P2_KEYS, up=pg.K_x))
+            # No reserved key: action clashes with P2, then falls back onto
+            # the custom 'prev' key. Neither player's valid remap should move.
+            self.g._apply_settings({"keys": {"p1": {"action": pg.K_RETURN, "prev": pg.K_SPACE}}})
+            self.assertEqual(P1_KEYS, dict(DEFAULT_P1_KEYS, emote=pg.K_z))
+            self.assertEqual(P2_KEYS, dict(DEFAULT_P2_KEYS, up=pg.K_x))
 
 
 if __name__ == "__main__":

@@ -32,6 +32,9 @@ def main():
     def hit(action):
         return next(row["hit"].center for row in menu.layout() if row.get("action") == action)
 
+    def focused():
+        return menu.layout()[menu.sel].get("action")
+
     def small_layout():
         # SDL SCALED keeps a logical 1280x720 canvas. Test projected hit areas
         # at a narrow 16:9 size without changing the game display mode.
@@ -59,7 +62,53 @@ def main():
     assert game.skin(0) == 0
     print("PASS  title, both character reactions, swaps and controls guide")
 
-    click(hit("settings"))
+    canvas = game.screen.get_size()
+    window = pg.display.get_window_size()
+    mode = pg.display.set_mode
+    click(hit("fullscreen"))
+    assert game.fullscreen and pg.display.is_fullscreen()
+    assert game.screen.get_size() == canvas and pg.display.get_window_size() in pg.display.get_desktop_sizes()
+    assert savegame.load_settings()["fullscreen"] is True
+    small_layout()
+    key(pg.K_F11)
+    assert not game.fullscreen and not pg.display.is_fullscreen()
+    assert pg.display.get_window_size() == window and game.screen.get_size() == canvas
+    assert savegame.load_settings()["fullscreen"] is False
+
+    def reject_fullscreen(size, flags=0):
+        if flags & pg.FULLSCREEN:
+            raise pg.error("simulated display driver rejection")
+        return mode(size, flags)
+
+    with patch.object(pg.display, "set_mode", side_effect=reject_fullscreen):
+        click(hit("fullscreen"))
+    assert not game.fullscreen and "无法切换全屏" in menu.notice
+    assert savegame.load_settings()["fullscreen"] is False
+
+    # Startup must not replace saved rebinding data while restoring the mode.
+    saved = savegame.load_settings()
+    saved["fullscreen"] = True
+    saved["keys"]["p1"]["up"] = pg.K_z
+    assert savegame.save_settings(saved)
+    game._apply_settings(saved)
+    assert game.fullscreen and P1_KEYS["up"] == pg.K_z
+    assert savegame.load_settings() == saved
+    P1_KEYS.update(DEFAULT_P1_KEYS)
+    click(hit("fullscreen"))
+    assert not game.fullscreen
+    print("PASS  fullscreen button, F11, window restoration, driver failure and saved controls")
+
+    # Pygame CE repeats physical KEYDOWNs without a repeat flag. Holding
+    # Enter across the transition must not toggle the first settings row.
+    send(pg.MOUSEMOTION, pos=hit("settings"))
+    with patch.object(game, "toggle_fullscreen") as fullscreen:
+        for _ in range(3):
+            send(pg.KEYDOWN, key=pg.K_RETURN, scancode=40, mod=0, unicode="\r")
+        assert menu.page == "settings"
+        fullscreen.assert_not_called()
+        send(pg.KEYUP, key=pg.K_RETURN, scancode=40)
+        key(pg.K_RETURN)
+        fullscreen.assert_called_once()
     small_layout()
     row = menu.layout()[1]
     before = game.audio.master
@@ -80,28 +129,100 @@ def main():
     click(track.center)
     send(pg.WINDOWFOCUSLOST)
     assert not menu.dragging and abs(savegame.load_settings()["master"] - 0.5) < 0.01
+    click(track.center)
+    send(pg.MOUSEBUTTONUP, button=1, pos=track.midleft)
+    assert not menu.dragging and savegame.load_settings()["master"] == 0
+    with patch.object(game, "save_settings", return_value=False):
+        key(pg.K_RIGHT)
+        assert menu.settings_error and savegame.load_settings()["master"] == 0
+    key(pg.K_RIGHT)
+    assert not menu.settings_error and abs(savegame.load_settings()["master"] - 0.1) < 1e-6
     print("PASS  slider bounds, keyboard, drag write coalescing and lost focus")
 
     click(hit("controls"))
     small_layout()
-    key(pg.K_RIGHT)
-    assert menu.sel == len(KEY_ACTIONS)
-    key(pg.K_LEFT)
+    count = len(KEY_ACTIONS)
+    for side in range(2):
+        for i in range(count + 1):
+            expected = side * count + i if i < count else 2 * count + side
+            assert menu.sel == expected
+            key(pg.K_DOWN)
+        assert menu.sel == side * count
+        key(pg.K_UP)
+        assert menu.sel == 2 * count + side
+        key(pg.K_DOWN)
+        key(pg.K_RIGHT if side == 0 else pg.K_LEFT)
+    assert menu.sel == 0
+    # Clicking the label, not just the keycap, starts capture.
+    first = menu.layout()[0]["hit"]
+    click((first.x + 15, first.centery))
+    assert menu.binding
+    key(pg.K_ESCAPE)
+    assert not menu.binding and menu.page == "controls"
     key(pg.K_RETURN)
     key(P2_KEYS["up"])
     assert menu.binding and P1_KEYS == DEFAULT_P1_KEYS
     key(pg.K_F5)
     assert menu.binding and P1_KEYS == DEFAULT_P1_KEYS
+    with patch.object(game, "toggle_fullscreen") as fullscreen:
+        key(pg.K_F11)
+        fullscreen.assert_not_called()
+        assert menu.binding and "F11" in menu.bind_msg
+    send(pg.WINDOWFOCUSLOST)
+    assert not menu.binding
+    key(pg.K_RETURN)
     key(pg.K_z)
     assert not menu.binding and savegame.load_settings()["keys"]["p1"]["up"] == pg.K_z
-    click(hit("resetkeys"))
-    assert P1_KEYS == DEFAULT_P1_KEYS
+    assert menu.changed_bindings() == (1, 0)
+    custom = savegame.load_settings()
+    with patch.object(game, "save_settings", wraps=game.save_settings) as persist:
+        opener = hit("resetkeys")
+        click(opener)
+        assert menu.page == "reset_confirm" and focused() == "cancel_reset"
+        small_layout()
+        click(opener)  # a double click must not confirm
+        assert focused() == "cancel_reset"
+        key(pg.K_RETURN)
+        assert menu.page == "controls" and focused() == "resetkeys"
+        key(pg.K_RETURN)
+        key(pg.K_RIGHT)
+        key(pg.K_ESCAPE)
+        assert menu.page == "controls" and focused() == "resetkeys"
+        assert P1_KEYS["up"] == pg.K_z and savegame.load_settings() == custom
+        persist.assert_not_called()
+        # Held Enter must not cross from controls into the confirmation.
+        for _ in range(3):
+            send(pg.KEYDOWN, key=pg.K_RETURN, scancode=40, mod=0, unicode="")
+        assert menu.page == "reset_confirm" and focused() == "cancel_reset"
+        send(pg.KEYUP, key=pg.K_RETURN, scancode=40)
+        key(pg.K_RIGHT)
+        key(pg.K_KP_ENTER)
+        assert menu.page == "controls" and focused() == "resetkeys"
+        assert P1_KEYS == DEFAULT_P1_KEYS and savegame.load_settings()["keys"]["p1"] == DEFAULT_P1_KEYS
+        click(hit("resetkeys"))
+        assert menu.page == "controls" and menu.changed_bindings() == (0, 0)
+        persist.assert_called_once()
+    print("PASS  both focus columns, label hit areas, repeated Enter, safe reset and no-op")
+    click(menu.layout()[0]["hit"].center)
+    assert menu.binding
+    click(hit("back"))
+    assert not menu.binding
+    assert menu.page == "settings" and focused() == "controls"
+    key(pg.K_RETURN)
     key(pg.K_ESCAPE)
-    assert menu.page == "settings"
+    assert menu.page == "settings" and focused() == "controls"
     key(pg.K_ESCAPE)
+    assert menu.page == "main" and focused() == "settings"
+    click(hit("settings"))
+    click(hit("back"))
+    assert menu.page == "main" and focused() == "settings"
     print("PASS  dual-player rebinding, collisions, reserved keys, restore defaults")
 
-    click(hit("online"))
+    with patch("src.net.transport.local_ip", return_value="127.0.0.1") as ip:
+        click(hit("online"))
+        for _ in range(10):
+            game.draw()
+        ip.assert_called_once()
     small_layout()
     click(hit("editip"))
     assert game._text_input
@@ -112,6 +233,22 @@ def main():
         connect.assert_called_once_with("127.0.0.1")
     assert menu.page == "main" and not menu.editing_ip
     assert not game._text_input
+    from src.net import PORT
+    with patch("src.net.transport.local_ip", return_value="127.0.0.1"):
+        click(hit("online"))
+    with patch.object(game, "start_client") as connect:
+        menu.ip_text = "127.0.0.256"
+        click(hit("join"))
+        assert menu.page == "online" and menu.ip_error and menu.editing_ip
+        assert menu.layout()[menu.sel]["kind"] == "ipfield"
+        key(pg.K_BACKSPACE)
+        assert not menu.ip_error
+        menu.ip_text = "127.0.0.1:9999"
+        key(pg.K_RETURN)
+        connect.assert_not_called()
+        menu.ip_text = f"127.0.0.1:{PORT}"
+        key(pg.K_RETURN)
+        connect.assert_called_once_with("127.0.0.1")
     print("PASS  LAN text entry and return to main menu (network connection mocked)")
 
     key(pg.K_RETURN)
@@ -151,7 +288,15 @@ def main():
     key(pg.K_F6)
     assert menu.page == "reload"
     key(pg.K_RETURN)
-    assert menu.page == "main" and game.gold == 359
+    assert menu.page == "main" and game.gold == 359 and focused() == "reload"
+    key(pg.K_LEFT)
+    assert focused() == "save"
+    key(pg.K_DOWN)
+    assert focused() == "new"
+    key(pg.K_RIGHT)
+    assert focused() == "dance"
+    key(pg.K_UP)
+    assert focused() == "reload"
     reload_pos = hit("reload")
     click(reload_pos)
     click(reload_pos)
@@ -163,13 +308,20 @@ def main():
     click((3, 3))
     assert menu.page == "confirm"
     click(CANCEL.center)
-    assert menu.page == "main" and game.gold == 358
+    assert menu.page == "main" and game.gold == 358 and focused() == "new"
     click(hit("new"))
     key(pg.K_y)
     assert game.state == "play" and game.gold != 358
     print("PASS  play, ESC pause, manual save, guarded reload and new farm")
 
     key(pg.K_ESCAPE)
+    game.net_mode = "client"
+    with patch.object(game, "_net_client_step") as network:
+        before = menu.t
+        game.step(harness.DT)
+        network.assert_called_once_with(harness.DT)
+        assert abs(menu.t - before - harness.DT) < 1e-8
+    game.net_mode = None
     with patch.object(game, "_save") as write, patch.object(game, "quick_load") as read:
         for mode in ("host", "client"):
             game.net_mode = mode

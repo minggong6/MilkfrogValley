@@ -5,6 +5,7 @@ highlight), plus text helpers that keep labels optically centred.
 Common panels use the same pixel-art frames as the farm and title screen.
 """
 import math
+import unicodedata
 import pygame
 from . import wood
 
@@ -94,30 +95,90 @@ def outlined(fnt, text, color, outline=(40, 24, 30), px=2):
     return s
 
 
+# Punctuation should stay with the surrounding word where space permits.
+_NO_LINE_START = frozenset("\u3001\u3002\uff0c\uff0e\uff01\uff1f\uff1a\uff1b\u3009\u300b\u300d\u300f\u3011\uff09\uff3d\u2026")
+_NO_LINE_END = frozenset("\u3008\u300a\u300c\u300e\u3010\uff08\uff3b")
+
+
+def _text_units(text):
+    """Keep combining accents and variation selectors attached to their base."""
+    units = []
+    for ch in text:
+        if units and (unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me")
+                      or ch == "\u200d" or units[-1].endswith("\u200d")):
+            units[-1] += ch
+        else:
+            units.append(ch)
+    return units
+
+
+def _fit_prefix(fnt, units, maxw, tail=""):
+    lo, hi = 0, len(units)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fnt.size("".join(units[:mid]) + tail)[0] <= maxw:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def _break_word(fnt, word, maxw):
+    units = _text_units(word)
+    at = 0
+    while at < len(units):
+        width = max(1, _fit_prefix(fnt, units[at:], maxw))
+        end = at + width
+        if end < len(units):
+            while end > at + 1 and (units[end][0] in _NO_LINE_START
+                                    or units[end - 1][0] in _NO_LINE_END):
+                end -= 1
+        yield "".join(units[at:end])
+        at = end
+
+
 def wrap(fnt, text, maxw):
-    """Greedy word wrap -> list of lines that each fit ``maxw`` px."""
+    """Measured wrap: preserve whole words where possible and break long tokens.
+
+    A single grapheme wider than the box remains intact. Other lines fit the
+    given width; explicit newlines and empty paragraphs remain intact.
+    """
+    if maxw <= 0:
+        return ["" for _ in str(text).split("\n")]
     out = []
     for para in str(text).split("\n"):
-        words = para.split(" ")
         cur = ""
-        for w in words:
-            trial = w if not cur else cur + " " + w
-            if fnt.size(trial)[0] <= maxw or not cur:
+        for word in para.split(" "):
+            trial = word if not cur else cur + " " + word
+            if fnt.size(trial)[0] <= maxw:
                 cur = trial
-            else:
+                continue
+            if cur:
                 out.append(cur)
-                cur = w
+            if fnt.size(word)[0] <= maxw:
+                cur = word
+            else:
+                parts = list(_break_word(fnt, word, maxw))
+                out.extend(parts[:-1])
+                cur = parts[-1]
         out.append(cur)
     return out
 
 
 def ellipsize(fnt, text, maxw):
-    """Trim ``text`` with '...' so it fits ``maxw`` px."""
+    """Trim to measured width without splitting an accent or overflowing."""
+    if maxw <= 0:
+        return ""
     if fnt.size(text)[0] <= maxw:
         return text
-    while text and fnt.size(text + "...")[0] > maxw:
-        text = text[:-1]
-    return text.rstrip() + "..."
+    tail = "..." if text.isascii() else "\u2026"
+    while tail and fnt.size(tail)[0] > maxw:
+        tail = tail[:-1]
+    if not tail:
+        return ""
+    units = _text_units(text)
+    count = _fit_prefix(fnt, units, maxw, tail)
+    return "".join(units[:count]).rstrip() + tail
 
 
 # ---- surfaces -------------------------------------------------------------
@@ -222,7 +283,7 @@ def button(surf, rect, label, selected=False, fnt=None, t=0.0):
     return rect
 
 
-def tabs(surf, rects, labels, active, fnt_sizes=(16, 14, 13, 12, 11, 10), t=0.0):
+def tabs(surf, rects, labels, active, fnt_sizes=(16, 14, 13, 12, 11, 10), t=0.0, *, font_factory=font):
     """A row of parchment tabs; each label shrinks to fit its own tab (and is
     ellipsized as a last resort) so labels never spill into a neighbour."""
     for i, (r, lab) in enumerate(zip(rects, labels)):
@@ -230,7 +291,11 @@ def tabs(surf, rects, labels, active, fnt_sizes=(16, 14, 13, 12, 11, 10), t=0.0)
         on = i == active
         wood.bevel(surf,r,WOOD)
         wood.bevel(surf,r.inflate(-4,-4),HILITE if on else WELL)
-        f = fit_font(lab, r.w - 10, fnt_sizes, bold=True)
+        f = font_factory(fnt_sizes[-1], True)
+        for size in fnt_sizes:
+            f = font_factory(size, True)
+            if f.size(lab)[0] <= r.w - 10:
+                break
         blit_text(surf, f, ellipsize(f, lab, r.w - 8), INK if on else INK_SOFT, r.center)
 
 

@@ -32,6 +32,9 @@ ZIP_SKIP_NAMES = {".git", "__pycache__", ".version", "savegame.json", "savegame.
                   "savegame.tmp", "savegame.corrupt", "savegame_error.txt",
                   "settings.json", ".migrated", "Anniversary-Surprise.zip", ZIP_NAME,
                   "push_update.bat", "setup_github.bat", "SETUP_GITHUB.txt"}
+ZIP_SKIP_NAMES.add("last_slot.json")
+ZIP_SKIP_NAMES.update(f"savegame-{n}{suffix}" for n in (2, 3)
+                      for suffix in (".json", ".bak", ".corrupt", "_error.txt"))
 ZIP_SKIP_EXTS = (".pyc", ".mov")                    # .mov: the page uses the .mp4 copies
 
 

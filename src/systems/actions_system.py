@@ -18,6 +18,7 @@ mixin (see systems/hooks.py); it is picked up automatically.
 from ..settings import (TILE, MAX_ENERGY, TOOL_ENERGY, AREA_FARM, AREA_TOWN,
                         AREA_MINE, AREA_HOME, AREA_FOREST, AREA_TEMPLE, AREA_COOP,
                         AREA_BEACH)
+from ..local_text import animal_name, item_name as ui_item
 from ..world import GRASS, GRASS2, PATH, DIRT
 from ..crops import Crop, CROPS
 from .. import farming
@@ -387,7 +388,7 @@ class ActionsMixin:
             return True
         pend[idx] = now
         self.audio.play("ui_move")
-        self.ui.log(f"{p.name}: sleep and end the day? Press again to sleep.")
+        self.ui.log(f"{p.name}，要结束今天吗？再按一次确认睡觉。")
         return False
 
     def player_action(self, idx):
@@ -484,13 +485,13 @@ class ActionsMixin:
                         an.friend = min(250, an.friend + 8)
                         self.parts.sparkle(an.x, an.y - 8, n=8, color=(255, 230, 160))
                         self.audio.play("harvest")
-                        self.ui.log(f"Collected {an.produce} from the {an.label}!")
+                        self.ui.log(f"已从{animal_name(an.kind, an.label)}身上收取{ui_item(an.produce)}。")
                         self.emit("animal_product", p=p, item=an.produce)
                     else:
                         an.friend = min(250, an.friend + 4)
                         self.parts.sparkle(an.x, an.y - 6, n=4, color=(235, 150, 170))
                         self.parts.heart_float(an.x, an.y - 14)
-                        self.ui.log(f"You pet the {an.label}.")
+                        self.ui.log(f"你摸了摸{animal_name(an.kind, an.label)}。")
                         self.emit("animal_petted", p=p, animal=an.kind)
                     return
 
@@ -581,12 +582,12 @@ class ActionsMixin:
         if area.name == AREA_MINE and area.ladder and \
                 abs(pgx - area.ladder[0]) <= 1 and abs(pgy - area.ladder[1]) <= 1:
             if any(getattr(m, "boss", False) for m in self.monsters):
-                self.ui.log("A boss guards the way down — defeat it first!")
+                self.ui.log("首领挡住了入口，击败它才能继续往下。")
                 self.audio.play("ui_move")
                 return
             self.world.regen_mine(self.world.mine_level + 1)
             self.warp(AREA_MINE, (5, 3))
-            self.ui.log(f"Descended to mine level {self.world.mine_level}!")
+            self.ui.log(f"已到达矿洞第 {self.world.mine_level} 层。")
             self.emit("mine_depth", level=self.world.mine_level)
             return
 
@@ -611,16 +612,18 @@ class ActionsMixin:
             wx = tgt[0] * TILE + TILE / 2
             label_y = tgt[1] * TILE
             if res["flag"] == "lucky":
-                self._popup(wx, label_y, "LUCKY x2!", (255, 224, 120))
+                self._popup(wx, label_y, "好运 ×2", (255, 224, 120))
                 sb = getattr(self.parts, "star_burst", None)
                 if sb:
                     sb(wx, tgt[1] * TILE + TILE / 3, (255, 224, 120), n=8)
             elif res["flag"] == "unlucky":
-                self._popup(wx, label_y, "Spoiled!", (180, 130, 210))
+                self._popup(wx, label_y, "坏运气！", (180, 130, 210))
             self.parts.sparkle(wx, tgt[1] * TILE + TILE / 2, color=res["color"])
             self.audio.play("harvest")
             self._grant_xp(p, "farming", SKILL_XP["harvest"])
-            self.ui.log(f"Harvested {name}!{note}" if qty else f"The {name}{note}")
+            note = {"lucky": "，丰收翻倍！", "unlucky": "没能收成。"}.get(res["flag"], "")
+            label = ui_item(name)
+            self.ui.log(f"收获{label} ×{qty}{note or '。'}" if qty else f"{label}{note}")
             return
 
         # 5b) domain hooks that sit just above the tool fallthrough
@@ -652,8 +655,8 @@ class ActionsMixin:
                 p.trigger_item_use(name, "drink" if drink else "eat", 0.75)
                 self.parts.sparkle(p.x, p.y - 8, n=8, color=(255, 210, 150))
                 self.audio.play("harvest")
-                verb = "drank" if drink else "ate"
-                self.ui.log(f"{p.name} {verb} {f['label']} (+{f['energy']} energy)")
+                verb = "喝了" if drink else "吃了"
+                self.ui.log(f"{p.name}{verb}{ui_item(name, f['label'])}（体力 +{f['energy']}）")
                 return
             if name in ("sprinkler", "sprinkler2"):      # place a sprinkler on the farm
                 if area.name == AREA_FARM and area.tile(tgx, tgy) in (GRASS, GRASS2, DIRT, PATH) \
@@ -664,11 +667,11 @@ class ActionsMixin:
                     self.parts.sparkle(tgx * TILE + TILE / 2, tgy * TILE + TILE / 2,
                                        n=6, color=(150, 200, 235))
                     self.audio.play("ui_select")
-                    self.ui.log("Placed a premium sprinkler (waters the 3x3 around it)."
+                    self.ui.log("已放置高级洒水器，可浇灌周围 3 × 3 的土地。"
                                 if name == "sprinkler2" else
-                                "Placed a sprinkler (waters nearby soil each morning).")
+                                "已放置洒水器，将在每天清晨浇灌附近的土地。")
                 else:
-                    self.ui.log("Place a sprinkler on open farm ground.")
+                    self.ui.log("请把洒水器放到农场空地上。")
                 return
             if name == "loofah_soup" and p.inv.remove(name):
                 p.energy = MAX_ENERGY
@@ -689,9 +692,9 @@ class ActionsMixin:
                     self.audio.play("plant")
                     self.emit("crop_planted", p=p, crop=crop_name)
                 elif status == "wrong_season":
-                    self.ui.log(f"{crop_name} can't grow in {self.time.season}.")
+                    self.ui.log(f"{ui_item(crop_name)}不适合在这个季节种植。")
                 else:
-                    self.ui.log("Need tilled, empty soil here.")
+                    self.ui.log("请在已翻好、尚未播种的土地上播种。")
                 return
             p.trigger_item_use(name, "generic", 0.4)   # plain materials: little raise
             return
@@ -754,7 +757,7 @@ class ActionsMixin:
                 self.parts.dust(cx, cy, n=6)
                 self.audio.play("till")
                 self.add_shake(1)
-                self.ui.log("Pulled up the crop." if had_crop else "Filled the soil back in.")
+                self.ui.log("已拔除作物。" if had_crop else "已填平土地。")
         elif name == "axe":
             if tgt in area.trees:
                 felled = area.chop_tree(tgt)
@@ -784,7 +787,7 @@ class ActionsMixin:
                         pt(cx + _r.uniform(-16, 16), cy - TILE * 0.9 + _r.uniform(-10, 10),
                            _r.choice(leaves), vx=_r.uniform(-40, 40), vy=_r.uniform(-30, 10))
                 self._grant_xp(p, "foraging", SKILL_XP["chop"])
-                self.ui.log(f"Chopped wood (+{amount}).")
+                self.ui.log(f"砍伐完成，木材 +{amount}。")
                 self.emit("tree_chopped", p=p, area=area.name)
         elif name == "sword":
             self.sword_attack(p)
@@ -813,4 +816,4 @@ class ActionsMixin:
                         self._land_fish(p, caught, cx, cy)
                 self.ui.log(st.message)
             else:
-                self.ui.log("Face the water to fish.")
+                self.ui.log("面向水面才能垂钓。")

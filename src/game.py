@@ -9,6 +9,7 @@ few shared helpers (``_grant_xp``, ``_popup``, ``add_shake``). See
 ``docs/ARCHITECTURE.md`` for the ownership map.
 """
 import math
+import os
 import random
 import pygame
 from .settings import (TILE, SCREEN_W, SCREEN_H, FPS, TITLE, MAX_ENERGY,
@@ -74,6 +75,7 @@ DEFAULT_LOOK = [
 ]
 
 
+from .input_state import MovementInput
 from .valley import ValleyMixin
 from .villagers import VillagerMixin
 from .dance import DanceMixin
@@ -90,6 +92,10 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
     """The game controller. Behaviour is supplied by the system mixins above;
     only lifecycle/loop/glue lives directly on this class."""
 
+    @staticmethod
+    def default_looks():
+        return [dict(look) for look in DEFAULT_LOOK]
+
     def __init__(self):
         pygame.init()
         try:
@@ -98,16 +104,24 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             pass
         self.fullscreen = False
         self.screen = None
-        self._apply_display()
+        self._display_window = None
+        try:
+            self._apply_display()
+        except pygame.error:
+            self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+            self.fullscreen = pygame.display.is_fullscreen()
         self.clock = pygame.time.Clock()
         self.running = True
+        self._exit_handled = False
+        self.movement = MovementInput()
+        self._text_input_enabled = None
         self.started = False
         self.load_failed = False   # set if a save couldn't load -> never overwrite it
         self.state = "menu"        # menu, play, shop, dialogue, sleep
         self._net_init_fields()    # net=None until a LAN host/join is started
         self.audio = Audio()
         self.init_presentation()
-        self.look = [dict(DEFAULT_LOOK[0]), dict(DEFAULT_LOOK[1])]
+        self.look = self.default_looks()
         self.reset()
         self.menu = Menu(self)
         self.build = BuildMode(self)
@@ -132,24 +146,60 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 pass
         self.audio.start_music()
 
-    def _apply_display(self):
-        flags = pygame.SCALED
-        if self.fullscreen:
-            flags |= pygame.FULLSCREEN
-        try:
-            self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), flags)
-        except Exception:
-            self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
-        # SDL enables text input by default on desktop. A new window may
-        # have a new IME context, including after toggling fullscreen.
-        pygame.key.stop_text_input()
-        self._text_input = False
+    def _apply_display(self, fullscreen=False):
+        # SCALED keeps the logical canvas and mouse coordinates at 1280×720.
+        # RESIZABLE also enables the native maximize/restore caption button.
+        size = (SCREEN_W, SCREEN_H)
+        if self._display_window is not None:
+            # On Windows another set_mode resets the client size even while
+            # maximized. Switch the existing SDL window in place instead.
+            if fullscreen:
+                self._display_window.set_fullscreen(desktop=True)
+            else:
+                self._display_window.set_windowed()
+        elif (not fullscreen and pygame.display.get_driver() == "windows"
+              and hasattr(pygame.Window, "from_display_module")):
+            # pygame-ce uses this hint for fractional rather than integer
+            # scaling. Keep the canvas and the mouse hit areas in lockstep.
+            os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
+            flags = pygame.SCALED | pygame.RESIZABLE | pygame.HIDDEN
+            self.screen = pygame.display.set_mode(size, flags)
+            window = pygame.Window.from_display_module()
+            window.minimum_size = (SCREEN_W // 2, SCREEN_H // 2)
+            window.size = tuple(min(a, b) for a, b in zip(size, window.size))
+            window.position = pygame.WINDOWPOS_CENTERED
+            window.show()
+            self._display_window = window
+        else:
+            flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
+            self.screen = pygame.display.set_mode(size, flags)
+        self.fullscreen = pygame.display.is_fullscreen()
+        if self.fullscreen != fullscreen:
+            raise pygame.error("Display mode did not change")
 
-    def toggle_fullscreen(self):
-        self.fullscreen = not self.fullscreen
-        self._apply_display()
-        if getattr(self, "audio", None):
-            self.save_settings()
+    def toggle_fullscreen(self, *, persist=True):
+        previous = pygame.display.is_fullscreen()
+        try:
+            self._apply_display(not previous)
+        except pygame.error:
+            # Never claim success or persist a mode the driver rejected.
+            try:
+                self._apply_display(previous)
+            except pygame.error:
+                self._display_window = None
+                self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+                self.fullscreen = pygame.display.is_fullscreen()
+            self._display_notice("无法切换全屏，请使用当前显示模式。")
+            return False
+        if persist and self.save_settings() is False:
+            self._display_notice("显示模式已切换，但未能保存设置。")
+        return True
+
+    def _display_notice(self, message):
+        if self.state == "menu":
+            self.menu._notice(message)
+        else:
+            self.ui.log(message)
 
     def begin_play(self):
         self.started = True
@@ -158,8 +208,25 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         if getattr(self, "audio", None):
             self.audio.play_area(self.world.current)
 
-    def new_game(self):
-        return self._new_farm(self.look)
+    def new_game(self, *, require_empty=False):
+        return self._new_farm(self.look, require_empty=require_empty)
+
+    def open_profiles(self):
+        from .profile_editor import ProfileEditor
+        from .title_valley import can_use_slots
+        if not can_use_slots(self) or self.load_failed:
+            self.menu._notice("此农场当前受保护，暂不能修改玩家。")
+            return False
+        self.profiles = ProfileEditor(self)
+        self.state = "profiles"
+        self._set_text_input()
+        return True
+
+    def _state_event_profiles(self, event):
+        self.profiles.handle_event(event)
+
+    def _state_update_profiles(self, dt):
+        self.profiles.t += dt
 
     def open_creator(self):
         self.creator.load(self.look)
@@ -180,8 +247,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self.audio.play("levelup")
             self.add_shake(4)
             self.parts.sparkle(p.x, p.y - 8, n=16, color=(180, 240, 170))
-            self.ui.log(f"{p.name}: {SKILL_LABEL[sk]} Lv {lv}!")
-            self._popup(p.x, p.y - 10, f"{SKILL_LABEL[sk]} Lv{lv}!", (150, 235, 150))
+            self.ui.log(f"{p.name}的{SKILL_LABEL[sk]}升到 {lv} 级！")
+            self._popup(p.x, p.y - 10, f"{SKILL_LABEL[sk]} {lv} 级！", (150, 235, 150))
 
     def _count_all(self, item):
         """Total of an item held across BOTH players' inventories."""
@@ -229,6 +296,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.craft = None          # active workbench UpgradeMenu (state == "craft")
         self.quest = None          # active QuestMenu (state == "quest")
         self.active_quests = []    # accepted fetch quests
+        self.quest_watch = None    # local HUD metadata, never a second quest
         self.quest_offers = [quests.generate() for _ in range(3)]
         self.npc_gifted_today = set()   # NPC names that already gave a talk-reward today
         self.cook = None           # active CookingMenu (state == "cook")
@@ -385,14 +453,25 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             dt = self.clock.tick(FPS) / 1000.0
             dt = min(dt, 0.05)
             self.handle_events()
+            if not self.running:
+                break
             self.step(dt)
             self.draw()
         self.net_stop()
-        self._save()
+        if not self._exit_handled:
+            self._save()
         pygame.quit()
 
     def step(self, dt):
         """One frame of simulation (everything but input events and drawing)."""
+        if self.menu.exit_prompt is not None:
+            if self.net_mode == "client":
+                self._net_client_step(dt)
+            elif self.net_mode == "host" and self.net:
+                self._net_host_ingest()
+                self._net_host_overlay_step(dt)
+                self._net_host_broadcast(dt)
+            return
         if self.meme.active:
             self.meme.update(dt)
             self.finish_clip()
@@ -403,6 +482,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self._iris_tick(dt)
         if self.net_mode == "client":
             self._net_client_step(dt)        # render-only: send input, apply state
+            if self.state == "menu":
+                self.menu.update(dt)         # keep local pause-screen animations alive
         elif self.state == "play":
             self.update(dt)
         elif self.state == "menu":
@@ -429,43 +510,63 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self._ctx_rest_tasks()           # sleep etc. (nobody parked here)
 
     # ---------- events ----------
-    def _sync_text_input(self, *, force=False):
-        # Shift can switch the Chinese IME into composition mode. Keep it
-        # out of gameplay so letters and Space remain game controls.
-        editing = (
-            (self.state == "menu" and self.menu.editing_ip)
-            or (self.state == "create" and self.creator.focus is not None)
-            or (self.state == "cattower"
-                and getattr(getattr(self, "cat_card", None), "naming", None) is not None)
-        )
-        if force or editing != self._text_input:
-            if editing:
-                pygame.key.start_text_input()
-            else:
-                pygame.key.stop_text_input()
-            self._text_input = editing
+    def _set_text_input(self):
+        # IME captures navigation/confirmation keys when text input is active.
+        # Enable it only for editable fields, not keyboard-driven game panels.
+        state = self.state
+        if getattr(getattr(self, "menu", None), "exit_prompt", None) is not None:
+            enabled = False
+        elif state == "profiles":
+            enabled = getattr(getattr(self, "profiles", None), "focus", None) is not None
+        elif state == "create":
+            enabled = getattr(self.creator, "focus", None) is not None
+        elif state == "menu":
+            enabled = bool(getattr(self.menu, "editing_ip", False))
+        elif state == "cattower":
+            enabled = getattr(getattr(self, "cat_card", None), "naming", None) is not None
+        else:
+            enabled = False
+        if self._text_input_enabled != enabled:
+            (pygame.key.start_text_input if enabled else pygame.key.stop_text_input)()
+            self._text_input_enabled = enabled
+            self._text_input = enabled
 
     def handle_events(self):
         from .farm_hud import MAP_BUTTON
-        self._sync_text_input()
         # Key-repeat: enable hold-to-scroll only in menu/overlay states (they consume
         # KEYDOWN via on_keydown / handle_event). Off during play, so actions and F11
         # fire once per physical press; player movement uses key.get_pressed() polling
         # and is unaffected either way. Only call set_repeat on a mode CHANGE -- calling
         # it every frame would keep resetting the repeat timer and repeats would never fire.
-        overlay = (self.state in ("menu", "create", "shop", "dialogue", "quest",
+        overlay = (self.state in ("menu", "create", "shop", "quest",
                                   "cook", "craft", "storage", "build", "inventory")
                    or self._custom_state("event") is not None)
-        want = (260, 60) if overlay and self.state not in ("dance", "valley", "village", "guest", "showcase") and not self.meme.active else None       # (delay ms, interval ms)
+        single_press = self.state in ("dance", "valley", "village", "guest", "showcase", "dialogue")
+        want = (260, 60) if overlay and not single_press and not self.meme.active else None
         if getattr(self, "_kr", 0) != want:
             self._kr = want
             pygame.key.set_repeat(*want) if want else pygame.key.set_repeat()
+        self._set_text_input()
+        from .systems.net_system import CLIENT_KEYS
         for e in pygame.event.get():
             if e.type == pygame.WINDOWFOCUSGAINED:
-                self._sync_text_input(force=True)
+                self._text_input_enabled = None
+                self._set_text_input()
+            if not self.running:
+                break
+            active = self.state == "play" and not self.meme.active and self.menu.exit_prompt is None
+            if not active:
+                self.movement.held.clear()
+            bindings = (CLIENT_KEYS,) if self.net_mode == "client" else (P1_KEYS, P2_KEYS)
+            self.movement.handle(e, active, bindings)
+            if self.menu.block_repeat(e):
+                continue
             if e.type == pygame.QUIT:
-                self.running = False
-            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
+                self.menu.request_exit()
+            elif self.menu.exit_prompt is not None:
+                self.menu.exit_prompt.handle_event(e)
+            elif (e.type == pygame.KEYDOWN and e.key == pygame.K_F11
+                  and not (self.state == "menu" and self.menu.binding)):
                 self.toggle_fullscreen()
             elif self.meme.active:
                 self.meme.handle_event(e)
@@ -482,7 +583,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             elif (self.state == "play" and not self.net_mode and
                   e.type == pygame.MOUSEBUTTONDOWN and e.button == 1):
                 from .farm_hud import click_hotbar
-                if not click_hotbar(self, e.pos):
+                if self.screen.get_rect().collidepoint(e.pos) and not click_hotbar(self, e.pos):
                     self.player_action(0)
             elif self.state == "menu":
                 self.menu.handle_event(e)
@@ -509,7 +610,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                         self._client_capture_key(e.key)   # relay action/cycle to host
                 else:
                     self.on_keydown(e.key)
-        self._sync_text_input()
+        if self.state != "play" or self.meme.active or self.menu.exit_prompt is not None:
+            self.movement.held.clear()
+        self._set_text_input()
 
     def on_keydown(self, key):
         # menu states route keys to their overlay object. If the object is
@@ -584,7 +687,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 from .inventory_screen import InventoryScreen
                 self.inv_screen = InventoryScreen(self, player_index=pi)
             except Exception:
-                self.ui.log("Inventory screen unavailable.")
+                self.ui.log("背包界面暂不可用。")
                 return
         self.inv_screen.pi = pi
         self.state = "inventory"
@@ -653,10 +756,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.time.update(dt)
         if self.time.new_day_flag and (self.time.day, self.time.season_idx) != prev_day:
             # passed out at 2am (not via bed)
-            names = " & ".join(p.name for p in self.players)
+            names = "和".join(p.name for p in self.players)
             self.on_new_day()
-            self.ui.log(f"{names} stayed up too late and passed out... "
-                        f"(only 55% energy - sleep in bed before 2 AM)")
+            self.ui.log(f"{names}熬夜累倒了，体力只剩 55%。请在凌晨 2 点前上床。")
             self.state = "sleep"
             self.sleep_timer = 1.4
             return
@@ -718,7 +820,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     hy = anniv[1] * TILE
                     self.parts.heart_float(hx + random.uniform(-7, 7), hy - TILE * 0.15)
 
-        pressed = pygame.key.get_pressed()
+        pressed = self.movement.sample()
         area = self.world.area
         inputs = self._player_inputs(pressed)   # online host drives P2 from the client
         from .settings import P1_KEYS, P2_KEYS, AREA_HOME as _HOME
@@ -853,7 +955,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     self.warp_player(i, AREA_FARM, (12, 12))
                 else:
                     self.warp(AREA_FARM, (12, 12))
-                self.ui.log(f"{p.name} fainted! Rescued home (-50g).")
+                self.ui.log(f"{p.name}晕倒了，已被送回家，扣除 50 金币。")
                 return
 
         if globals_:

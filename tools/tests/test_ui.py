@@ -359,10 +359,16 @@ def run(g, check, H):
                 inv.add(iid, 1)
             except Exception:
                 pass
-        lab, det = pane._entry_info(("item", "stone"))
-        assert lab == "Stone" and det.startswith("x"), (lab, det)
-        lab, _ = pane._entry_info(("item", "seed:parsnip"))
-        assert lab == "Parsnip Seeds", lab
+        from unittest.mock import patch
+        from src import wood
+        for item, expected in (("stone", "石头"), ("seed:parsnip", "欧防风种子")):
+            entry = ("item", item)
+            _, detail = pane._entry_info(entry)
+            assert detail.startswith("× "), detail
+            with patch.object(pane, "_entry", return_value=entry), \
+                    patch.object(wood, "text", wraps=wood.text) as rendered:
+                pane._selection(g.screen, 50, 450, None, ())
+                assert any(call.args[1] == expected for call in rendered.call_args_list), expected
         pane.cursor = ("hot", 0)
         scr.draw(g.screen)
         H.shot(g, "ui_inventory_names")
@@ -556,7 +562,9 @@ def run(g, check, H):
             assert card is not None and card.get_width() == ui_system._TOAST_W
             assert len(g._toast_rects_last) == 1, "toast not laid out after panel closed"
             rect = g._toast_rects_last[0]
-            assert rect.right == SCREEN_W - 12 and rect.top >= ui_system._TOAST_Y0
+            from src.notice_layout import TOP, BOTTOM
+            assert abs(rect.centerx - SCREEN_W//2) <= SCREEN_W//8
+            assert rect.top >= round(SCREEN_H*TOP) and rect.bottom <= round(SCREEN_H*BOTTOM)
             assert not any(rect.colliderect(item) for item in g.hud_reserved())
             # The wood theme replaced the colored rail with a medallion ring.
             # Sample the left arc, outside the icon, instead of depending on

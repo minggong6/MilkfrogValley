@@ -5,7 +5,7 @@ Related modules: npc.py (NPC behaviour & hearts), quests.py, festival.py.
 """
 import random
 from ..crops import CROPS, shop_seeds
-from .. import quests
+from ..local_text import item_name
 from ..fishing import FISH
 from ..settings import TILE, MAX_ENERGY
 
@@ -28,10 +28,9 @@ class SocialMixin:
             pool.append(("seed:" + random.choice(seeds), 2))
         item, qty = random.choice(pool)
         p.inv.add(item, qty)
-        nm = (item.split(":", 1)[1].title() + " seeds") if item.startswith("seed:") \
-            else quests.label(item)
+        nm = item_name(item, item.replace("_", " "))
         self.parts.sparkle(npc.x, npc.y - 6, n=6, color=(235, 200, 130))
-        self.dialogue_text += f"   (gives you {qty} {nm}!)"
+        self.dialogue_text += f"\n\n收到{nm} × {qty}。"
 
     def _friendship_reward(self, p, npc):
         """Granted when an NPC crosses into a new heart level from gifts."""
@@ -42,21 +41,21 @@ class SocialMixin:
         gift = ""
         if loved and loved in CROPS:
             p.inv.add("seed:" + loved, 2)
-            gift = f", {loved.title()} seeds x2"
+            gift = f"，另获{item_name('seed:' + loved, loved + '种子')} × 2"
         self.audio.play("levelup")
         self.parts.sparkle(npc.x, npc.y - 8, n=14, color=(235, 130, 150))
         hb = getattr(self.parts, "heart_burst", None)
         if hb:
             hb(npc.x, npc.y - 20, n=12)
         self._popup(npc.x, npc.y - 12, f"+{reward}g", (255, 220, 120))
-        self.ui.log(f"{npc.name} reached {hc} heart(s)! +{reward}g{gift}")
+        self.ui.log(f"与 {npc.name} 的好感达到 {hc} 颗心，金币 +{reward}{gift}。")
         toast = getattr(self, "toast", None)
         if toast:
             from .. import story_data as SD
             nxt = next((lv for lv in SD.EVENT_LEVELS if lv >= hc and lv in SD.events_for(npc.name)),
                        None)
-            sub = f"+{reward}g{gift}" + ("  -  talk to them soon!" if nxt == hc else "")
-            toast(f"{SD.display(npc.name)}: {hc} hearts!", sub, color=(255, 150, 180))
+            sub = f"金币 +{reward}{gift}" + ("。有空再去聊聊吧！" if nxt == hc else "")
+            toast(f"与 {SD.display(npc.name)} 的好感达到 {hc} 颗心", sub, color=(255, 150, 180))
 
     def update_coop_bond(self, dt):
         """Co-op 'In-Sync': when the two farmers stay close they build a gentle

@@ -21,7 +21,6 @@ PAGE_COUNT = (len(CLIPS) + PAGE_SIZE - 1) // PAGE_SIZE
 PREV_PAGE = pg.Rect(175, 587, 158, 50)
 NEXT_PAGE = pg.Rect(945, 587, 158, 50)
 END_DEMO = pg.Rect(711, 612, 202, 34)
-FACES = ("奶娃", "奶粉")
 AREA_NAMES = {"town": "村庄", "forest": "森林", "farm": "农场", "meadow": "花甸", "beach": "海滩"}
 GUEST_TAB = pg.Rect(350, 113, 277, 54)
 GIF_TAB = pg.Rect(653, 113, 277, 54)
@@ -90,7 +89,8 @@ class ShowcaseMixin:
             p.set_appearance(self.look[idx], self.look[idx]["name"])
             p.hop()
         self.audio.play("emote")
-        self.ui.log("一号玩家换装成功 · " + FACES[self.skin()])
+        from .player_profiles import display_name
+        self.ui.log("已交换形象与名字，P1 为 " + display_name(self.players[0]))
 
     def open_showcase(self, movies):
         self.show_origin = self.state
@@ -102,7 +102,8 @@ class ShowcaseMixin:
     def begin_demo(self):
         if not self.demo:
             self._before_demo = (self.state, self.started, self.has_save,
-                                 deepcopy(self._collect_save()), deepcopy(self.look))
+                                 deepcopy(self._collect_save()), deepcopy(self.look),
+                                 self._disk_extensions)
             self.demo = True
             self.reset()
             self.gold = 500
@@ -126,10 +127,11 @@ class ShowcaseMixin:
         self.open_showcase(False)
 
     def end_demo(self):
-        state, started, saved, data, look = self._before_demo
+        state, started, saved, data, look, extensions = self._before_demo
         self.look = look
         self.reset()
         self._apply_save(data)
+        self._disk_extensions = extensions
         self.state, self.started, self.has_save = state, started, saved
         self.demo = False
         self._before_demo = None
@@ -152,14 +154,18 @@ class ShowcaseMixin:
     def local_shortcut(self, key):
         if self.net_mode or (self.state == "menu" and self.menu.page != "main"):
             return False
-        if key == pg.K_F6 and self.demo and self.state in ("guest", "showcase", "play"):
+        if key == pg.K_F6 and self.demo and self.state in ("guest", "village", "showcase", "play"):
             self.end_demo()
             return True
         if self.state not in ("play", "menu"):
             return False
         if key == pg.K_F9:
+            if self.state == "menu":
+                self.menu._return_to("main", "preview")
             self.begin_demo()
         elif key == pg.K_F8:
+            if self.state == "menu":
+                self.menu._return_to("main", "theatre")
             self.open_showcase(True)
         elif key == pg.K_TAB:
             self.swap_players()
@@ -189,6 +195,9 @@ class ShowcaseMixin:
             if not self.pet_dog():
                 self.ui.log("等奶狗跑近一些，再按 F 摸摸它。")
         elif key == pg.K_e:
+            from .talk_focus import quick_key_free
+            if not quick_key_free(self):
+                return False
             p = self.players[0]
             a = self.world.area
             gx, gy = int(p.x // TILE), int(p.y // TILE)
@@ -198,7 +207,7 @@ class ShowcaseMixin:
                         abs(gx-a.bed[0]) <= 1 and abs(gy-a.bed[1]) <= 1):
                     self.request_sleep(0)
                     return True
-            if self._interact_early_03_village(0, p):
+            if self._interact_early_03_village(0, p, shortcut=True):
                 return True
             by_npc = any(abs(npc.x-p.x) < TILE*1.1 and abs(npc.y-p.y) < TILE*1.1
                          for npc in self.npcs)
@@ -259,7 +268,7 @@ class ShowcaseMixin:
             self.state = self.show_origin
         elif key == pg.K_F9 and not self.demo:
             self.state = self.show_origin
-            self.begin_demo()
+            self.local_shortcut(key)
         elif key == pg.K_TAB and self.demo:
             self.movies = not self.movies
             self.cinema_index = 0

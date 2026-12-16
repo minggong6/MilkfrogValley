@@ -311,7 +311,7 @@ class FishingState:
         self.fish = None
         self.reel_done = 0
         self.reel_needed = 0
-        self.message = "Casting... wait for a bite!"
+        self.message = "已抛竿，等鱼上钩…"
 
     def update(self, dt):
         if self.state == "casting":
@@ -322,9 +322,9 @@ class FishingState:
                 self.timer = min(2.2, 0.7 + self.skill * 0.14) * self._widen()
                 t = self.tier
                 if t in SPECIAL_TIERS:
-                    self.message = f"!!! Something huge bites! Reel hard!"
+                    self.message = "有大鱼咬钩！快收线！"
                 else:
-                    self.message = "! A bite! Press your action key!"
+                    self.message = "鱼上钩了！按动作键收线！"
         elif self.state == "bite":
             self.timer -= dt
             if self.timer <= 0:
@@ -340,9 +340,10 @@ class FishingState:
         self.fish = None
         self.reel_done = self.reel_needed = 0
         if lost and tier_of(lost) in SPECIAL_TIERS:
-            self.message = f"The line snaps -- {display_name(lost)} escapes into the deep..."
+            from .local_text import item_name
+            self.message = f"鱼线断了，{item_name(lost, display_name(lost))}逃回了水里…"
         else:
-            self.message = "The fish got away..."
+            self.message = "鱼跑掉了…"
 
     def try_hook(self):
         """Called on each action press.
@@ -358,7 +359,7 @@ class FishingState:
             # rare+: begin the button-mash reel
             self.state = "reeling"
             self.timer = max(1.4, 2.4 + self.skill * 0.12) * (1.0 + (self._widen() - 1.0) * 0.5)
-            self.message = f"Reel! {self.reel_done}/{self.reel_needed}"
+            self.message = f"收线！{self.reel_done}/{self.reel_needed}"
             return None
         if self.state == "reeling":
             self.reel_done += 1
@@ -366,12 +367,12 @@ class FishingState:
             self.timer = min(self.timer + 0.5, cap)                     # each tap buys time
             if self.reel_done >= self.reel_needed:
                 return self._land()
-            self.message = f"Reel! {self.reel_done}/{self.reel_needed}"
+            self.message = f"收线！{self.reel_done}/{self.reel_needed}"
             return None
         if self.state == "casting":
             self.state = "idle"
             self.fish = None
-            self.message = "Too early -- nothing there."
+            self.message = "收线太早，鱼还没上钩。"
         return None
 
     def _land(self):
@@ -379,5 +380,6 @@ class FishingState:
         self.state = "idle"
         self.fish = None
         self.reel_done = self.reel_needed = 0
-        self.message = f"Landed {display_name(caught)}!"
+        from .local_text import item_name
+        self.message = f"钓到{item_name(caught, display_name(caught))}！"
         return caught

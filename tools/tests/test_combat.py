@@ -154,6 +154,8 @@ def run(g, check, H):
 
     # ---------------------------------------------------------- juice
     def juice():
+        from unittest.mock import patch
+
         area = go_mine(3)
         g.monsters = []
         gx, gy = free_tile(area, (12, 10))
@@ -165,10 +167,15 @@ def run(g, check, H):
         p.add_buff("luck", 10, 10.0, "Test")          # guaranteed crit
         x0, y0 = m.x, m.y
         n0 = len(g._cb_nums)
-        g.sword_attack(p)
+        # The golem is armored and damage has a ±10% variance. Pin the
+        # variance in this fixture and assert the armored critical damage.
+        base = (6 + p.skills.sword_bonus + 4 * p.tool_tiers.get("sword", 0)) * (1.0 + p.buff("combat"))
+        armor = M.ARCHETYPES[m.name].get("armor", 0.0)
+        with patch("src.systems.combat_system.random.uniform", side_effect=lambda lo, hi: (lo + hi) / 2):
+            g.sword_attack(p)
         assert len(g._cb_nums) > n0 and g._cb_nums[-1][6], "no big crit number"
         crit_dmg = 999 - m.hp
-        assert crit_dmg >= 2 * 6, "crit did not double damage"
+        assert crit_dmg == max(1, round(base * 2.0 * (1.0 - armor))), crit_dmg
         for _ in range(5):
             g.update(H.DT)
         g.draw()

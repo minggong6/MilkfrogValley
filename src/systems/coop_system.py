@@ -841,7 +841,7 @@ class CoopMixin:
     def _state_draw_day_report(self):
         from ..nightly import draw_report
         report = self._dr_ensure()
-        draw_report(self.screen, report, _stat_icon, self._dr_done(), (self.skin(0), self.skin(1)))
+        draw_report(self.screen, report, _stat_icon, self._dr_done(), self.players)
 
     # ================================================================ journal
     def _journal_tab_90_coop_stats(self):

@@ -13,6 +13,7 @@ GOLD = "#ffcb64"
 
 
 _CJK_PROBE = "奶娃谷物语背包存档铜钱"
+_MISSING_GLYPH = "\u0378"
 
 
 def _font_candidates():
@@ -31,20 +32,33 @@ def _font_candidates():
     # SDL's family discovery also covers fonts installed in user directories.
     for family in ("Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei",
                    "PingFang SC", "WenQuanYi Zen Hei"):
-        path = pg.font.match_font(family)
+        try:
+            path = pg.font.match_font(family)
+        except (OSError, pg.error):
+            continue
         if path:
             yield path
+
+
+def _glyph_shape(face, char):
+    surface = face.render(char, True, "white")
+    return surface.get_size(), pg.image.tobytes(surface, "RGBA")
 
 
 @lru_cache(1)
 def _chinese_face():
     for path in _font_candidates():
         try:
-            probe = pg.font.Font(path, 20).metrics(_CJK_PROBE)
+            face = pg.font.Font(path, 20)
+            probe = face.metrics(_CJK_PROBE)
+            missing = _glyph_shape(face, _MISSING_GLYPH)
+            # SDL_ttf may report valid metrics for .notdef (the same box
+            # rendered for every unsupported character). Check the pixels too.
+            if probe and all(metric is not None for metric in probe):
+                if all(_glyph_shape(face, ch) != missing for ch in _CJK_PROBE):
+                    return path
         except (OSError, pg.error):
             continue
-        if probe and all(metric is not None for metric in probe):
-            return path
     return None
 
 

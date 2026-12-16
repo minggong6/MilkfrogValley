@@ -1249,6 +1249,9 @@ class ArtisanMixin:
 
     # ---- facing a machine: a small contextual label above it ----
     def _art_pill(self, text, color):
+        from ..hint_translation import display_hint
+
+        text = display_hint(text)
         cache = self.__dict__.setdefault("_art_pills", {})
         key = (text, color)
         s = cache.get(key)
@@ -1256,7 +1259,10 @@ class ArtisanMixin:
             if len(cache) > 120:
                 cache.clear()
             from .. import ui_kit as K
-            f = self.ui.small
+            from ..local_text import uses_cjk
+            from ..wood import font
+
+            f = font(15) if uses_cjk(text) else self.ui.small
             s = pygame.Surface((f.size(text)[0] + 16, f.get_height() + 8), pygame.SRCALPHA)
             pygame.draw.rect(s, (40, 34, 54, 210), s.get_rect(), border_radius=9)
             pygame.draw.rect(s, color + (160,), s.get_rect(), 1, border_radius=9)

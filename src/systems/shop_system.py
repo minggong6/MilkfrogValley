@@ -22,6 +22,7 @@ from ..animals import Animal
 from ..fishing import FISH
 from ..inventory import Inventory
 from .. import economy
+from ..local_text import animal_name, item_name as ui_item
 try:                                   # Farm Supplies registry (same domain)
     from .artisan_system import MACHINES, SUPPLIES, GOODS, GOOD_SOURCE
 except Exception:                      # pragma: no cover - defensive
@@ -77,42 +78,60 @@ def unit_sell_value(player, item_id):
     return economy.unit_sell_value(player, item_id)
 
 
+def bulk_sale_quote(players):
+    """Ordered immutable quote: both farmers, eligible stacks, current prices."""
+    lines = []
+    for idx, player in enumerate(players):
+        for item, qty in player.inv.items.items():
+            if qty > 0 and bulk_sellable(item):
+                price = unit_sell_value(player, item)
+                if price > 0:
+                    lines.append((idx, item, qty, price))
+    return tuple(lines)
+
+
 class ShopMenu:
     def __init__(self):
         self.sel = 0
         self.options = []
-        self.title = "General Store"
+        self.title = "杂货店"
         self.mode = "main"             # "main" | "sell" (per-item sell list)
         self._args = ("Spring", True, "General Store")   # last build() args (for Back)
+        self.pointer_press = None
+        self.pointer = (-1, -1)
+        self.sale_quote = None
+        self.sale_choice = False
 
     def build(self, season, allow_buy=True, title="General Store"):
-        self.title = title
+        self.title = {"General Store": "杂货店", "Shipping Bin": "出货箱"}.get(title, title)
+        self.pointer_press = None
+        self.sale_quote = None
         self.mode = "main"
         self._args = (season, allow_buy, title)
         opts = []
         hot = HOT.get("item")
         if hot:
-            opts.append((f"* HOT TODAY: {item_label(hot)} +50% *", None, "hot"))
+            opts.append((f"今日热卖：{ui_item(hot, item_label(hot))}  +50%", None, "hot"))
         if allow_buy:
-            opts.append(("~ Seeds ~   (Shift: buy 5)", None, "header"))
+            opts.append(("农作物种子（按住 Shift 批量购买）", None, "header"))
             for s in shop_seeds(season):
-                opts.append((f"Buy {crop_label(s)} Seeds", CROPS[s]["seed"], "buy:" + s))
-            opts.append(("~ Livestock ~", None, "header"))
+                opts.append((f"购买{ui_item('seed:' + s, crop_label(s) + '种子')}", CROPS[s]["seed"], "buy:" + s))
+            opts.append(("牲畜", None, "header"))
             for akind, a in animals.ANIMALS.items():   # registry-driven livestock list
-                opts.append((f"Buy {a['label']} (to coop)", a["cost"], "animal:" + akind))
-            opts.append(("~ Farm Supplies ~", None, "header"))
-            opts.append(("Buy Sprinkler", 600, "buyitem:sprinkler"))
-            opts.append(("Buy Premium Sprinkler (3x3)", 1500, "buyitem:sprinkler2"))
+                opts.append((f"购买{animal_name(akind, a['label'])}（送到畜舍）", a["cost"], "animal:" + akind))
+            opts.append(("农场用品", None, "header"))
+            opts.append(("购买洒水器", 600, "buyitem:sprinkler"))
+            opts.append(("购买高级洒水器（3 × 3）", 1500, "buyitem:sprinkler2"))
             for s in _crops.premium_seeds(season):     # premium seeds by season
-                opts.append((f"Buy {crop_label(s)} Seeds (premium)",
+                opts.append((f"购买{ui_item('seed:' + s, crop_label(s) + '种子')}（高级）",
                              CROPS[s]["seed"], "buy:" + s))
             for sid, (lab, price) in SUPPLIES.items():
-                opts.append((f"Buy {lab}", price, "buyitem:" + sid))
+                opts.append((f"购买{ui_item(sid, lab)}", price, "buyitem:" + sid))
             for mid, m in MACHINES.items():            # artisan machines
-                opts.append((f"Buy {m['label']}", m["price"], "buyitem:" + mid))
-        opts.append(("Sell items...  (pick what to sell)", None, "sellmenu"))
-        opts.append(("Sell all crops / fish / goods", None, "sell"))
-        opts.append(("Leave", None, "leave"))
+                opts.append((f"购买{ui_item(mid, m['label'])}", m["price"], "buyitem:" + mid))
+        opts.append(("按物品出售…", None, "sellmenu"))
+        opts.append(("一键出售农产、鱼获和其他货物", None, "sell"))
+        opts.append(("离开", None, "leave"))
         self.options = opts
         self.sel %= len(self.options)
         self.skip_labels(1)
@@ -121,7 +140,9 @@ class ShopMenu:
         """Per-item sell list for ``player`` (whoever opened the shop). Each row
         shows the held quantity and the UNIT price; rows vanish when sold out."""
         self.mode = "sell"
-        self.title = f"Sell - {player.name}"
+        self.pointer_press = None
+        self.sale_quote = None
+        self.title = f"出售物品 · {player.name}"
         sel = self.sel if keep_sel else 0
         opts = []
         for item_id in list(player.inv.item_order):
@@ -131,14 +152,18 @@ class ShopMenu:
             qty = player.inv.count(item_id)
             if val <= 0 or qty <= 0:
                 continue
-            label = Inventory.label(("item", item_id))
-            hot = "  HOT!" if item_id == HOT.get("item") else ""
-            opts.append((f"Sell {label}  x{qty}{hot}", val, "sellitem:" + item_id))
+            label = ui_item(item_id, item_label(item_id))
+            hot = "  · 热卖" if item_id == HOT.get("item") else ""
+            opts.append((f"{label}  ×{qty}{hot}", val, "sellitem:" + item_id))
         if not opts:
-            opts.append(("(nothing to sell)", None, "sellback"))
-        opts.append(("Back", None, "sellback"))
+            opts.append(("没有可出售的物品", None, "sellback"))
+        opts.append(("返回", None, "sellback"))
         self.options = opts
         self.sel = min(sel, len(opts) - 1)
+
+    def back(self):
+        self.build(*self._args)
+        self.sel = next(i for i, opt in enumerate(self.options) if opt[2] == "sellmenu")
 
     def skip_labels(self, d=1):
         """Move the cursor off label rows (hot-item banner / section headers)."""
@@ -149,36 +174,145 @@ class ShopMenu:
             self.sel = (self.sel + d) % n
 
 
+def shop_key_command(key):
+    """Honor both players' custom keys before applying familiar menu shortcuts."""
+    for command in ("up", "down", "action", "prev"):
+        if key in (P1_KEYS[command], P2_KEYS[command]):
+            return command
+    if key in (pygame.K_UP, pygame.K_w):
+        return "up"
+    if key in (pygame.K_DOWN, pygame.K_s):
+        return "down"
+    if key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER):
+        return "action"
+    if key in (pygame.K_q, pygame.K_BACKSPACE):
+        return "prev"
+    return None
+
+
 class ShopMixin:
     """Shop navigation, purchases and the 'sell all' action."""
 
     def shop_input(self, key):
-        # never crash on a missing/empty shop (state desync or an empty
-        # stock list) -- just drop back to play
+        # A missing menu after a disconnect must never trigger a transaction.
         if not getattr(self, "shop", None) or not self.shop.options:
             self.state = "play"
             return
-        if key in (P1_KEYS["up"], P2_KEYS["up"]):
-            self.shop.sel = (self.shop.sel - 1) % len(self.shop.options)
-            if hasattr(self.shop, "skip_labels"):
-                self.shop.skip_labels(-1)
-        elif key in (P1_KEYS["down"], P2_KEYS["down"]):
-            self.shop.sel = (self.shop.sel + 1) % len(self.shop.options)
-            if hasattr(self.shop, "skip_labels"):
-                self.shop.skip_labels(1)
-        elif key in (P1_KEYS["action"], P2_KEYS["action"]):
-            if getattr(self, "net_mode", None) == "client":
-                self._client_shop_confirm()      # relay the purchase to the host
+        command = shop_key_command(key)
+        if self.shop.sale_quote is not None:
+            if key == pygame.K_ESCAPE or command == "prev":
+                self.shop.sale_quote = None
+            elif key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d, pygame.K_TAB) or command in ("up", "down"):
+                self.shop.sale_choice = not self.shop.sale_choice
+            elif command == "action":
+                self._choose_bulk_sale(self.shop.sale_choice)
+            return
+        if command in ("up", "down"):
+            self._shop_move(-1 if command == "up" else 1)
+        elif command == "action":
+            self._shop_confirm()
+        elif command == "prev":
+            self._shop_back()
+
+    def _shop_move(self, step):
+        self.shop.sel = (self.shop.sel + step) % len(self.shop.options)
+        self.shop.skip_labels(step)
+        self.audio.play("ui_move")
+
+    def _shop_confirm(self):
+        if self.shop.options[self.shop.sel][2] not in _NOSELECT:
+            if self.shop.options[self.shop.sel][2] == "sell":
+                self.shop.sale_quote = bulk_sale_quote(self.players)
+                self.shop.sale_choice = False
+                self.audio.play("ui_select")
+            elif getattr(self, "net_mode", None) == "client":
+                self._client_shop_confirm()
             else:
                 self.do_shop_select()
-        elif key in (P1_KEYS["prev"], P2_KEYS["prev"]):
-            if self.shop.mode == "sell":         # back out of the sell list first
-                self.shop.build(*self.shop._args)
-                self.shop.sel = 0
+
+    def _choose_bulk_sale(self, confirmed):
+        shop = self.shop
+        if not confirmed:
+            shop.sale_quote = None
+            return
+        current = bulk_sale_quote(self.players)
+        if current != shop.sale_quote:
+            shop.sale_quote = current
+            shop.sale_choice = False
+            self.ui.log("库存或价格有变化，请重新确认。")
+            return
+        shop.sale_quote = None
+        if not current:
+            self.ui.log("没有可出售的物品。")
+        elif getattr(self, "net_mode", None) == "client":
+            self._client_shop_confirm()
+        else:
+            self.sell_all()
+
+    def _shop_back(self):
+        if self.shop.mode == "sell":
+            self.shop.back()
+        else:
+            self.state = "play"
+        self.audio.play("ui_move")
+
+    def _state_event_shop(self, event):
+        """A row click selects; only the deliberate confirm button trades."""
+        from .. import shop_layout as layout
+
+        if not getattr(self, "shop", None) or not self.shop.options:
+            self.state = "play"
+            return
+        shop = self.shop
+        if hasattr(event, "pos"):
+            shop.pointer = event.pos
+        if event.type == pygame.KEYDOWN:
+            shop.pointer_press = None
+            if shop.sale_quote is not None:
+                self.shop_input(event.key)
+            else:
+                self.on_keydown(event.key)
+        elif event.type == pygame.WINDOWFOCUSLOST:
+            shop.pointer_press = None
+        elif event.type == pygame.MOUSEWHEEL:
+            shop.pointer_press = None
+            if shop.sale_quote is None and layout.PANEL.collidepoint(shop.pointer) and event.y:
+                for _ in range(min(3, abs(event.y))):
+                    self._shop_move(-1 if event.y > 0 else 1)
+        elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and event.button == 1:
+            pos = event.pos
+            kind = shop.options[shop.sel][2]
+            if shop.sale_quote is not None:
+                target = ("sale", False) if layout.SALE_CANCEL.collidepoint(pos) else (
+                    ("sale", True, shop.sale_quote) if layout.SALE_CONFIRM.collidepoint(pos) else None)
+            elif layout.CLOSE.collidepoint(pos):
+                target = ("close",)
+            elif layout.CONFIRM.collidepoint(pos) and kind not in _NOSELECT:
+                target = ("confirm", shop.mode, shop.sel, shop.options[shop.sel])
+            elif layout.BACK.collidepoint(pos):
+                target = ("back",)
+            else:
+                _, _, lines = layout.rows(shop)
+                idx = next((i for i, rect in lines if rect.collidepoint(pos)
+                            and shop.options[i][2] not in _NOSELECT), None)
+                target = ("row", idx) if idx is not None else None
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                shop.pointer_press = target
+                return
+            pressed, shop.pointer_press = shop.pointer_press, None
+            if not target or target != pressed:
+                return
+            if target[0] == "sale":
+                self._choose_bulk_sale(target[1])
+            elif target[0] == "row":
+                shop.sel = target[1]
                 self.audio.play("ui_move")
+            elif target[0] == "confirm":
+                self._shop_confirm()
+            elif target[0] == "back":
+                self._shop_back()
             else:
                 self.state = "play"
-
     def do_shop_select(self):
         label, price, kind = self.shop.options[self.shop.sel]
         if kind == "sellmenu":                       # open the per-item sell list
@@ -186,8 +320,7 @@ class ShopMixin:
             self.audio.play("ui_select")
             return
         if kind == "sellback":                       # back to the main shop page
-            self.shop.build(*self.shop._args)
-            self.shop.sel = 0
+            self.shop.back()
             self.audio.play("ui_move")
             return
         if kind.startswith("sellitem:"):
@@ -209,11 +342,11 @@ class ShopMixin:
             if self.gold >= cost * n:
                 self.gold -= cost * n
                 self.players[self.shop_buyer].inv.add("seed:" + crop, n)
-                self.ui.log(f"Bought {n} {crop_label(crop)} Seed{'s' if n > 1 else ''}"
-                            f" (-{cost * n}g)")
+                label = ui_item("seed:" + crop, crop_label(crop) + "种子")
+                self.ui.log(f"购入{label} ×{n}（−{cost * n} G）")
                 self.audio.play("sell")
             else:
-                self.ui.log("Not enough gold!")
+                self.ui.log("金币不足。")
                 self.audio.play("error")
         elif kind.startswith("animal:"):
             akind = kind.split(":", 1)[1]
@@ -224,10 +357,10 @@ class ShopMixin:
                 self.animals.append(Animal(akind, 3 + n % 5, 3 + (n // 5)))   # placed in the coop barn
                 if self.world.current == AREA_COOP:
                     self._rehome_animals()                                    # tidy them in immediately
-                self.ui.log(f"Bought a {animals.ANIMALS[akind]['label']}! It's in the coop (-{cost}g)")
+                self.ui.log(f"已购入{animal_name(akind, animals.ANIMALS[akind]['label'])}，它在畜舍等你（−{cost} G）。")
                 self.audio.play("sell")
             else:
-                self.ui.log("Not enough gold!")
+                self.ui.log("金币不足。")
         elif kind.startswith("buyitem:"):
             it = kind.split(":", 1)[1]
             want = self._shop_bulk_qty() if it in SUPPLIES else 1   # bulk only for consumables
@@ -235,15 +368,15 @@ class ShopMixin:
             if self.gold >= price * n:
                 self.gold -= price * n
                 self.players[self.shop_buyer].inv.add(it, n)
-                self.ui.log(f"Bought {n} x {item_label(it)} (-{price * n}g)" if n > 1
-                            else f"Bought {item_label(it)} (-{price}g)")
+                label = ui_item(it, item_label(it))
+                self.ui.log(f"购入{label} ×{n}（−{price * n} G）")
                 self.audio.play("sell")
                 if it in MACHINES and hasattr(self, "toast"):
-                    self.toast(f"{MACHINES[it]['label']} bought!",
-                               "Use it on farm grass to place it", icon=it,
+                    self.toast(f"已购入{label}",
+                               "选中后在农场空地放置。", icon=it,
                                color=(255, 214, 140))
             else:
-                self.ui.log("Not enough gold!")
+                self.ui.log("金币不足。")
                 self.audio.play("error")
         elif kind == "sell":
             self.sell_all()
@@ -264,8 +397,8 @@ class ShopMixin:
         self.gold = gold_after
         self.audio.play("sell")
         self.audio.play("coin")
-        hot = " (HOT +50%!)" if economy.is_hot(item_id) else ""
-        self.ui.log(f"{p.name} sold {qty} x {item_label(item_id)} (+{earned}g){hot}")
+        hot = "（热卖加成 +50%）" if economy.is_hot(item_id) else ""
+        self.ui.log(f"{p.name}出售{ui_item(item_id, item_label(item_id))} ×{qty}（+{earned} G）{hot}")
         self.emit("item_sold", p=p, item=item_id, qty=qty, gold=earned)
         return earned
 
@@ -284,10 +417,10 @@ class ShopMixin:
         if earned:
             self.audio.play("sell")
             self.audio.play("coin")
-        hot = f" (hot item bonus included: {hot_gold}g)" if hot_gold else ""
-        self.ui.log(f"Sold goods for {earned}g!{hot}" if earned else "Nothing to sell.")
+        hot = "（含热卖收入）" if hot_gold else ""
+        self.ui.log(f"出售收入：{earned} G{hot}" if earned else "没有可出售的物品。")
         if kept:
-            self.ui.log("Keepsakes, tools & meals kept (sell them one by one).")
+            self.ui.log("纪念品、工具和料理已保留，可逐件出售。")
         for p, item_id, qty, gold in sold:
             self.emit("item_sold", p=p, item=item_id, qty=qty, gold=gold)
 
@@ -306,4 +439,4 @@ class ShopMixin:
     def _on_new_day_shop_market(self):
         hot = self._shop_refresh_hot()
         if hot:
-            self.ui.log(f"Market news: {item_label(hot)} sells +50% at the shop today!")
+            self.ui.log(f"今日热卖：{ui_item(hot, item_label(hot))}售价提高 50%。")

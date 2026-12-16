@@ -3,7 +3,7 @@ import math
 import time
 import pygame
 from ..settings import (TILE, SCREEN_W, SCREEN_H, WHITE, GOLD, RED, GREEN, BLUE,
-                       UI_BG, UI_BORDER, MAX_ENERGY, MAX_HEALTH, P1_KEYS)
+                       UI_BG, UI_BORDER, MAX_ENERGY, MAX_HEALTH, P1_KEYS, P2_KEYS)
 from ..inventory import Inventory
 from .. import assets
 from .. import ui_kit as _kit
@@ -250,15 +250,17 @@ class UI:
         fx, fy = x + 26, y + 30
         pygame.draw.circle(surf, (24, 20, 32), (fx, fy), 19)
         from ..character_images import portrait
-        key = "naifen" if player.appearance.get("naiwa", side) else "naiwa"
-        face = portrait(key, 34)
+        from ..player_profiles import model_key, short_name
+        from ..wood import font as name_font
+        face = portrait(model_key(player), 34)
         surf.blit(face, face.get_rect(center=(fx, fy)))
         pygame.draw.circle(surf, pcol, (fx, fy), 19, 2)
         tagr = pygame.Rect(fx - 11, fy + 13, 22, 13)
         pygame.draw.rect(surf, pcol, tagr, border_radius=6)
         _kit.blit_text(surf, self.tiny, f"P{side + 1}", (30, 22, 20), tagr.center)
         # name + bars with icons
-        surf.blit(self.font.render(str(player.name)[:14], True, WHITE), (x + 52, y + 5))
+        label = short_name(player, 190, 16)
+        surf.blit(name_font(16, True).render(label, True, WHITE), (x + 52, y + 4))
         maxhp = max(1, getattr(player, "max_health", MAX_HEALTH))
         er = player.energy / MAX_ENERGY
         hr = player.health / maxhp
@@ -584,6 +586,8 @@ class UI:
                 lines.append(cur)
             while font.size(wd)[0] > maxw and len(wd) > 1:    # one huge word
                 k = max(1, len(wd) * maxw // max(1, font.size(wd)[0]))
+                while k > 1 and font.size(wd[:k])[0] > maxw:
+                    k -= 1
                 lines.append(wd[:k])
                 wd = wd[k:]
             cur = wd
@@ -600,26 +604,30 @@ class UI:
 
     def _msg_surf(self, text, maxw):
         cache = self._hud_cache.setdefault("msg", {})
-        key = str(text)
-        s = cache.get(key)
+        from ..hint_translation import display_hint
+        key = display_hint(str(text))
+        s = cache.get((key, maxw))
         if s is None:
+            from ..local_text import uses_cjk
+            from ..wood import font
+            face = font(15) if uses_cjk(key) else self.small
             # bullet | 18 px | text block | 12 px; every line is centred in the
             # text block (a wrapped 2nd line no longer hangs flush-left)
-            texts = self._wrap(self.small, key, maxw - 30)
-            full = self._wrap(self.small, key, maxw - 30, max_lines=99)
+            texts = self._wrap(face, key, maxw - 30)
+            full = self._wrap(face, key, maxw - 30, max_lines=99)
             if len(texts) > 1 and len(full) == len(texts):
                 # balance: the narrowest width that still needs the same number
                 # of lines, so a wrap never leaves one orphan word on line 2
                 lo, hi = 1, maxw - 30
                 while lo < hi:
                     mid = (lo + hi) // 2
-                    if len(self._wrap(self.small, key, mid, max_lines=99)) <= len(texts):
+                    if len(self._wrap(face, key, mid, max_lines=99)) <= len(texts):
                         hi = mid
                     else:
                         lo = mid + 1
-                texts = self._wrap(self.small, key, lo, max_lines=99)
-            lh = self.small.get_height()
-            tw = max(self.small.size(ln)[0] for ln in texts)
+                texts = self._wrap(face, key, lo, max_lines=99)
+            lh = face.get_height()
+            tw = max(face.size(ln)[0] for ln in texts)
             w = tw + 30
             n = len(texts)
             h = lh * n + 2 * (n - 1) + 8
@@ -630,10 +638,10 @@ class UI:
                 cy = h / 2 + (i - (n - 1) / 2) * (lh + 2)
                 if i == 0:
                     pygame.draw.circle(s, (246, 214, 124), (10, int(cy)), 3)
-                _kit.blit_text(s, self.small, ln, WHITE, (18 + tw // 2, int(cy)))
+                _kit.blit_text(s, face, ln, WHITE, (18 + tw // 2, int(cy)))
             if len(cache) > 40:
                 cache.clear()
-            cache[key] = s
+            cache[(key, maxw)] = s
         return s
 
     def draw_messages(self, surf, avoid=()):
@@ -672,45 +680,47 @@ class UI:
             y -= 3
 
     # ---- shop ----
-    def draw_shop(self, surf, shop):
+    def draw_shop(self, surf, shop, buyer=0):
         """The shop as a parchment modal (the title menu's look): ribbon title,
         ink text, gold row cursor, prices in little wells."""
+        from .. import shop_layout as L
+        from ..farmbook import keyname
+        from ..wood import button, font
         K = _kit
-        w, h = 540, 420
-        x = SCREEN_W // 2 - w // 2
-        y = SCREEN_H // 2 - h // 2
-        K.modal(surf, (x, y, w, h), getattr(shop, "title", "General Store"),
-                K.font(26, True), dim_alpha=130)
+        x, y, w, h = L.PANEL
+        title = getattr(shop, "title", "杂货店")
+        K.modal(surf, (x, y, w, h), title, font(26, True), dim_alpha=130)
+        keys = P2_KEYS if buyer == 1 else P1_KEYS
+        back = {pygame.K_COMMA: "逗号", pygame.K_PERIOD: "句号"}.get(
+            keys['prev'], keyname(keys['prev']))
+        action = keyname(keys['action'])
         if getattr(shop, "mode", "main") == "sell":
-            shop_hint = (f"{key_label(P1_KEYS['action'])} sell 1"
-                         f" - Shift+{key_label(P1_KEYS['action'])} sell stack"
-                         f" - {key_label(P1_KEYS['prev'])} back")
+            shop_hint = f"{action} 卖一件  ·  Shift+{action} 卖一组  ·  {back} 返回"
         else:
-            shop_hint = (f"P1: {key_label(P1_KEYS['up'])}/{key_label(P1_KEYS['down'])} move"
-                         f" - {key_label(P1_KEYS['action'])} select"
-                         f" - {key_label(P1_KEYS['prev'])} close")
+            shop_hint = (f"{keyname(keys['up'])}/{keyname(keys['down'])} 选择"
+                         f"  ·  {action} 确认"
+                         f"  ·  {back} / Esc 关闭")
         # controls hint: centred footer under a rule (as Kitchen / Workbench / Quest Board)
         K.divider(surf, x + w // 2, y + h - 35, w // 2 - 60, heart=False)
-        K.blit_text(surf, K.font(13), shop_hint, K.INK_SOFT, (x + w // 2, y + h - 20))
+        footer = font(13)
+        K.blit_text(surf, footer, K.ellipsize(footer, shop_hint, w - 48), K.INK_SOFT,
+                    (x + w // 2, y + h - 20))
         # scroll the list so the highlighted row is always visible. The ▲ / ▼
         # hints get their own 12 px lanes above / below the rows.
-        VIS, PITCH, ROW_H = 10, 32, 28
+        VIS, PITCH, ROW_H = L.VISIBLE, L.PITCH, L.ROW_H
         total = len(shop.options)
         sel = shop.sel % max(1, total)
-        start, end = scroll_window(total, VIS, sel)
+        start, end, lines = L.rows(shop)
         list_top = y + 46
         list_h = VIS * PITCH - (PITCH - ROW_H)
         bx, bw = x + 20, w - 50                       # row bands; scrollbar right of them
-        lab_f, pr_f, hd_f = K.font(17, True), K.font(16, True), K.font(14, True)
+        lab_f, pr_f, hd_f = font(17, True), font(16, True), font(14, True)
         # one price-well width for the whole list, so the wells form a tidy column
         pr_w = max([pr_f.size(f"{o[1]}g")[0] for o in shop.options if o[1] is not None]
                    or [0]) + 18
         now = time.perf_counter()
-        iy = list_top
-        for i in range(start, end):
+        for i, band in lines:
             label, price, kind = shop.options[i]
-            band = pygame.Rect(bx, iy, bw, ROW_H)
-            iy += PITCH
             if kind == "header":                     # section label: soft + centred
                 hw = hd_f.size(label)[0]
                 cy = band.centery
@@ -742,54 +752,70 @@ class UI:
                             track=K.WELL_LINE, thumb_col=K.WOOD)
         self.draw_scroll_arrows(surf, start, end, total, bx, list_top - 3, bw, list_h + 6,
                                 vertical=True, color=K.WOOD)
+        pointer = getattr(shop, "pointer", (-1, -1))
+        button(surf, L.CLOSE, "×", L.CLOSE.collidepoint(pointer), 16)
+        button(surf, L.BACK, "返回" if shop.mode == "sell" else "离开",
+               L.BACK.collidepoint(pointer), 15)
+        if total and shop.options[sel][2] not in ("hot", "header"):
+            kind = shop.options[sel][2]
+            label = ("查看物品" if kind == "sellmenu" else "卖一件" if kind.startswith("sellitem:")
+                     else "查看预计收入" if kind == "sell" else "离开" if kind == "leave" else "确认")
+            button(surf, L.CONFIRM, label, L.CONFIRM.collidepoint(pointer), 15)
+        quote = getattr(shop, "sale_quote", None)
+        if quote is not None:
+            K.modal(surf, L.SALE, "批量出货预览", font(23, True), dim_alpha=150)
+            qty = sum(line[2] for line in quote)
+            total_g = sum(line[2] * line[3] for line in quote)
+            for player in range(2):
+                stacks = sum(line[0] == player for line in quote)
+                n = sum(line[2] for line in quote if line[0] == player)
+                K.blit_text(surf, font(16), f"P{player+1}  ·  {stacks} 种 / {n:,} 件", K.INK,
+                            (L.SALE.x + 68, L.SALE.y + 58 + 26 * player), align="left")
+            summary = f"共 {qty:,} 件，预计 {total_g:,} 金币" if quote else "没有可出售的物品"
+            K.blit_text(surf, font(18, True), K.ellipsize(font(18, True), summary, 372),
+                        K.GOLD_TXT, (L.SALE.centerx, L.SALE.y+123))
+            K.blit_text(surf, font(14), "保留种子、料理、工具及纪念品", K.INK_SOFT,
+                        (L.SALE.centerx, L.SALE.y+151))
+            choice = shop.sale_choice
+            button(surf, L.SALE_CANCEL, "返回", not choice or L.SALE_CANCEL.collidepoint(pointer), 15)
+            if quote:
+                button(surf, L.SALE_CONFIRM, "确认出货", choice or L.SALE_CONFIRM.collidepoint(pointer), 15)
 
     # ---- dialogue ----
-    def draw_dialogue(self, surf, text):
+    def draw_dialogue(self, surf, text, *, still=False, keys=None):
         """Parchment speech box (the ui_kit look): the speaker's name on a
         wooden tag straddling the top edge, word-wrapped ink text and the
         standard continue line.  A villager's portrait card (handed over by the
         story domain as ``self.dialogue_portrait`` = {"text", "portrait",
         "hearts"}) sits beside it at exactly the box's height."""
         from .. import ui_kit as K
-        from ..settings import P2_KEYS as _P2
         from ..wood import font
-        from ..farmbook import keyname
+        from ..character_images import portrait
+        from .conversation import dialogue_footer, dialogue_meadow, dialogue_pages, speech_parts
+
         face = font(18)
         text = str(text)
-        now = time.perf_counter()
-        # "Name: line" -> a name tag + the line (short, name-like prefixes only)
-        speaker, body = None, text
-        head, sep, rest = text.partition(": ")
-        if (sep and rest.strip() and 0 < len(head) <= 22 and len(head.split()) <= 3
-                and head[:1].isupper() and not any(c in head for c in ".!?,()\"'+")):
-            speaker, body = head, rest.strip()
-        body = "\n".join(" ".join(p.split()) for p in body.split("\n"))   # tidy joined spaces
-        from ..npc import speaker_key
-        from ..character_images import portrait
-        actor = speaker_key(text)
+        now = 0 if still else time.perf_counter()
+        speaker, body, actor = speech_parts(text)
         dp = getattr(self, "dialogue_portrait", None)
         if not (isinstance(dp, dict) and dp.get("text") == text and dp.get("portrait")):
             dp = {} if actor else None
-        # word-wrap into the box (a single huge word is split by characters)
-        w, pad, lh = 700, 30, 26
-        inner = w - pad * 2
-        lines = []
-        for ln in K.wrap(face, body, inner):
-            while ln and face.size(ln)[0] > inner:
-                k = max(1, len(ln) * inner // max(1, face.size(ln)[0]))
-                lines.append(ln[:k])
-                ln = ln[k:]
-            lines.append(ln)
-        lines = lines or [""]
-        if len(lines) > 5:
-            lines = lines[:5]
-            lines[4] = K.ellipsize(face, lines[4] + " ...", inner)
+        # Keep the card and pointer target still when the last page is short.
+        w, pad, lh = 700, 30, 27
+        pages = dialogue_pages(body, 18, w - pad * 2, 5)
+        hit = getattr(self, "dialogue_hit", None)
+        if not hit or hit[0] != text:
+            self.dialogue_page = 0
+            self.dialogue_pointer = None
+            self.dialogue_focus = None
+        self.dialogue_rendered = self.dialogue_page
+        self.dialogue_total = len(pages)
+        lines = pages[self.dialogue_page]
         top = 34 if speaker else 28
-        h = top + len(lines) * lh + 46
+        h = max(164, top + len(pages[0]) * lh + 94)
         pw = gap = 0
         if dp is not None:
             pw, gap = 128, 14
-            h = max(h, 132)
         x0 = SCREEN_W // 2 - (w + pw + gap) // 2          # box + card centred as a group
         bottom = SCREEN_H - 140                             # bottom edge fixed where it was
         box = pygame.Rect(x0 + pw + gap, bottom - h, w, h)
@@ -804,7 +830,10 @@ class UI:
             por = portrait(actor, min(win.w, win.h)-12) if actor else dp["portrait"]
             bob = int(math.sin(now * 2.4) * 2)
             prev = surf.get_clip()
-            surf.set_clip(win.inflate(-4, -4).clip(prev))
+            window = win.inflate(-6, -6)
+            surf.set_clip(window.clip(prev))
+            if actor:
+                surf.blit(dialogue_meadow(*window.size), window)
             py = win.centery - por.get_height() // 2 + 2 + bob
             surf.blit(por, (win.centerx - por.get_width() // 2, py))
             surf.set_clip(prev)
@@ -813,21 +842,24 @@ class UI:
         # ---- the speech box ----
         self.dialogue_hit = (text, box)
         K.draw_card(surf, box)
-        if speaker:                  # the one speaker tag (shared with heart events)
-            from ..systems.story_restore import speaker_tag
-            speaker_tag(surf, speaker, (box.x + 22, box.y - 15))
+        if speaker:
+            if speaker.isascii():
+                from ..systems.story_restore import speaker_tag
+                speaker_tag(surf, speaker, (box.x + 22, box.y - 15))
+            else:
+                # The original heart-event font is Latin only.
+                from .. import wood
+                plate = wood.panel(surf, (box.x + 22, box.y - 19,
+                                          font(18, True).size(speaker)[0] + 42, 42), "green")
+                wood.text(surf, speaker, plate.center, 18, wood.CREAM, "center", True)
         for i, ln in enumerate(lines):
             K.blit_text(surf, face, ln, K.INK,
                         (box.x + pad, box.y + top + i * lh + lh // 2), align="left")
-        # the standard continue line, built from the real action keys (follows rebinding)
-        hint = f"{keyname(P1_KEYS['action'])} / {keyname(_P2['action'])} / 点击对话框  继续     Esc  离开"
-        hf = font(15, True)
-        hy = box.bottom - 25
-        hx = box.right - pad - 18 - hf.size(hint)[0] // 2
-        K.continue_hint(surf, (hx, hy), now, fnt=hf, text=hint)
-        bob = int(abs(math.sin(now * 4)) * 3)
-        tx, ty = box.right - pad - 4, hy - 1 + bob
-        pygame.draw.polygon(surf, K.WOOD, [(tx - 6, ty - 4), (tx + 6, ty - 4), (tx, ty + 3)])
+        if keys is None:
+            from ..settings import P2_KEYS
+            keys = tuple(dict.fromkeys((P1_KEYS["action"], P2_KEYS["action"], pygame.K_RETURN)))
+        dialogue_footer(surf, box, self.dialogue_page, self.dialogue_total, self.dialogue_pointer,
+                        self.dialogue_focus, keys)
 
     # ---- sleep / fade ----
     def draw_center_banner(self, surf, title, subtitle=""):

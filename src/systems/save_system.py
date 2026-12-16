@@ -9,6 +9,7 @@ PREFERRED since 2026-09: don't edit this file -- define ``_on_save_<domain>()``
 (returns a dict with uniquely-named keys) and ``_on_load_<domain>(d)`` (reads
 them back with ``d.get(key, default)``) in your own mixin; see systems/hooks.py.
 """
+from collections import Counter
 import traceback
 
 from ..settings import P1_KEYS, P2_KEYS, AREA_FARM
@@ -21,73 +22,74 @@ from ..animals import Animal
 class SaveMixin:
     """Round-trips settings and the full game state to/from disk."""
 
+    # This is a device preference, not part of a farm or a LAN snapshot.
+    reduce_motion = False
+
     # ---------- settings persistence ----------
     def _settings_dict(self):
         return {"master": self.audio.master, "sfx": self.audio.sfx_vol,
                 "music": self.audio.music_vol, "fullscreen": self.fullscreen,
+                "reduce_motion": self.reduce_motion,
                 "keys": {"p1": dict(P1_KEYS), "p2": dict(P2_KEYS)}}
 
     def _apply_settings(self, s):
+        # Don't enable a preference from a malformed value such as "false".
+        self.reduce_motion = s.get("reduce_motion") is True
         self.audio.set_master(s.get("master", self.audio.master))
         self.audio.set_sfx(s.get("sfx", self.audio.sfx_vol))
         self.audio.set_music(s.get("music", self.audio.music_vol))
         if s.get("fullscreen") and not self.fullscreen:
-            self.toggle_fullscreen()
+            self.toggle_fullscreen(persist=False)
         keys = s.get("keys", {})
-        from ..settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS, JOURNAL_KEY, BUILD_KEY
+        from ..settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS, KEY_ACTIONS
+        control_label = dict(KEY_ACTIONS)
+        from ..menu import _reserved_keys
         import pygame as _pg
-        # global single-purpose hotkeys (same set menu._reserved_keys refuses):
-        # a settings.json from before that guard may still bind them to a player
-        # action, which would make Build / Inventory / Journal unreachable
-        reserved = {_pg.K_i, _pg.K_m, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
-                    _pg.K_TAB, _pg.K_h, _pg.K_f, _pg.K_F5, _pg.K_F6, _pg.K_F8, _pg.K_F9}
-        reset_who = []
-        for dst, src, dflt, who in ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),
-                                    (P2_KEYS, keys.get("p2", {}), DEFAULT_P2_KEYS, "P2")):
+        # Older settings may predate the current shortcut and rebinding rules.
+        reserved = _reserved_keys() | {_pg.K_ESCAPE, _pg.K_UNKNOWN}
+        bindings = ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),
+                    (P2_KEYS, keys.get("p2", {}), DEFAULT_P2_KEYS, "P2"))
+        for dst, src, dflt, who in bindings:
             for act, code in src.items():
-                if act in dst and isinstance(code, int) and not isinstance(code, bool):
-                    if code in reserved and dflt.get(act) != code:
-                        reset_who.append((dst, dflt, who))
-                        try:
-                            nm = _pg.key.name(code).upper() or str(code)
-                            self._settings_notes = getattr(self, "_settings_notes", [])
-                            self._settings_notes.append(
-                                f"Controls: {nm} is reserved - {who} {act} reset to "
-                                f"{_pg.key.name(dflt.get(act, 0)).upper()}")
-                        except Exception:
-                            pass
-                        dst[act] = dflt.get(act, dst[act])
-                        continue
+                if act not in dflt or type(code) is not int:
+                    continue
+                # SDL keycodes are signed 32-bit. An arbitrary JSON integer
+                # can overflow pygame.key.name or get_pressed on Windows.
+                name = _pg.key.name(code) if 0 < code < 2**31 else ""
+                if name and code not in reserved:
                     dst[act] = code
-        # a reset-to-default may land on a key another action already uses
-        # (e.g. action->SPACE while emote=SPACE): that silently kills a binding.
-        # Fall back to that player's whole default map (collision-free), and to
-        # both defaults if the partner's custom keys still clash.
-        def _clash():
-            codes = list(P1_KEYS.values()) + list(P2_KEYS.values())
-            return len(codes) != len(set(codes))
-        if reset_who and _clash():
-            seen = []
-            for dst, dflt, who in reset_who:
-                if who not in seen:
-                    seen.append(who)
-                    dst.update(dflt)
-            if _clash():
-                P1_KEYS.update(DEFAULT_P1_KEYS)
-                P2_KEYS.update(DEFAULT_P2_KEYS)
-                seen = ["P1", "P2"]
-            try:
-                self._settings_notes = getattr(self, "_settings_notes", [])
-                self._settings_notes.append(
-                    "Controls: a reserved key clashed - " + " & ".join(seen)
-                    + " keys reset to defaults")
-            except Exception:
-                pass
+                else:
+                    dst[act] = dflt[act]
+                    self._settings_notes = getattr(self, "_settings_notes", [])
+                    self._settings_notes.append(
+                        f"按键 {name.upper() or '未知'} 不可用，"
+                        f"{who} 的「{control_label[act]}」已恢复为 {_pg.key.name(dflt[act]).upper()}。")
+        # Duplicate assignments can also come from old settings with no
+        # reserved keys. Repair only conflicts; a reset can reveal the next
+        # conflict, but each pass permanently restores at least one default.
+        repaired = set()
+        while True:
+            counts = Counter((*P1_KEYS.values(), *P2_KEYS.values()))
+            conflicts = [(dst, act, default, who) for dst, _, dflt, who in bindings
+                         for act, default in dflt.items()
+                         if dst[act] != default and counts[dst[act]] > 1]
+            if not conflicts:
+                break
+            for dst, act, default, who in conflicts:
+                dst[act] = default
+                repaired.add(who)
+        if repaired:
+            self._settings_notes = getattr(self, "_settings_notes", [])
+            self._settings_notes.append(
+                "、".join(sorted(repaired)) + " 的冲突按键已恢复为默认值。")
 
     def save_settings(self):
         return savegame.save_settings(self._settings_dict())
 
     # ---------- game-state persistence ----------
+    def _on_reset_save_disk_extensions(self):
+        self._disk_extensions = {}
+
     def _collect_save(self, *, disk=False):
         w = self.world
         def kstr(k):
@@ -131,6 +133,22 @@ class SaveMixin:
         else:
             out.update(self._gather_hooks("_on_save_"))
         self._keep_unloaded_domain_keys(out)
+        if disk:
+            # Untracked saves retain the same shape as before. Never carry a
+            # cleared watch as an unknown extension from the source file.
+            q = quests.watched(self)
+            if q:
+                out["quest_watch"] = quests.to_dict(q)
+            else:
+                out.pop("quest_watch", None)
+            # Only the writer knows every key this build can serialize. Reduce
+            # the source snapshot to unrecognized fields after the first write
+            # attempt, then carry those through only on the same farm's disk.
+            self._disk_extensions = {key: value for key, value in self._disk_extensions.items()
+                                     if key not in out and key != "quest_watch"}
+            out.update(self._disk_extensions)
+        else:
+            out.pop("quest_watch", None)
         return out
 
     def _keep_unloaded_domain_keys(self, out):
@@ -202,6 +220,8 @@ class SaveMixin:
         w.home_floor_idx = d.get("home_floor_idx", 0)
         w.friend = dict(d.get("friend", {}))
         self.active_quests = [dict(q) for q in d.get("active_quests", [])]
+        if disk:
+            self.quest_watch = quests.restore_watch(self.active_quests, d.get("quest_watch"))
         # an EMPTY board is legit (all of today's offers taken) -- only a save
         # that lacks the key gets a fresh roll; on_new_day refills each morning
         if "quest_offers" in d:
@@ -221,7 +241,11 @@ class SaveMixin:
         w.refresh_home_solids()
         for i, pd in enumerate(d.get("players", [])[:2]):
             p = self.players[i]
-            if "look" in pd:
+            if disk and not pd.get("look") and pd.get("name"):
+                # Older farmers could have a name but no appearance yet.
+                self.look[i]["name"] = pd["name"]
+                p.set_appearance(self.look[i], pd["name"])
+            elif "look" in pd:
                 self.look[i] = dict(pd["look"])
                 p.set_appearance(pd["look"], pd.get("name"))
             p.x, p.y = pd.get("x", p.x), pd.get("y", p.y)
@@ -255,6 +279,8 @@ class SaveMixin:
         if respawn:
             self._spawn_area_entities()
         self._update_camera(self.world.area)
+        if disk:
+            self._disk_extensions = d.copy()
 
     def _report_failed_load_hooks(self, failed):
         """Keep a copy of the save, note why, and tell the player once."""
@@ -271,14 +297,14 @@ class SaveMixin:
         t = getattr(self, "toast", None)
         try:
             if t:
-                t("Some progress couldn't load", "It is kept safe - your save won't lose it.",
+                t("有部分进度未能读取", "原存档仍保留。",
                   color=(235, 170, 110), seconds=6.0)
             else:
-                self.ui.log("Some progress couldn't load - it is kept safe in your save.")
+                self.ui.log("部分进度暂未能读取，原存档仍保留。")
         except Exception:
             pass
 
-    def _restore_farm(self):
+    def _restore_farm(self, *, switched=False):
         """Apply the first *playable* candidate, retaining live objects on failure.
 
         reset() allocates new world, players, UI and domain state. Keep references
@@ -295,6 +321,13 @@ class SaveMixin:
             for data, backup in savegame.candidates():
                 try:
                     self.look = [dict(look) for look in previous["look"]]
+                    if switched:
+                        # No appearance in a legacy farm must mean the same
+                        # thing as on a clean boot, not the last slot's skin.
+                        saved = data.get("players", ())
+                        for i, default in enumerate(self.default_looks()):
+                            if i >= len(saved) or not saved[i].get("look"):
+                                self.look[i] = default
                     self.reset()
                     self._apply_save(data, disk=True)
                 except Exception:
@@ -318,7 +351,62 @@ class SaveMixin:
         self.save_recovered = False
         return False
 
-    def _new_farm(self, looks):
+    def switch_slot(self, slot, *, create=False):
+        """Open a confirmed local slot. Never use a failed target for autosaves."""
+        if self.demo or self.net_mode or getattr(self, "_net_client_session", False):
+            self.save_error = "请先退出演示或联机模式。"
+            return False
+        source = savegame.active_slot()
+        status = savegame.slot_info(slot)["status"]
+        # The file may have changed since the selection screen was opened.
+        if status not in (("empty",) if create else ("valid", "backup")):
+            self.save_error = "存档状态已变化，请重新选择。"
+            return False
+        if source == slot and (self.started or self.has_save) and not self.load_failed:
+            if create:
+                self.save_error = "当前农场仍在使用，请选择其他空档。"
+                return False
+            self.begin_play()  # Keep in-memory edits; only F6 requests a reload.
+            return True
+        if self.started:
+            if (self.load_failed or savegame.slot_info(source)["status"] in ("corrupt", "future")
+                    or not self._save()):
+                self.save_error = "当前农场未能保存，已取消切换。"
+                return False
+
+        # Both farm constructors already roll back failed world/domain changes.
+        # Also restore the source's writer, protection flags and error reporting.
+        previous = vars(self).copy()
+        savegame.select_slot(slot)
+        try:
+            self.save_recovered = self.load_failed = False
+            if create:
+                ok = self.new_game(require_empty=True)
+            else:
+                ok = self._restore_farm(switched=source != slot)
+                if ok:
+                    self.begin_play()
+        except Exception:
+            savegame.log_error(traceback.format_exc())
+            self.save_error = "打开存档失败，原农场已保留。"
+            ok = False
+        if not ok:
+            error = self.save_error
+            savegame.select_slot(source)
+            vars(self).clear()
+            vars(self).update(previous)
+            self.save_error = error or "未能切换存档，原农场已保留。"
+            return False
+
+        if not savegame.remember_slot(slot):
+            self.save_error = f"存档 {slot:02} 已打开，但未能记住选择。"
+            self.ui.log(self.save_error)
+        else:
+            action = "已从备份恢复" if self.save_recovered else ("已新建" if create else "已打开")
+            self.ui.log(f"{action}存档 {slot:02}。")
+        return True
+
+    def _new_farm(self, looks, *, require_empty=False):
         """Confirmed replacement: publish the new farm before discarding the old."""
         if self.demo or self.net_mode or getattr(self, "_net_client_session", False):
             self.save_error = "请先退出演示或联机模式。"
@@ -328,13 +416,16 @@ class SaveMixin:
             self.look = [dict(look) for look in looks]
             self.reset()
             data = self._collect_save(disk=True)
-            if not savegame.save_game(data, preserve_primary=self.save_recovered or self.load_failed):
+            if not savegame.save_game(data, require_empty=require_empty,
+                                      preserve_primary=self.save_recovered or self.load_failed):
                 raise OSError("new farm was not committed")
         except Exception:
-            savegame.log_error(traceback.format_exc())
+            if not require_empty:  # Do not write diagnostics into a competing farmer's slot.
+                savegame.log_error(traceback.format_exc())
             vars(self).clear()
             vars(self).update(previous)
-            self.save_error = "新建失败，原进度已保留。"
+            self.save_error = ("空存档已被占用或无法写入，原进度已保留。"
+                               if require_empty else "新建失败，原进度已保留。")
             return False
         self.has_save = True
         self.save_recovered = self.load_failed = False

@@ -35,25 +35,33 @@ class PhotoBooth:
     def __init__(self, menu):
         self.menu = menu
         self.indices = [1, 1]
+        self._started = [menu.t, menu.t]
+        self._photo_ready = False
         self.photo = pg.Surface(FRAME.size)
         self.status = ""
         self.until = 0
 
     def change(self, side, delta):
         self.indices[side] = (self.indices[side] + delta) % len(MOVES)
+        self._started[side] = self.menu.t
+        self._photo_ready = False
         self.menu.g.audio.play("emote")
         self.until = 0
 
     def snap(self):
-        # Save exactly the frame currently on display, excluding the controls.
+        # Usually preserve the exact displayed instant. Multiple inputs can
+        # arrive before draw(), e.g. switching poses and pressing P together.
+        if not self._photo_ready:
+            self._compose()
         try:
             folder = Path.home() / "Pictures" / "奶娃谷物语"
             folder.mkdir(parents=True, exist_ok=True)
-            name = datetime.now().strftime("合影-%Y%m%d-%H%M%S-%f.png")
+            # Windows strftime encodes the format using the active locale.
+            name = "合影-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".png"
             pg.image.save(self.photo, str(folder / name))
-            self.status = "已保存到  ~/Pictures/奶娃谷物语/"
+            self.status = "合影已保存到「图片 / 奶娃谷物语」"
             self.menu.g.audio.play("bell")
-        except (OSError, pg.error):
+        except (OSError, UnicodeError, pg.error):
             self.status = "保存失败，请检查「图片」文件夹的写入权限。"
         self.until = self.menu.t + 3.5
 
@@ -87,6 +95,25 @@ class PhotoBooth:
         elif key in (pg.K_p, pg.K_RETURN):
             self.snap()
 
+    def _compose(self):
+        t = self.menu.t
+        self.photo.blit(meadow(), (0, 0))
+        petals(self.photo, t)
+        for side, index in enumerate(self.indices):
+            x = (228, 636)[side]
+            # Leave headroom for the highest jump beneath the speech tail.
+            actor(self.photo, side, MOVES[index], (t - self._started[side]) * .86, x, 388, 292)
+            bubble = pg.Rect(x - 197, 24, 394, 63)
+            for col, y in ((INK, 0), ("#ffe6ab", -5)):
+                pg.draw.polygon(self.photo, col, [(x-16, 83+y), (x, 103+y), (x+16, 83+y)])
+            panel(self.photo, bubble, "paper")
+            caption = (SHOUTS, REPLIES)[side][index]
+            text(self.photo, caption, bubble.center, 22, INK, "center", True)
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 2), (0, 0)):
+            text(self.photo, "奶娃谷物语", (848 + dx, 417 + dy), 16,
+                 INK if dx or dy else CREAM, "bottomright", True)
+        self._photo_ready = True
+
     def draw(self, s):
         t = self.menu.t
         s.blit(landscape(), (0, 0))
@@ -96,18 +123,7 @@ class PhotoBooth:
         button(s, BACK, "返回   Esc", size=18)
         button(s, MORE, "物品图鉴   Tab", size=18)
         panel(s, FRAME.inflate(28, 28), "wood")
-        self.photo.blit(meadow(), (0, 0))
-        petals(self.photo, t)
-        for side, index in enumerate(self.indices):
-            x = (228, 636)[side]
-            actor(self.photo, side, MOVES[index], t * .86, x, 388, 317)
-            bubble = pg.Rect(x - 197, 24, 394, 63)
-            for col, y in ((INK, 0), ("#ffe6ab", -5)):
-                pg.draw.polygon(self.photo, col, [(x-16, 83+y), (x, 103+y), (x+16, 83+y)])
-            panel(self.photo, bubble, "paper")
-            caption = (SHOUTS, REPLIES)[side][index]
-            text(self.photo, caption, bubble.center, 22, INK, "center", True)
-        text(self.photo, "奶娃谷物语", (848, 417), 16, INK, "bottomright", True)
+        self._compose()
         s.blit(self.photo, FRAME)
         for i, r in enumerate(ARROWS):
             button(s, r, ("A", "D", "←", "→")[i], size=21)

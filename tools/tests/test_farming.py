@@ -355,7 +355,7 @@ def run(g, check, H):
             for seed in premium:
                 rows = [(label, price) for label, price, kind in menu.options
                         if kind == "buy:" + seed]
-                assert len(rows) == 1 and rows[0][0].endswith("(premium)"), (season, seed, rows)
+                assert len(rows) == 1 and rows[0][0].endswith("（高级）"), (season, seed, rows)
                 assert rows[0][1] == crops.CROPS[seed]["seed"], (season, seed, rows)
         assert "strawberry" in crops.premium_seeds("Spring")
         assert crops.CROPS["strawberry"]["seed"] == CROP_DATA["strawberry"]["seed"]
@@ -376,15 +376,18 @@ def run(g, check, H):
         assert any(k.startswith("buy:") and crops.CROPS[k[4:]].get("premium") for k in kinds), \
             "no premium seed"
         assert g.shop.options[g.shop.sel][2] not in ("hot", "header"), "cursor on a label row"
-        # regression (review round 2): seed rows read 'Buy parsnip seed' next to
-        # 'Buy Chicken' / 'Buy Keg' -- every buy row is Title Case now, seeds plural
+        # Buying is still keyed by the original IDs; every row uses a Chinese
+        # action label, with the seed name and premium tier visible in full.
+        from src.local_text import item_name as ui_item
         for label, _price, kind in g.shop.options:
             if kind.startswith(("buy:", "buyitem:", "animal:")):
-                name = label[4:].split(" (")[0]
-                assert label.startswith("Buy ") and all(w[:1].isupper() for w in name.split()), \
-                    f"shop row not Title Case: {label!r}"
+                assert label.startswith("购买") and len(label) > 2, label
             if kind.startswith("buy:"):
-                assert name == crops.crop_label(kind[4:]) + " Seeds", f"seed row {label!r}"
+                seed_id = kind[4:]
+                expected = "购买" + ui_item("seed:" + seed_id, crops.crop_label(seed_id) + "种子")
+                if crops.CROPS[seed_id].get("premium"):
+                    expected += "（高级）"
+                assert label == expected, f"seed row {label!r} != {expected!r}"
         # buy a keg through the menu
         g.gold = 5000
         g.shop_buyer = 0
@@ -433,7 +436,7 @@ def run(g, check, H):
             g.state = "play"
         assert p.inv.count("sprinkler2") == n0 + 1, "premium sprinkler not bought"
         msgs = [m[0] for m in g.ui.messages]
-        assert any(m == "Bought Premium Sprinkler (-1500g)" for m in msgs), msgs[-3:]
+        assert any(m == "购入高级洒水器 ×1（−1500 G）" for m in msgs), msgs[-3:]
         p.inv.remove("sprinkler2", 1)
         return f"{len(ids)} ids agree"
     check("labels: artisan goods + premium sprinkler read in full", display_names)

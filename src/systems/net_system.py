@@ -31,6 +31,7 @@ from ..settings import (P1_KEYS, P2_KEYS, BUILD_KEY, TILE, JOURNAL_KEY,
                         AREA_HOME, AREA_COOP, AREA_TOWN, AREA_MINE)
 from ..net import Host, Client, PORT
 from ..net.transport import local_ip
+from ..local_text import item_name as ui_item, animal_name
 
 # The client player drives Player 2 but uses comfortable, familiar keys.
 CLIENT_KEYS = {
@@ -85,7 +86,7 @@ class NetMixin:
         self.net = Host(PORT)
         self.net_mode = "host"
         self.cam_focus = 0
-        self.net_status = f"Hosting on {local_ip()}:{PORT} — waiting for P2..."
+        self.net_status = f"农场地址：{local_ip()}:{PORT}，等待玩家 2 加入……"
         self.begin_play()
         self.ui.log(self.net_status)
 
@@ -94,7 +95,7 @@ class NetMixin:
                 and getattr(self.net, "ip", None) == ip):
             # a double Enter / second Join on the live link: keep it
             self.begin_play()
-            self.ui.log("Already connected - have fun!")
+            self.ui.log("已连接到该农场。")
             return
         if self.net and self.net_mode == "host":
             self.net_stop()
@@ -123,7 +124,7 @@ class NetMixin:
         self.net = Client(ip, PORT)
         self.net_mode = "client"
         self.cam_focus = 1
-        self.net_status = f"Connecting to {ip}:{PORT}..."
+        self.net_status = f"正在连接农场 {ip}:{PORT}……"
         self.begin_play()
         self.ui.log(self.net_status)
 
@@ -177,16 +178,16 @@ class NetMixin:
         was = self.net_mode
         self.net_stop()
         if was == "client":
-            self.net_status = "Left the online game."
+            self.net_status = "已退出联机。"
             if getattr(self, "started", False):
                 self.begin_play()
-                self.ui.log("You left the online game - back to your own farm.")
+                self.ui.log("已退出联机，返回自己的农场。")
             else:
                 self.state = "menu"     # no own farm yet: Start Game opens the creator
-                self.ui.log("You left the online game.")
+                self.ui.log("已退出联机。")
         elif was == "host":
-            self.net_status = "Stopped hosting."
-            self.ui.log("Stopped hosting - Player 2 is local again.")
+            self.net_status = "已停止联机。"
+            self.ui.log("已停止联机，玩家 2 恢复本地操作。")
 
     def net_active(self):
         return self.net_mode in ("host", "client")
@@ -247,10 +248,9 @@ class NetMixin:
                 if apart or st != "play":
                     # never pop a screen up in front of Player 1 from another area
                     self.state, self.dialogue_text = st, txt
-                    self._net_toast("That one opens on the host's screen - "
-                                    "try it together with Player 1.")
+                    self._net_toast("这个界面需要在房主屏幕上打开，请和玩家 1 一起操作。")
                 else:
-                    self._net_toast("Opened on the host's screen.")
+                    self._net_toast("已在房主屏幕上打开。")
         elif ev == "prev":
             self.players[1].inv.cycle(-1)
         elif ev == "next":
@@ -373,10 +373,10 @@ class NetMixin:
             p.inv.add(fid, 1)
             self.audio.play("harvest")
             self.parts.sparkle(p.x, p.y - 10, n=10, color=(255, 210, 140))
-            self._net_log(f"{p.name} cooked {cooking.FOODS[fid]['label']}!")
+            self._net_log(f"{p.name} 做好了「{ui_item(fid, cooking.FOODS[fid]['label'])}」。")
             self.emit("cooked", p=p, food=fid)
         else:
-            self._net_toast("Not enough ingredients to cook that.")
+            self._net_toast("食材不足，暂时无法烹饪。")
 
     def _net_craft_op(self, tool, buyer=1):
         from .. import craft
@@ -384,18 +384,18 @@ class NetMixin:
         if tool in getattr(craft, "CRAFTABLES", {}):
             if craft.craft_item(self, p, tool):
                 self.audio.play("craft")
-                self._net_log(f"{p.name} crafted {craft.CRAFTABLES[tool]['label']}!")
+                self._net_log(f"{p.name} 制作了「{ui_item(tool, craft.CRAFTABLES[tool]['label'])}」。")
             else:
-                self._net_toast("Missing materials for that.")
+                self._net_toast("制作材料不足。")
             return
         if tool not in craft.UPGRADABLE:
             return
         tier = p.tool_tiers.get(tool, 0)
         if craft.apply_upgrade(self, p, tool):
             self.audio.play("sell")
-            self._net_log(f"{p.name}'s {craft.TOOL_LABEL[tool]} -> {craft.TIER_NAMES[tier + 1]}!")
+            self._net_log(f"{p.name} 的{craft.TOOL_LABEL[tool]}已升级为{craft.TIER_NAMES[tier + 1]}。")
         else:
-            self._net_toast("Can't afford that tool upgrade yet.")
+            self._net_toast("金币或材料不足，暂时无法升级工具。")
 
     def _net_talk_op(self, name, buyer=1):
         p = self.players[buyer]
@@ -415,10 +415,9 @@ class NetMixin:
                     # a heart event plays on the host's screen: only when P1 is
                     # right there (it stays ready for later, nothing is used up)
                     self.state, self.dialogue_text = st, txt
-                    self._net_toast(f"{npc.name} has something special to share with you "
-                                    "both - come back together with Player 1!")
+                    self._net_toast(f"{npc.name} 有话想对你们说，请和玩家 1 一起来。")
                 elif self.state != st:
-                    self._net_toast(f"{npc.name} has something to share - look at the host's screen!")
+                    self._net_toast(f"{npc.name} 有话要说，请查看房主的屏幕。")
                 return
         try:
             npc.talk()        # host-side bookkeeping: first chat of the day (+friendship)
@@ -437,8 +436,7 @@ class NetMixin:
             return
         self._story_talker = buyer               # Story credits the gift to P2
         if f"{npc.name}|{buyer}" in getattr(self, "story_gifted_today", ()):
-            self._net_toast(f"{npc.name}: You already gave me something today, "
-                            f"{p.name}. Come see me tomorrow!")
+            self._net_toast(f"{npc.name}：{p.name}，今天已经收到你的礼物啦，明天再来吧！")
             return
         before = npc.heart_count
         msg = npc.give_gift(item)
@@ -486,20 +484,24 @@ class NetMixin:
                     q.on = new
                 label = furniture.CAT[kind]["label"]
                 if new:
-                    verb, gain = FURN_ACTION.get(kind, ("enjoy it", 4))
+                    _, gain = FURN_ACTION.get(kind, ("", 4))
                     p.energy = min(MAX_ENERGY, p.energy + gain)
-                    self._net_log(f"{p.name}: turns the {label} ON — {verb} (+{gain} energy)")
+                    self._net_log(f"{p.name} 打开了{label}，体力 +{gain}。")
                     fc = getattr(self, "forecast_text", None)
                     if kind == "tv" and fc:
-                        self._net_log(f"Weather report: tomorrow looks {fc().lower()}.")
+                        forecast = fc()
+                        weather_names = {"Sunny": "晴", "Rainy": "雨", "Snowy": "雪",
+                                         "Stormy": "雷雨", "Foggy": "雾", "Windy": "大风"}
+                        self._net_log(f"天气预报：明天{weather_names.get(forecast, forecast)}。")
                 else:
-                    self._net_log(f"{p.name}: turns the {label} off")
+                    self._net_log(f"{p.name} 关闭了{label}。")
                 return
             if isinstance(on, bool):
                 return                        # a switch op for a piece that isn't there
-        verb, gain = FURN_ACTION.get(kind, ("admire it", 3))
+        _, gain = FURN_ACTION.get(kind, ("", 3))
         p.energy = min(MAX_ENERGY, p.energy + gain)
-        self._net_log(f"{p.name}: {verb} (+{gain} energy)")
+        label = furniture.CAT.get(kind, {}).get("label", "家具")
+        self._net_log(f"{p.name} 使用了{label}，体力 +{gain}。")
 
     def _net_shop_op(self, kind, price, buyer=1, n=1):
         from ..crops import CROPS
@@ -522,23 +524,23 @@ class NetMixin:
                     return
                 cost = CROPS[it]["seed"]
                 from ..crops import crop_label
-                give, label = "seed:" + it, f"{crop_label(it)} Seeds"
+                give, label = "seed:" + it, f"{crop_label(it)}种子"
             else:
                 try:
                     cost = max(0, int(price or 0))
                 except (TypeError, ValueError):
                     cost = 0
                 from ..inventory import Inventory
-                give, label = it, Inventory.label(("item", it))
+                give, label = it, ui_item(it, Inventory.label(("item", it)))
             k = min(n, self.gold // cost) if cost > 0 else n
             if k >= 1:
                 self.gold -= cost * k
                 p.inv.add(give, k)
-                self._net_log(f"{p.name} bought {label}" + (f" x{k}" if k > 1 else "")
-                              + f" (-{cost * k}g)")
+                self._net_log(f"{p.name} 购买了{label}" + (f" ×{k}" if k > 1 else "")
+                              + f"，花费 {cost * k} 金币。")
                 self.audio.play("sell")
             else:
-                self._net_log(f"{p.name}: not enough gold!")
+                self._net_log(f"{p.name} 的金币不足！")
         elif kind.startswith("animal:"):
             akind = kind.split(":", 1)[1]
             if akind in A.ANIMALS:
@@ -549,19 +551,24 @@ class NetMixin:
                     self.animals.append(Animal(akind, 3 + na % 5, 3 + (na // 5)))
                     if self.world.current == AREA_COOP:
                         self._rehome_animals()
-                    self._net_log(f"{p.name} bought a {A.ANIMALS[akind]['label']} (-{cost}g)")
+                    self._net_log(f"{p.name} 购买了{animal_name(akind, A.ANIMALS[akind]['label'])}，花费 {cost} 金币。")
                     self.audio.play("sell")
                 else:
-                    self._net_log(f"{p.name}: not enough gold!")
+                    self._net_log(f"{p.name} 的金币不足！")
         elif kind == "sell":
             self.sell_all()
 
     def _net_quest_op(self, op, q, buyer=1):
         def find(lst):
-            for x in lst:
-                if (x.get("item") == q.get("item") and x.get("qty") == q.get("qty")
-                        and x.get("reward") == q.get("reward")):
-                    return x
+            # Same goods and payout can belong to different villagers.
+            # Older clients only send the three item fields: do not guess
+            # if more than one requester matches their selection.
+            matches = [x for x in lst if all(x.get(k) == q.get(k)
+                                             for k in ("item", "qty", "reward"))]
+            if q.get("npc"):
+                return next((x for x in matches if x.get("npc") == q["npc"]), None)
+            if matches and all(x.get("npc") == matches[0].get("npc") for x in matches):
+                return matches[0]
             return None
         p = self.players[buyer]
         if op == "accept":
@@ -570,7 +577,7 @@ class NetMixin:
                 self.quest_offers.remove(x)
                 self.active_quests.append(x)
                 self.audio.play("ui_select")
-                self.ui.log(f"{p.name} accepted a quest.")
+                self.ui.log(f"{p.name} 接取了一份委托。")
         elif op == "turnin":
             x = find(self.active_quests)
             if x and self._count_all(x["item"]) >= x["qty"]:
@@ -579,7 +586,7 @@ class NetMixin:
                 self.active_quests.remove(x)
                 self.audio.play("sell")
                 self._popup(p.x, p.y - 12, f"+{x['reward']}g", (255, 220, 120))
-                self._net_log(f"Quest complete! +{x['reward']}g")
+                self._net_log(f"委托完成，获得 {x['reward']} 金币！")
                 from .. import quests
                 who = x.get("npc")
                 friend = getattr(self.world, "friend", None)
@@ -588,8 +595,7 @@ class NetMixin:
                     friend[who] = min(500, int(friend.get(who, 0)) + pts)
                     try:
                         nm = quests.requester_name(x)
-                        self._net_log(f"{nm} thanks you for the "
-                                      f"{quests.label(x['item'])}! (+friendship)")
+                        self._net_log(f"{nm} 谢谢你送来{quests.label(x['item'])}，好感度上升！")
                     except Exception:
                         pass
                 self.parts.sparkle(p.x, p.y - 10, n=14, color=(255, 222, 130))
@@ -598,26 +604,25 @@ class NetMixin:
             x = find(self.active_quests)
             if x:
                 self.active_quests.remove(x)
-                if x not in self.quest_offers:
-                    self.quest_offers.append(x)
+                self.quest_offers.append(x)
                 self.audio.play("ui_move")
 
     def _net_host_broadcast(self, dt):
         if not self.net:
             return
         if self.net.error:
-            self.net_status = f"Net error: {self.net.error}"
+            self.net_status = "联机出错，请检查网络后重试。"
         was = getattr(self, "_net_host_seen_conn", False)
         if self.net.connected != was:
             self._net_host_seen_conn = self.net.connected
             self._net_host_notified_state = None
             self._net_dr_sent = False      # a rejoining P2 gets the End-of-Day card again
             if self.net.connected:
-                self.ui.log("Player 2 joined online!")
+                self.ui.log("玩家 2 已加入联机！")
                 self.audio.play("unlock")
             else:
-                self.ui.log("Player 2 disconnected - waiting for them to rejoin...")
-                self.net_status = "P2 disconnected - waiting for them to rejoin..."
+                self.net_status = "玩家 2 已断开，等待重新连接……"
+                self.ui.log(self.net_status)
                 self.audio.play("ui_move")
         if not self.net.connected:
             # link gone: drop P2's latched input so they don't walk forever
@@ -638,7 +643,7 @@ class NetMixin:
                 self._net_world_t = 0.0
                 self._net_synced = True
                 self._net_last_area = key
-                self.net_status = f"P2 connected — {self.world.current.upper()}"
+                self.net_status = "玩家 2 已连接。"
                 sent_world = True
             self._net_host_state_notice()
             self._net_host_bomb_fx()
@@ -669,9 +674,9 @@ class NetMixin:
         if key == prev:
             return
         self._net_host_notified_state = key
-        msg = {"mistcity": "Player 1 is exploring Mist City - the farm is paused.",
-               "create": "Player 1 is dressing up - the farm is paused."}.get(key)
-        self._net_toast(msg or "Player 1 is back - the farm is running again!")
+        msg = {"mistcity": "玩家 1 正在探索雾城，农场已暂停。",
+               "create": "玩家 1 正在换装，农场已暂停。"}.get(key)
+        self._net_toast(msg or "玩家 1 已返回，农场恢复运行。")
 
     def _net_send_report(self):
         """Host -> client: the built day report (plain data, no surfaces)."""
@@ -722,7 +727,7 @@ class NetMixin:
             self.journal_open()               # read-only view of the synced save
             return
         if key == K["build"]:
-            self.ui.log("Build mode is host-side in this version.")
+            self.ui.log("此版本仅支持房主进入建造模式。")
             self.audio.play("ui_move")
             return
 
@@ -752,10 +757,10 @@ class NetMixin:
                 entry = p.inv.selected_entry()
                 if entry and entry[0] == "item" and not entry[1].startswith("seed:"):
                     self._net_send_menu({"m": "gift", "npc": npc.name, "item": entry[1]})
-                    self.dialogue_text = f"You offer {npc.name} a gift."
+                    self.dialogue_text = f"你给 {npc.name} 送了一份礼物。"
                 elif npc.name == "Luang Por":
                     self._net_send_menu({"m": "monk"})
-                    self.dialogue_text = "Luang Por closes his eyes and reads your fortune..."
+                    self.dialogue_text = "师父闭上眼，为你占卜……"
                 else:
                     self._net_send_menu({"m": "talk", "npc": npc.name})
                     self._story_talker = 1            # greet Player 2, not P1
@@ -767,7 +772,7 @@ class NetMixin:
         db = getattr(area, "donation_box", None)
         if db and abs(pgx - db[0]) <= 1 and abs(pgy - db[1]) <= 1:
             self._net_send_menu({"m": "donate"})
-            self.dialogue_text = "You step up to the alms box..."
+            self.dialogue_text = "你走到了功德箱前……"
             self.state = "dialogue"
             self.audio.play("ui_select")
             return True
@@ -818,7 +823,7 @@ class NetMixin:
                     if r:
                         return True
                 if fr.kind in ("chest", "toy_chest"):
-                    self.ui.log("Storage is host-side in this version.")
+                    self.ui.log("此版本仅支持房主打开储物箱。")
                     self.audio.play("ui_move")
                     return True
                 self._net_send_menu({"m": "furn", "kind": fr.kind,    # buff and/or
@@ -851,8 +856,7 @@ class NetMixin:
             self.audio.play("ui_select")
             return
         if kind == "sellback":
-            self.shop.build(*self.shop._args)
-            self.shop.sel = 0
+            self.shop.back()
             self.audio.play("ui_move")
             return
         import pygame as _pg
@@ -908,13 +912,13 @@ class NetMixin:
             self._run_state("update", dt)                # client-local screens
 
         if self.net and self.net.error:
-            self.net_status = f"Disconnected: {self.net.error}"
+            self.net_status = "联机已断开，请检查网络。"
 
         # send our input every frame; while a local menu is open we send a
         # neutral (no-movement) input so Player 2 stands still on the host.
         if self.net and self.net.connected:
             if self.state == "play":
-                pressed = pygame.key.get_pressed()
+                pressed = self.movement.sample()
                 K = CLIENT_KEYS
                 dirs = [bool(pressed[K["up"]]), bool(pressed[K["down"]]),
                         bool(pressed[K["left"]]), bool(pressed[K["right"]])]
@@ -961,14 +965,13 @@ class NetMixin:
         seen = getattr(self, "_net_world_seen", False)
         if not (getattr(self, "_net_was_connected", False) or net.error):
             return False                          # still connecting
-        err = net.error
         self.net_stop()                           # restores the joiner's own farm
         if seen or getattr(self, "_net_was_connected", False):
-            self.net_status = "The host left the game."
-            msg = "The host left the game - back to your own farm."
+            self.net_status = "房主已离开联机。"
+            msg = "房主已离开联机，已返回自己的农场。"
         else:
-            self.net_status = f"Could not connect: {err}" if err else "Could not connect."
-            msg = "Could not reach the host - back to your own farm."
+            self.net_status = "连接失败，请检查房主地址和网络。"
+            msg = "无法连接房主，已返回自己的农场。"
         self._net_was_connected = False
         if self.state != "menu" and getattr(self, "started", False):
             self.begin_play()                     # straight back onto our own farm
@@ -1055,7 +1058,7 @@ class NetMixin:
             area.buildings = blds
         if m.get("props") is not None:
             area.props = [tuple(p) for p in m["props"]]
-        self.net_status = f"Online — {self.world.current.upper()}"
+        self.net_status = "联机进行中。"
 
     # ---------------- entity snapshot (light, ~30Hz) ----------------
     def _collect_snapshot(self):
@@ -1125,8 +1128,8 @@ class NetMixin:
             self._net_host_state = hs
             if hs == "day_report" and prev != "day_report" and self.state != "day_report":
                 from ..ui import key_label
-                self.ui.log("The End-of-Day report is on Player 1's screen - press "
-                            f"{key_label(CLIENT_KEYS['action'])} to continue.")
+                self.ui.log("今日结算显示在玩家 1 的屏幕上。"
+                            f"按 {key_label(CLIENT_KEYS['action'])} 继续。")
         pa = d.get("PA")
         if (isinstance(pa, list) and len(pa) == 2
                 and all(isinstance(a, str) and a in self.world.areas for a in pa)):
