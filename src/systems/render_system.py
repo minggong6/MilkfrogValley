@@ -84,7 +84,9 @@ class RenderMixin:
     def draw(self):
         if self.menu.exit_prompt is not None:
             self.menu.exit_prompt.draw(self.screen)
-        elif self.state == "atlas" and not self.meme.active:
+            pygame.display.flip()
+            return
+        if self.state == "atlas" and not self.meme.active:
             self.atlas.draw(self)
             pygame.display.flip()
             return

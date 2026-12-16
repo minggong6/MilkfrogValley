@@ -21,6 +21,7 @@ POSES = ("belly","shock","squat","dance")
 READY = pg.Rect(493,522,294,62)
 BACK = pg.Rect(530,623,220,47)
 ROUNDS = 12
+LAUGH_RANGE = 16
 
 
 def arrow(s, x, y, k, color):
@@ -35,6 +36,7 @@ class DanceMixin:
         self._meme_seq = [0,0]
         self._meme_last = [-10,-10]
         self._combo_until = -1
+        self._laugh_hint = ""
         self.high_steps = [0,0]
 
     def _on_save_dance(self):
@@ -64,14 +66,29 @@ class DanceMixin:
         self._meme_seq[idx]=(self._meme_seq[idx]+1)%len(MOVES)
         self._meme_last[idx]=self._show_clock
         a,b=self.players
-        if (self._show_clock-self._meme_last[other]<.75 and
-                math.hypot(a.x-b.x,a.y-b.y)<4*TILE and self._combo_until<self._show_clock):
+        distance = math.hypot(a.x-b.x, a.y-b.y) / TILE
+        if idx == 0:
+            self._laugh_hint = self._try_laugh(distance)
+        if (distance < 4 and self._show_clock-self._meme_last[other]<.75
+                and self._combo_until<self._show_clock):
             self._combo_until=self._show_clock+2.5
             for i,p in enumerate(self.players):
                 self.play_meme(i,"dance")
                 self.parts.star_burst(p.x,p.y-30,(255,197,62),n=12)
                 p.hop(.34)
             self.audio.play("achievement")
+
+    def _try_laugh(self, distance):
+        if distance > LAUGH_RANGE:
+            return f"相距 {distance:.1f} 格，靠到 {LAUGH_RANGE} 格内再按整活键"
+        sound = self.audio.sfx.get("naiwa_laugh")
+        if not self.audio.enabled or sound is None:
+            return "笑声加载失败，请检查音频设备和游戏文件"
+        if not self.audio.master or not self.audio.sfx_vol:
+            return "已静音，请调高主音量和音效音量"
+        if sound.get_num_channels() or self.audio.play("naiwa_laugh") is not None:
+            return "哈哈哈哈！奶蛙笑到捧肚子了！"
+        return "音效通道忙，请再按一次"
 
     def _on_update_dance(self,dt):
         self._show_clock+=dt
@@ -85,7 +102,10 @@ class DanceMixin:
         if self.state!="play":
             return
         line=""
-        if self._show_clock<self._combo_until:
+        if (self._laugh_hint and self._show_clock-self._meme_last[0] < 2.5
+                and self._meme_last[0] >= self._meme_last[1]):
+            line = self._laugh_hint
+        elif self._show_clock<self._combo_until:
             line="双人合体！隔壁的秧苗都跟着扭了。"
         else:
             for p in self.players:

@@ -20,6 +20,13 @@ def main():
         if g.running:
             g.step(harness.DT)
             g.draw()
+            if g.menu.exit_prompt is not None:
+                # A later scene draw used to hide the still-active dialog.
+                expected = g.screen.copy()
+                g.menu.exit_prompt.draw(expected)
+                assert pg.image.tobytes(g.screen, "RGB") == pg.image.tobytes(expected, "RGB"), (
+                    f"Exit prompt covered in {g.state}, phase {g.menu.exit_prompt.phase}"
+                )
 
     def key(code, scan=0):
         send(pg.KEYDOWN, key=code, mod=0, unicode="", scancode=scan)

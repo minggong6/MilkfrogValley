@@ -5,7 +5,7 @@ TILE = 48                      # pixel size of one tile
 SCREEN_W = 1280
 SCREEN_H = 720
 FPS = 60
-TITLE = "奶娃谷物语  ·  Naiwa Valley  0.5.1"
+TITLE = "奶娃谷物语  ·  Naiwa Valley  0.5.5"
 
 # ---- Colors (soft pastel scheme) ----
 BLACK = (0, 0, 0)

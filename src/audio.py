@@ -1,9 +1,5 @@
-"""Procedurally synthesized audio — sound effects + looping ambient music.
-
-No external audio files are needed: every sound is generated as 16-bit PCM with
-the standard library and handed to pygame.mixer. The whole module degrades
-gracefully to silence if the mixer cannot be initialised.
-"""
+"""Synthesized music and effects plus the optional recorded co-op laugh."""
+from pathlib import Path
 import array
 import math
 import random
@@ -112,6 +108,12 @@ class Audio:
 
     def _build_sfx(self):
         S = self.sfx
+        # Pre-amplified by 9 dB before the shared volume controls.
+        laugh = Path(__file__).resolve().parents[1] / "assets/audio/naiwa_laugh_plus9.wav"
+        try:
+            S["naiwa_laugh"] = pygame.mixer.Sound(str(laugh))
+        except (OSError, pygame.error):
+            pass  # Keep synthesized effects available if the clip is missing.
         S["ui_move"] = self._to_sound(self._render(0.05, [NOTE["A4"]], "square", 0.25))
         S["ui_select"] = self._to_sound(self._seq(
             self._render(0.06, [NOTE["E4"]], "square", 0.3),
@@ -340,10 +342,12 @@ class Audio:
         if s is None:
             return
         try:
+            if name == "naiwa_laugh" and (s.get_num_channels() or not self.master or not self.sfx_vol):
+                return
             s.set_volume(self.master * self.sfx_vol)
-            s.play()
+            return s.play()
         except Exception:
-            pass
+            return None
 
     def start_music(self):
         if not self.enabled or self.music is None:
@@ -527,13 +531,20 @@ class Audio:
             except Exception:
                 pass
 
+    def _refresh_laugh(self):
+        laugh = self.sfx.get("naiwa_laugh")
+        if self.enabled and laugh is not None and pygame.mixer.get_init():
+            laugh.set_volume(self.master * self.sfx_vol)
+
     def set_master(self, v):
         self.master = max(0.0, min(1.0, v))
+        self._refresh_laugh()
         self._refresh_music_volume()
         self._refresh_amb()
 
     def set_sfx(self, v):
         self.sfx_vol = max(0.0, min(1.0, v))
+        self._refresh_laugh()
         self._refresh_amb()
 
     def set_music(self, v):
