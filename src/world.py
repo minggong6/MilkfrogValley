@@ -27,6 +27,7 @@ SNOW = "*"                   # winter meadow grass (walkable)
 SNOWPATH = "~"               # winter meadow path: packed snow (walkable)
 
 SOLID_TILES = {WATER, STONE, WALL, TWALL}
+TREE_HITS_REQUIRED = 3
 TILE_COLORS = {
     GRASS: COL_GRASS, GRASS2: COL_GRASS2, PATH: COL_PATH, WATER: COL_WATER,
     STONE: COL_STONE, WALL: COL_WALL, FLOOR: COL_FLOOR, DIRT: COL_DIRT,
@@ -58,6 +59,7 @@ class Area:
         self.h = len(grid)
         self.w = len(grid[0])
         self.trees = set()        # (gx, gy) occupies tile + tile above (visual)
+        self.tree_hits = {}       # partial axe hits shared by both players
         self.rocks = {}           # (gx, gy) -> ore type or None
         self.buildings = []       # (gx, gy, w, h, wall, roof, label)
         self.warps = []           # dict: rect tile (gx,gy), target, spawn (gx,gy)
@@ -75,6 +77,18 @@ class Area:
         self.biome = None         # mine biome: rock|ice|lava|crystal|abyss|ruins
         self.hazards = {}         # (gx, gy) -> "lava"|"rift" walkable damage tiles (mine)
         self.dyn_solid = set()    # runtime solids (farm outdoor decor, synced by WorldMixin)
+
+    def chop_tree(self, cell):
+        """Record one hit on a standing tree. Only the final hit earns wood."""
+        if cell not in self.trees:
+            return False
+        hits = self.tree_hits.get(cell, 0) + 1
+        if hits < TREE_HITS_REQUIRED:
+            self.tree_hits[cell] = hits
+            return False
+        self.tree_hits.pop(cell, None)
+        self.trees.remove(cell)
+        return True
 
     def tile(self, gx, gy):
         if 0 <= gy < self.h and 0 <= gx < self.w:
@@ -593,6 +607,10 @@ class World:
             AREA_MEADOW: build_meadow(),
         }
         self.current = AREA_FARM
+        # Keep only changes to the original woodland in saves, so map edits
+        # also appear when an existing farm is loaded.
+        self.initial_trees = {name: frozenset(area.trees) for name, area in self.areas.items()
+                              if area.trees or name == AREA_FOREST}
         # farming state keyed by (area, gx, gy)
         self.tilled = set()
         self.watered = set()

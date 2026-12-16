@@ -768,14 +768,22 @@ class ActionsMixin:
                 self.ui.log("Pulled up the crop." if had_crop else "Filled the soil back in.")
         elif name == "axe":
             if tgt in area.trees:
-                area.trees.discard(tgt)
+                felled = area.chop_tree(tgt)
+                if self.net_mode == "host" and self.p_area[1] == area.name:
+                    self._net_synced = False  # send progress with the next world update
+                buff = self.guest_buff(idx, "chop")
+                if buff:
+                    p.swing = .14
+                self.parts.chips(cx, cy, color=(110, 80, 50))
+                self.audio.play("chop")
+                self.add_shake(2 if felled else 1)
+                if not felled:
+                    return
                 tier = p.tool_tiers.get("axe", 0)
                 amount = 3 + tier + int(p.skills.foraging_luck * 3)
-                if self.guest_buff(idx, "chop"):
-                    p.swing = .14
+                if buff:
                     amount *= 2
                 p.inv.add("wood", amount)
-                self.parts.chips(cx, cy, color=(110, 80, 50))
                 pt = getattr(self.parts, "petal", None)
                 if pt:                                     # leaves shake loose and drift
                     import random as _r
@@ -786,8 +794,6 @@ class ActionsMixin:
                     for _ in range(7):
                         pt(cx + _r.uniform(-16, 16), cy - TILE * 0.9 + _r.uniform(-10, 10),
                            _r.choice(leaves), vx=_r.uniform(-40, 40), vy=_r.uniform(-30, 10))
-                self.audio.play("chop")
-                self.add_shake(2)
                 self._grant_xp(p, "foraging", SKILL_XP["chop"])
                 self.ui.log(f"Chopped wood (+{amount}).")
                 self.emit("tree_chopped", p=p, area=area.name)
