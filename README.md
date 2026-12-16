@@ -18,6 +18,12 @@ python main.py
 
 Windows 在项目根目录用 `py -3 -m venv .venv`，再在 PowerShell 执行 `.\.venv\Scripts\Activate.ps1`，之后的 python 命令相同。源码整合包已经带齐动图，可以离线游玩。下载原文件只需要 Python 标准库。制作透明精灵、头像和播放动图需要 Pillow。
 
+Windows 已有项目虚拟环境时，可在项目根目录直接运行以下 PowerShell 命令，不触发启动器的自动更新。
+
+```powershell
+.\.venv\Scripts\python.exe main.py
+```
+
 ## 90 秒演示路线
 
 1. 点「放映室」或按 F8。共 29 段，鼠标滚轮或 PgUp / PgDn 翻页，点卡片全屏播放。空格、Esc 或鼠标左键可以跳过。用 Esc 回到主菜单。
@@ -64,4 +70,5 @@ python tools/member5_smoke.py
 python tools/test_menu_flow.py
 python tools/test_conversation.py
 python tools/test_savegame.py
+python tools/test_valley_chinese_font.py
 ```

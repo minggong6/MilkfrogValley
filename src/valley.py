@@ -7,14 +7,24 @@ from .farmbook import NAMES, draw_book, book_event
 
 TOOLS = dict(stone="石头",hoe="锄头", watering_can="水壶", axe="斧头", fishing_rod="鱼竿",
              pickaxe="镐子", sword="剑", wood="木材")
+# Display-only translations. Never put these in VALLEY: that registry also
+# controls the starter plots and the farm book's trade list.
+_CROP_NAMES = {
+    "parsnip": "欧防风", "potato": "土豆", "cauliflower": "花椰菜", "green_bean": "四季豆",
+    "melon": "甜瓜", "blueberry": "蓝莓", "pepper": "辣椒", "pumpkin": "南瓜",
+    "corn": "玉米", "cranberry": "蔓越莓", "eggplant": "茄子", "winter_root": "冬根",
+    "snow_yam": "雪山药", "crocus": "番红花", "frost_melon": "霜瓜", "starfruit": "杨桃",
+    "grape": "葡萄", "ice_berry": "冰莓",
+}
 from .core.content import QUESTS
 STARTER, LUMBER = QUESTS["starter"], QUESTS["lumber"]
 GOALS = STARTER["goals"]
 
 def item_name(key, fallback):
-    crop = key.split(":")[-1]
-    if crop in VALLEY:
-        return VALLEY[crop] + ("种子" if key.startswith("seed:") else "")
+    crop = key.removeprefix("seed:")
+    name = VALLEY.get(crop) or _CROP_NAMES.get(crop)
+    if name:
+        return name + ("种子" if key.startswith("seed:") else "")
     return TOOLS.get(key, fallback)
 
 
@@ -41,8 +51,20 @@ class ValleyMixin:
     def _on_save_valley(self):
         return {"valley":dict(self.valley)}
 
-    def _on_load_valley(self,data):
-        self.valley.update(data.get("valley",{}))
+    def _on_load_valley(self, data):
+        ledger = data.get("valley", {})
+        # Reject corrupt counters before the quest book or guest rank uses
+        # them. A failed load hook lets the disk loader try the backup.
+        if not isinstance(ledger, dict):
+            raise ValueError("Invalid valley ledger")
+        for goal in GOALS:
+            count = ledger.get(goal, 0)
+            if type(count) is not int or count < 0:
+                raise ValueError(f"Invalid valley counter: {goal}")
+        for flag in ("claimed", "wood"):
+            if not isinstance(ledger.get(flag, False), bool):
+                raise ValueError(f"Invalid valley reward flag: {flag}")
+        self.valley.update(ledger)
 
     def _on_keydown_00_valley(self,key):
         if self.net_mode:
@@ -69,7 +91,11 @@ class ValleyMixin:
                 if n == 4:
                     return name in CROPS
                 return kind == "item" and not name.startswith("seed:") and name not in CROPS
-            found = [entry for entry in bar + inv.backpack() if matches(entry)]
+            # Equipping from the backpack swaps the last hotbar slot with the
+            # chosen stack. Cycling in that shifting order bounces between the
+            # same two items. Acquisition order survives swaps and save/load.
+            entries = bar + inv.backpack() if n < 3 else (("item", k) for k in inv.item_order)
+            found = [entry for entry in entries if matches(entry)]
             if not found:
                 self.ui.log("背包里暂时没有这类物品。")
                 return True

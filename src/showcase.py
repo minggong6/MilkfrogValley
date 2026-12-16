@@ -152,7 +152,7 @@ class ShowcaseMixin:
     def local_shortcut(self, key):
         if self.net_mode or (self.state == "menu" and self.menu.page != "main"):
             return False
-        if key == pg.K_F6 and self.demo and self.state in ("guest", "showcase", "play"):
+        if key == pg.K_F6 and self.demo and self.state in ("guest", "village", "showcase", "play"):
             self.end_demo()
             return True
         if self.state not in ("play", "menu"):

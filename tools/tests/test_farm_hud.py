@@ -48,6 +48,11 @@ def run(g, check, H):
                 assert hud.click_hotbar(g, hud.slot_rect(i, HOTBAR_SIZE-1, False).center)
                 assert hud.click_hotbar(g, hud.hotbar_rect(i).topleft)
                 assert player.inv.selected == 3
+                x, y = hud.slot_rect(i, 3, True).midtop
+                with patch.object(g, "player_action") as action:
+                    pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=(x, y-12)))
+                    g.handle_events()
+                    action.assert_not_called()
             assert not hud.click_hotbar(g, g.screen.get_rect().center)
             pos = hud.slot_rect(0, 2, False).center
             g.state = "inventory"
@@ -57,6 +62,53 @@ def run(g, check, H):
                 g.net_mode = mode
                 assert not hud.click_hotbar(g, pos)
                 assert g.players[0].inv.selected == 3
+
+    def full_bar_cycle():
+        with fresh():
+            inv = g.players[0].inv
+            for key, expected in (
+                (pg.K_4, ["seed:carrot", "seed:strawberry", "seed:sunflower", "seed:potato",
+                          "seed:pepper", "seed:corn", "seed:tomato", "seed:starfruit"]),
+                (pg.K_5, ["carrot", "tomato", "potato", "corn"]),
+                (pg.K_6, ["wood", "stone", "iron", "weed"]),
+            ):
+                for item in expected:
+                    if not inv.count(item):
+                        inv.add(item, 2)
+                before = inv.items.copy()
+                seen = []
+                for _ in range(len(expected)+1):
+                    g.on_keydown(key)
+                    seen.append(inv.selected_entry()[1])
+                assert seen == expected + expected[:1], seen
+                assert inv.items == before
+            assert hud.message_text("Harvested corn!").startswith("收获玉米")
+            assert hud.message_text("Player 1 sold 3 x Potato (+240g)") == "售出 土豆 × 3，金币 +240"
+
+    def keyboard_and_preview():
+        with fresh() as scr:
+            p = g.players[0]
+            for item in ("wood", "seed:pepper", "corn", "potato", "stone"):
+                p.inv.add(item)
+            g._open_inventory()
+            left, right = scr.panes
+            press(scr, P1_KEYS["down"])
+            press(scr, P1_KEYS["down"], repeat=True)
+            assert left.cursor == ("bp", 0)
+            press(scr, P1_KEYS["action"])
+            pos = left.slot_rect("bp", 2).center
+            scr.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=pos))
+            with patch("pygame.mouse.get_pos", return_value=pos), \
+                    patch.object(left, "_entry_info", wraps=left._entry_info) as info:
+                g.draw()
+                info.assert_called_with(("item", "potato"))
+                H.shot(g, "farm_inventory_preview")
+                assert left.held == left.cursor == ("bp", 0)
+                assert right.cursor == ("hot", 0)
+                press(scr, P1_KEYS["right"])
+                g.draw()
+                info.assert_called_with(("item", "corn"))
+                assert left.held == ("bp", 0) and left.cursor == ("bp", 1)
 
     def co_op():
         with fresh() as scr:
@@ -147,6 +199,8 @@ def run(g, check, H):
             assert g.ui._gold_disp == 219
 
     check("hotbar consumes tray clicks only during local play", trays)
+    check("number keys cycle every stack despite a full hotbar", full_bar_cycle)
+    check("last-row navigation and hover preview preserve co-op selections", keyboard_and_preview)
     check("simultaneous co-op swaps reach exactly the requested slots", co_op)
     check("rebinding and per-pane cancel before closing", cancel)
     check("scroll, swap and reopen after the backpack shrinks", scroll)

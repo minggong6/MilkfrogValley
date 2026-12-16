@@ -554,10 +554,15 @@ class NetMixin:
 
     def _net_quest_op(self, op, q, buyer=1):
         def find(lst):
-            for x in lst:
-                if (x.get("item") == q.get("item") and x.get("qty") == q.get("qty")
-                        and x.get("reward") == q.get("reward")):
-                    return x
+            # Same goods and payout can belong to different villagers.
+            # Older clients only send the three item fields: do not guess
+            # if more than one requester matches their selection.
+            matches = [x for x in lst if all(x.get(k) == q.get(k)
+                                             for k in ("item", "qty", "reward"))]
+            if q.get("npc"):
+                return next((x for x in matches if x.get("npc") == q["npc"]), None)
+            if matches and all(x.get("npc") == matches[0].get("npc") for x in matches):
+                return matches[0]
             return None
         p = self.players[buyer]
         if op == "accept":
@@ -594,8 +599,7 @@ class NetMixin:
             x = find(self.active_quests)
             if x:
                 self.active_quests.remove(x)
-                if x not in self.quest_offers:
-                    self.quest_offers.append(x)
+                self.quest_offers.append(x)
                 self.audio.play("ui_move")
 
     def _net_host_broadcast(self, dt):

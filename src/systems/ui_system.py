@@ -71,13 +71,33 @@ class UIMixin:
     """Journal screen, HUD extras, transitions and other screen-space UI."""
 
     def _state_event_dialogue(self, event):
-        # The modal consumes the click; don't route it to a play-state tool.
-        if event.type == pygame.KEYDOWN:
-            self.on_keydown(event.key)
-        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            hit = getattr(self.ui, "dialogue_hit", None)
-            if hit and hit[0] == str(self.dialogue_text) and hit[1].collidepoint(event.pos):
+        # Never let a held action key skip a speech or trigger a farm tool.
+        ui = self.ui
+        hit = getattr(ui, "dialogue_hit", None)
+        shown = hit and hit[0] == str(self.dialogue_text)
+        if event.type == pygame.KEYDOWN and not getattr(event, "repeat", False):
+            if event.key == pygame.K_ESCAPE:
+                ui.dialogue_hit = None
                 self.state = "play"
+                return
+            advance = event.key in (P1_KEYS["action"], P2_KEYS["action"])
+            step = (event.key == pygame.K_PAGEDOWN) - (event.key == pygame.K_PAGEUP)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            advance = shown and hit[1].collidepoint(event.pos)
+            step = 0
+        elif event.type == pygame.MOUSEWHEEL:
+            advance = False
+            step = (event.y < 0) - (event.y > 0)
+        else:
+            return
+        if not shown:
+            return
+        if advance and ui.dialogue_page + 1 == ui.dialogue_total:
+            ui.dialogue_hit = None
+            self.state = "play"
+        elif advance or step:
+            ui.dialogue_page = max(0, min(ui.dialogue_total - 1,
+                                          ui.dialogue_page + (1 if advance else step)))
 
     def _state_event_quest(self, event):
         if event.type == pygame.KEYDOWN:

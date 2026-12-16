@@ -92,8 +92,7 @@ def _base(key, facing, height):
     return pg.transform.flip(pic, True, False) if mirror else pic
 
 
-@lru_cache(maxsize=600)
-def _pose(key, facing, height, angle, stretch):
+def _transform(key, facing, height, angle, stretch):
     base = _base(key, facing, height)
     if stretch:
         base = pg.transform.smoothscale(base, (max(1, base.get_width()-round(stretch*.5)),
@@ -101,23 +100,41 @@ def _pose(key, facing, height, angle, stretch):
     return pg.transform.rotozoom(base, angle, 1.) if angle else base
 
 
+# Large, finely rotated close-ups would otherwise evict the field sprites
+# and keep hundreds of large RGBA surfaces alive after leaving the booth.
+_pose = lru_cache(maxsize=600)(_transform)
+_close_up = lru_cache(maxsize=96)(_transform)
+
+
 def sprite(key, t=0., *, height=68, facing="down", motion="still"):
-    """Return an upright image. The caller anchors its midbottom to the feet."""
+    """Return a cached pose. The caller anchors it to the feet."""
     angle = stretch = 0
     if motion == "walk":
         step = math.sin(t * math.tau * 2)
-        angle = round(6*step)
+        angle = 6*step
         stretch = round(height*.024*math.cos(t*math.tau*4))
     elif motion == "bob":
-        angle = round(2*math.sin(t*3))
+        angle = 2*math.sin(t*3)
         stretch = round(height*.025*math.sin(t*4))
     elif motion == "hop":
         stretch = round(height*.055*math.sin(t*8))
+    elif motion == "squat":
+        # Compress at the knees rather than shrinking the whole cutout.
+        stretch = -round(height*.105*(1 - math.cos(t*math.tau*1.6)))
     elif motion == "spin":
         angle = int(t*12) % 24 * 15
     elif motion == "tremble":
-        angle = round(4*math.sin(t*26))
-    return _pose(key, facing, int(height), angle, stretch)
+        angle = 4*math.sin(t*26)
+    elif motion == "sleep":
+        angle = 84 + 1.5*math.sin(t*3)
+        stretch = round(height*.018*math.sin(t*3))
+    elif motion == "dab":
+        # Rock through upright instead of snapping between two 26° tilts.
+        angle = 26*math.sin(3*math.pi*t)
+    # Finer angle steps on close-ups; keep small world sprites inexpensive.
+    if height > 68:
+        return _close_up(key, facing, int(height), round(angle*4)/4, stretch)
+    return _pose(key, facing, int(height), round(angle), stretch)
 
 
 def shadow(s, x, feet_y, width=50):

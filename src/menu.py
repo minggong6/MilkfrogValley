@@ -1,4 +1,7 @@
 """Title, pause and settings navigation for the local and online farm."""
+from ipaddress import IPv4Address
+from math import exp
+
 import pygame
 from .settings import (SCREEN_W, SCREEN_H, P1_KEYS, P2_KEYS, DEFAULT_P1_KEYS,
                        DEFAULT_P2_KEYS, KEY_ACTIONS)
@@ -40,10 +43,14 @@ class Menu:
         self.notice = ""
         self.notice_until = 0.0
         self.dragging = None
+        self.settings_error = False
+        self._held = set()
         self.binding = None       # (keys_dict, action) while waiting for a key press
         self.bind_msg = ""
         self.bind_msg_t = 0.0
         self.ip_text = ""       # host IP the joiner types on the Online page
+        self.lan_ip = ""
+        self.ip_error = ""
         self.editing_ip = False   # True while capturing the IP text field
         self._gallery = None      # lazily-built GalleryScreen (the "gallery" page)
         self.greet = [0,0]
@@ -124,13 +131,16 @@ class Menu:
     def update(self, dt):
         self.t += dt
         self.bind_msg_t = max(0, self.bind_msg_t - dt)
-        if self.page == "main":
+        if self.page == "main" or self.page in _PAGE_SIZE:
             rows = self.layout()
             self.sel %= len(rows)
+            ease = 1.0 - exp(-17 * dt)
             for i, row in enumerate(rows):
+                if row["kind"] != "button":
+                    continue
                 key = row["action"]
                 lift = self.focus.get(key, 0.0)
-                self.focus[key] = lift + (float(i == self.sel) - lift) * min(1, 15 * dt)
+                self.focus[key] = lift + (float(i == self.sel) - lift) * ease
         if self.page == "gallery":
             self._gallery.update(dt)
 
@@ -147,13 +157,17 @@ class Menu:
             a.set_sfx(v)
         else:
             a.set_music(v)
-        if not self.dragging and hasattr(self.g, "save_settings"):
-            self.g.save_settings()
+        if not self.dragging:
+            self._persist_settings()
+
+    def _persist_settings(self):
+        if hasattr(self.g, "save_settings"):
+            self.settings_error = self.g.save_settings() is False
 
     def _finish_drag(self):
         if self.dragging:
             self.dragging = None
-            self.g.save_settings()
+            self._persist_settings()
 
     def _notice(self, message):
         self.notice, self.notice_until = message, self.t + 3
@@ -218,6 +232,57 @@ class Menu:
         return font(9)
 
     # ---------- input ----------
+    def block_repeat(self, e):
+        """Accept a single menu command per press, even across screen changes.
+
+        SDL key repeats in pygame-ce can arrive without a repeat flag. Track
+        physical keys until release, but leave scrolling and editing enabled.
+        """
+        if e.type == pygame.KEYUP:
+            self._held.discard(e.key)
+        elif e.type == pygame.WINDOWFOCUSLOST:
+            self._held.clear()
+        elif e.type == pygame.KEYDOWN:
+            if e.key in self._held:
+                return True
+            menu_action = self.g.state == "menu" and (self.binding or e.key in (
+                    pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_TAB,
+                    pygame.K_F5, pygame.K_F6, pygame.K_F8, pygame.K_F9, pygame.K_F11,
+                    pygame.K_y, pygame.K_n, pygame.K_p))
+            quest_action = self.g.state == "quest" and e.key in (
+                pygame.K_RETURN, P1_KEYS["action"], P2_KEYS["action"],
+                pygame.K_x, pygame.K_DELETE, pygame.K_BACKSPACE)
+            # A rebind can make even X a navigation key. Match QuestMenu's
+            # priority: holding movement keys may always scroll the list.
+            if quest_action and e.key in (pygame.K_UP, pygame.K_DOWN, P1_KEYS["up"],
+                                           P1_KEYS["down"], P2_KEYS["up"], P2_KEYS["down"]):
+                return False
+            if menu_action or quest_action:
+                if getattr(e, "repeat", False):
+                    return True
+                if getattr(e, "scancode", 0):
+                    self._held.add(e.key)
+        return False
+
+    def _join(self):
+        from .net import PORT
+        self.ip_error = ""
+        self.editing_ip = True
+        self.sel = next(i for i, row in enumerate(self.layout()) if row["kind"] == "ipfield")
+        if not self.ip_text:
+            return
+        # The host displays IP:PORT, but the socket takes just the IPv4 part.
+        addr = self.ip_text.removesuffix(f":{PORT}")
+        try:
+            IPv4Address(addr)
+        except ValueError:
+            self.ip_error = "请检查房主 IP，例如 192.168.1.10"
+            self.g.audio.play("error")
+            return
+        self.editing_ip = False
+        self.page, self.sel = "main", 0
+        self.g.start_client(addr)
+
     def handle_event(self, e):
         if self.page == "booth":
             self.booth.handle_event(e)
@@ -233,8 +298,11 @@ class Menu:
             if e.type == pygame.MOUSEMOTION:
                 self._drag_to(e.pos)
                 return
-            if e.type in (pygame.WINDOWFOCUSLOST, pygame.KEYDOWN) or (
-                    e.type == pygame.MOUSEBUTTONUP and e.button == 1):
+            if e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+                self._drag_to(e.pos)
+                self._finish_drag()
+                return
+            if e.type in (pygame.WINDOWFOCUSLOST, pygame.KEYDOWN):
                 self._finish_drag()
         if self.page=="main" and e.type==pygame.MOUSEBUTTONDOWN and e.button==1:
             from .title_valley import THEATRE, PREVIEW
@@ -250,6 +318,10 @@ class Menu:
                     self.g.audio.play("emote")
                     return
         # capturing a new key binding takes priority over everything else
+        if self.binding is not None and (e.type == pygame.WINDOWFOCUSLOST or
+                (e.type == pygame.MOUSEBUTTONDOWN and e.button == 1)):
+            self.binding = None
+            self.bind_msg_t = 0
         if self.binding is not None:
             if e.type == pygame.KEYDOWN:
                 if e.key in _reserved_keys():
@@ -271,8 +343,7 @@ class Menu:
                         self.g.audio.play("error")
                         return
                     kd[act] = e.key
-                    if hasattr(self.g, "save_settings"):
-                        self.g.save_settings()
+                    self._persist_settings()
                     self.g.audio.play("ui_select")
                 else:
                     self.g.audio.play("ui_move")
@@ -281,20 +352,21 @@ class Menu:
             return
         if self.editing_ip and e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             self.editing_ip = False
+            self.ip_error = ""
         if self.editing_ip:
             if e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_RETURN:
-                    self.editing_ip = False
-                    if self.ip_text:
-                        self.page, self.sel = "main", 0
-                        self.g.start_client(self.ip_text)
+                    self._join()
                 elif e.key == pygame.K_ESCAPE:
                     self.editing_ip = False
+                    self.ip_error = ""
                 elif e.key == pygame.K_BACKSPACE:
+                    self.ip_error = ""
                     self.ip_text = self.ip_text[:-1]
                 else:
-                    ch = e.unicode
-                    if ch and (ch.isdigit() or ch in ".:") and len(self.ip_text) < 21:
+                    ch = getattr(e, "unicode", "")
+                    if len(ch) == 1 and ch in "0123456789.:" and len(self.ip_text) < 21:
+                        self.ip_error = ""
                         self.ip_text += ch
             return
         if self.page == "gallery":
@@ -369,7 +441,7 @@ class Menu:
         if row["kind"] == "slider":
             self._set_slider(row["which"], self._slider_val(row["which"]) + delta)
             self.g.audio.play("ui_move")
-        elif row["kind"] == "toggle":
+        elif row["kind"] == "toggle" and self.g.fullscreen != (delta > 0):
             self._activate(row)
 
     def _activate(self, row):
@@ -384,6 +456,9 @@ class Menu:
         act = row["action"]
         self.g.audio.play("ui_select")
         if act == "online":
+            from .net.transport import local_ip
+            self.lan_ip = local_ip()
+            self.ip_error = ""
             self.page = "online"; self.sel = 0
             return
         if act == "host":
@@ -394,11 +469,7 @@ class Menu:
             self.editing_ip = True
             return
         if act == "join":
-            if self.ip_text:
-                self.page, self.sel = "main", 0
-                self.g.start_client(self.ip_text)
-            else:
-                self.editing_ip = True      # nudge them to type an IP first
+            self._join()
             return
         if act == "controls":
             self.page = "controls"; self.sel = 0
@@ -406,8 +477,7 @@ class Menu:
         if act == "resetkeys":
             P1_KEYS.update(DEFAULT_P1_KEYS)
             P2_KEYS.update(DEFAULT_P2_KEYS)
-            if hasattr(self.g, "save_settings"):
-                self.g.save_settings()
+            self._persist_settings()
             self.g.audio.play("ui_toggle")
             return
         if act == "dance":

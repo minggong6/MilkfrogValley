@@ -9,6 +9,7 @@ PREFERRED since 2026-09: don't edit this file -- define ``_on_save_<domain>()``
 (returns a dict with uniquely-named keys) and ``_on_load_<domain>(d)`` (reads
 them back with ``d.get(key, default)``) in your own mixin; see systems/hooks.py.
 """
+from collections import Counter
 import traceback
 
 from ..settings import P1_KEYS, P2_KEYS, AREA_FARM
@@ -34,55 +35,47 @@ class SaveMixin:
         if s.get("fullscreen") and not self.fullscreen:
             self.toggle_fullscreen()
         keys = s.get("keys", {})
-        from ..settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS, JOURNAL_KEY, BUILD_KEY
+        from ..settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS
+        from ..menu import _reserved_keys
         import pygame as _pg
-        # global single-purpose hotkeys (same set menu._reserved_keys refuses):
-        # a settings.json from before that guard may still bind them to a player
-        # action, which would make Build / Inventory / Journal unreachable
-        reserved = {_pg.K_i, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
-                    _pg.K_TAB, _pg.K_h, _pg.K_f, _pg.K_F5, _pg.K_F6, _pg.K_F8, _pg.K_F9}
-        reset_who = []
-        for dst, src, dflt, who in ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),
-                                    (P2_KEYS, keys.get("p2", {}), DEFAULT_P2_KEYS, "P2")):
+        # Older settings may predate the current shortcut and rebinding rules.
+        reserved = _reserved_keys() | {_pg.K_ESCAPE, _pg.K_UNKNOWN}
+        bindings = ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),
+                    (P2_KEYS, keys.get("p2", {}), DEFAULT_P2_KEYS, "P2"))
+        for dst, src, dflt, who in bindings:
             for act, code in src.items():
-                if act in dst and isinstance(code, int) and not isinstance(code, bool):
-                    if code in reserved and dflt.get(act) != code:
-                        reset_who.append((dst, dflt, who))
-                        try:
-                            nm = _pg.key.name(code).upper() or str(code)
-                            self._settings_notes = getattr(self, "_settings_notes", [])
-                            self._settings_notes.append(
-                                f"Controls: {nm} is reserved - {who} {act} reset to "
-                                f"{_pg.key.name(dflt.get(act, 0)).upper()}")
-                        except Exception:
-                            pass
-                        dst[act] = dflt.get(act, dst[act])
-                        continue
+                if act not in dflt or type(code) is not int:
+                    continue
+                # SDL keycodes are signed 32-bit. An arbitrary JSON integer
+                # can overflow pygame.key.name or get_pressed on Windows.
+                name = _pg.key.name(code) if 0 < code < 2**31 else ""
+                if name and code not in reserved:
                     dst[act] = code
-        # a reset-to-default may land on a key another action already uses
-        # (e.g. action->SPACE while emote=SPACE): that silently kills a binding.
-        # Fall back to that player's whole default map (collision-free), and to
-        # both defaults if the partner's custom keys still clash.
-        def _clash():
-            codes = list(P1_KEYS.values()) + list(P2_KEYS.values())
-            return len(codes) != len(set(codes))
-        if reset_who and _clash():
-            seen = []
-            for dst, dflt, who in reset_who:
-                if who not in seen:
-                    seen.append(who)
-                    dst.update(dflt)
-            if _clash():
-                P1_KEYS.update(DEFAULT_P1_KEYS)
-                P2_KEYS.update(DEFAULT_P2_KEYS)
-                seen = ["P1", "P2"]
-            try:
-                self._settings_notes = getattr(self, "_settings_notes", [])
-                self._settings_notes.append(
-                    "Controls: a reserved key clashed - " + " & ".join(seen)
-                    + " keys reset to defaults")
-            except Exception:
-                pass
+                else:
+                    dst[act] = dflt[act]
+                    self._settings_notes = getattr(self, "_settings_notes", [])
+                    self._settings_notes.append(
+                        f"Controls: {name.upper() or 'unknown key'} unavailable - "
+                        f"{who} {act} reset to {_pg.key.name(dflt[act]).upper()}")
+        # Duplicate assignments can also come from old settings with no
+        # reserved keys. Repair only conflicts; a reset can reveal the next
+        # conflict, but each pass permanently restores at least one default.
+        repaired = set()
+        while True:
+            counts = Counter((*P1_KEYS.values(), *P2_KEYS.values()))
+            conflicts = [(dst, act, default, who) for dst, _, dflt, who in bindings
+                         for act, default in dflt.items()
+                         if dst[act] != default and counts[dst[act]] > 1]
+            if not conflicts:
+                break
+            for dst, act, default, who in conflicts:
+                dst[act] = default
+                repaired.add(who)
+        if repaired:
+            self._settings_notes = getattr(self, "_settings_notes", [])
+            self._settings_notes.append(
+                "Controls: conflicting " + " & ".join(sorted(repaired))
+                + " keys reset to defaults")
 
     def save_settings(self):
         return savegame.save_settings(self._settings_dict())

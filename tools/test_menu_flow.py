@@ -59,7 +59,17 @@ def main():
     assert game.skin(0) == 0
     print("PASS  title, both character reactions, swaps and controls guide")
 
-    click(hit("settings"))
+    # Pygame CE repeats physical KEYDOWNs without a repeat flag. Holding
+    # Enter across the transition must not toggle the first settings row.
+    send(pg.MOUSEMOTION, pos=hit("settings"))
+    with patch.object(game, "toggle_fullscreen") as fullscreen:
+        for _ in range(3):
+            send(pg.KEYDOWN, key=pg.K_RETURN, scancode=40, mod=0, unicode="\r")
+        assert menu.page == "settings"
+        fullscreen.assert_not_called()
+        send(pg.KEYUP, key=pg.K_RETURN, scancode=40)
+        key(pg.K_RETURN)
+        fullscreen.assert_called_once()
     small_layout()
     row = menu.layout()[1]
     before = game.audio.master
@@ -80,6 +90,14 @@ def main():
     click(track.center)
     send(pg.WINDOWFOCUSLOST)
     assert not menu.dragging and abs(savegame.load_settings()["master"] - 0.5) < 0.01
+    click(track.center)
+    send(pg.MOUSEBUTTONUP, button=1, pos=track.midleft)
+    assert not menu.dragging and savegame.load_settings()["master"] == 0
+    with patch.object(game, "save_settings", return_value=False):
+        key(pg.K_RIGHT)
+        assert menu.settings_error and savegame.load_settings()["master"] == 0
+    key(pg.K_RIGHT)
+    assert not menu.settings_error and abs(savegame.load_settings()["master"] - 0.1) < 1e-6
     print("PASS  slider bounds, keyboard, drag write coalescing and lost focus")
 
     click(hit("controls"))
@@ -92,16 +110,30 @@ def main():
     assert menu.binding and P1_KEYS == DEFAULT_P1_KEYS
     key(pg.K_F5)
     assert menu.binding and P1_KEYS == DEFAULT_P1_KEYS
+    with patch.object(game, "toggle_fullscreen") as fullscreen:
+        key(pg.K_F11)
+        fullscreen.assert_not_called()
+        assert menu.binding and "F11" in menu.bind_msg
+    send(pg.WINDOWFOCUSLOST)
+    assert not menu.binding
+    key(pg.K_RETURN)
     key(pg.K_z)
     assert not menu.binding and savegame.load_settings()["keys"]["p1"]["up"] == pg.K_z
     click(hit("resetkeys"))
     assert P1_KEYS == DEFAULT_P1_KEYS
-    key(pg.K_ESCAPE)
+    click(menu.layout()[0]["hit"].center)
+    assert menu.binding
+    click(hit("back"))
+    assert not menu.binding
     assert menu.page == "settings"
     key(pg.K_ESCAPE)
     print("PASS  dual-player rebinding, collisions, reserved keys, restore defaults")
 
-    click(hit("online"))
+    with patch("src.net.transport.local_ip", return_value="127.0.0.1") as ip:
+        click(hit("online"))
+        for _ in range(10):
+            game.draw()
+        ip.assert_called_once()
     small_layout()
     click(hit("editip"))
     for c in "127.0.0.1":
@@ -110,6 +142,22 @@ def main():
         key(pg.K_RETURN)
         connect.assert_called_once_with("127.0.0.1")
     assert menu.page == "main" and not menu.editing_ip
+    from src.net import PORT
+    with patch("src.net.transport.local_ip", return_value="127.0.0.1"):
+        click(hit("online"))
+    with patch.object(game, "start_client") as connect:
+        menu.ip_text = "127.0.0.256"
+        click(hit("join"))
+        assert menu.page == "online" and menu.ip_error and menu.editing_ip
+        assert menu.layout()[menu.sel]["kind"] == "ipfield"
+        key(pg.K_BACKSPACE)
+        assert not menu.ip_error
+        menu.ip_text = "127.0.0.1:9999"
+        key(pg.K_RETURN)
+        connect.assert_not_called()
+        menu.ip_text = f"127.0.0.1:{PORT}"
+        key(pg.K_RETURN)
+        connect.assert_called_once_with("127.0.0.1")
     print("PASS  LAN text entry and return to main menu (network connection mocked)")
 
     key(pg.K_RETURN)
@@ -144,6 +192,13 @@ def main():
     print("PASS  play, ESC pause, manual save, guarded reload and new farm")
 
     key(pg.K_ESCAPE)
+    game.net_mode = "client"
+    with patch.object(game, "_net_client_step") as network:
+        before = menu.t
+        game.step(harness.DT)
+        network.assert_called_once_with(harness.DT)
+        assert abs(menu.t - before - harness.DT) < 1e-8
+    game.net_mode = None
     with patch.object(game, "_save") as write, patch.object(game, "quick_load") as read:
         for mode in ("host", "client"):
             game.net_mode = mode

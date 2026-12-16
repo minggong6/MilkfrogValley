@@ -57,16 +57,30 @@ def _migrate_once():
     marker = os.path.join(_DIR, ".migrated")
     if os.path.exists(marker):
         return
-    previous = os.path.join(os.path.dirname(_DIR), "NaiwaValley-0.3")
-    if not any(os.path.isfile(os.path.join(previous, name))
-               for name in ("savegame.json", "savegame.bak", "settings.json")):
-        previous = os.path.join(os.path.dirname(_DIR), "NaiwaValley")
+    base = os.path.dirname(_DIR)
     try:
-        for dst in (SAVE_PATH, BAK_PATH, SETTINGS_PATH):
-            old = os.path.join(previous, os.path.basename(dst))
-            if os.path.isfile(old) and not os.path.exists(dst):
-                with open(old, "rb") as source:
-                    _atomic_write(dst, source.read())
+        # Opening settings alone does not start a farm. Select their sources
+        # independently, but never mix one farm's primary with another's backup.
+        for group in ((SAVE_PATH, BAK_PATH), (SETTINGS_PATH,)):
+            # A group's last file marks it complete. In particular, never
+            # hide an existing backup-only farm with an older primary.
+            if os.path.exists(group[-1]):
+                continue
+            for version in ("NaiwaValley-0.3", "NaiwaValley"):
+                previous = [(os.path.join(base, version, os.path.basename(dst)), dst)
+                            for dst in group]
+                if not any(os.path.isfile(old) for old, _ in previous):
+                    continue
+                for old, dst in previous:
+                    if os.path.exists(dst):
+                        # Interrupted after the first copy? Only resume if
+                        # the current farm still matches the source exactly.
+                        if _read_bytes(old) != _read_bytes(dst):
+                            break
+                    elif os.path.isfile(old):
+                        with open(old, "rb") as source:
+                            _atomic_write(dst, source.read())
+                break
         with open(marker, "w", encoding="utf-8") as f:
             f.write("ok")
     except OSError:
@@ -109,9 +123,6 @@ def _atomic_write(path, raw, *, backup=None):
             pass
         raise
     _sync_directory(directory)
-
-
-_migrate_once()
 
 
 class UnsupportedVersion(ValueError):
@@ -184,6 +195,7 @@ def _decode(raw):
         for player in data["players"]:
             if version:
                 _check(isinstance(player, dict) and {"x", "y", "inv"} <= player.keys())
+                _check(isinstance(player["inv"], dict) and "items" in player["inv"])
             _validate_player(player)
     for key in ("active_quests", "quest_offers", "crops", "animals", "furniture"):
         entries = data.get(key, [])
@@ -205,6 +217,9 @@ def _read_bytes(path):
             return f.read()
     except FileNotFoundError:
         return None
+
+
+_migrate_once()
 
 
 def has_save():

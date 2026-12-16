@@ -295,15 +295,16 @@ def draw_options(menu,s,box):
             text(s, f"{NAMES[menu.g.skin(side)]}  P{side+1}", (x+20, box.y+82), 21,
                  LEAF, "center", True)
     if menu.page=="online":
-        from .net.transport import local_ip
-        text(s,"同一局域网   ·   本机 " + local_ip(),(640,box.y+78),19,LEAF,"center")
+        from .net import PORT
+        text(s,f"同一局域网   ·   本机 {menu.lan_ip or '…'}:{PORT}",(640,box.y+78),19,LEAF,"center")
         text(s,"房主 IP 地址",(640,box.y+191),17,INK,"center")
     for i,row in enumerate(menu.layout()):
         r=row["hit"]
         sel=i==menu.sel
         kind=row["kind"]
         if kind=="button":
-            button(s,r,names[row["action"]],sel,19)
+            lift = round(3 * menu.focus.get(row["action"], 0))
+            button(s,r.move(0,-lift),names[row["action"]],sel,19)
         elif kind=="rebind":
             text(s,actions[row["act"]],(row["lx"],r.centery),17,INK,"midleft")
             waiting=menu.binding and menu.binding[0] is row["kd"] and menu.binding[1]==row["act"]
@@ -312,7 +313,7 @@ def draw_options(menu,s,box):
             size = 16 if font(16).size(label)[0] <= r.w - 20 else 12
             text(s, label, r.center, size, INK, "center")
         elif kind=="ipfield":
-            panel(s,r,"active" if sel else "paper")
+            panel(s,r,"active" if sel or menu.editing_ip else "paper")
             value = menu.ip_text or ("请输入房主 IP" if menu.editing_ip else "点击输入房主 IP")
             text(s, value + ("|" if menu.editing_ip and int(menu.t*2)%2 else ""),
                  (640, r.centery), 18, INK, "center")
@@ -343,11 +344,13 @@ def draw_options(menu,s,box):
                 bevel(s, thumb.inflate(-8, -10), "#f1af41" if sel else "#d99546")
                 text(s,f"{round(v*100)}%",r.midright,17,INK,"midright")
     note="方向键选择和调整     Enter 确认     Esc 返回"
+    if menu.settings_error and menu.page in ("settings", "controls"):
+        note = "本次设置未能保存到文件，仅在本次游戏生效。"
     if menu.binding:
         note = menu.bind_msg if menu.bind_msg_t > 0 else "请按下新的按键     Esc 取消"
     if menu.editing_ip:
-        note = "输入房主 IP     Enter 连接     Esc 取消输入"
-    if menu.page=="online" and menu.g.net_status:
+        note = menu.ip_error or "输入房主 IP     Enter 连接     Esc 取消输入"
+    elif menu.page=="online" and menu.g.net_status:
         note=menu.g.net_status
     panel(s,(322,654,636,45),"dark")
     text(s,note,(640,676),17,CREAM,"center")

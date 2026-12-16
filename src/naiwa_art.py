@@ -1,23 +1,11 @@
 """Shared text and miniature sprites used in the valley interface."""
 from functools import lru_cache
-from pathlib import Path
-import pygame as pg
+from .wood import font
 from .naiwa_poses import small_frame, pose, large_pose
 
 INK = "#513728"
 CREAM = "#fff3ce"
 LEAF = "#285943"
-
-
-@lru_cache(None)
-def font(size):
-    for path in ("/System/Library/Fonts/STHeiti Medium.ttc",
-                 "/System/Library/Fonts/PingFang.ttc",
-                 "C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf",
-                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
-        if Path(path).exists():
-            return pg.font.Font(path, size)
-    return pg.font.SysFont("sans", size)
 
 
 def label(s, msg, pos, size=20, color=INK, center=False):

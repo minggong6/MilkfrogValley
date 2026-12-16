@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 
 def run():
@@ -13,7 +13,8 @@ def run():
     from src.game import Game
     from src.guests import GUESTS
     from src.quests import QuestMenu
-    from src.ui.conversation import CHOICES, CLOSE, NEXT
+    from src import ui_kit, wood
+    from src.ui.conversation import CHOICES, CLOSE, NEXT, dialogue_pages
     from src.villagers import VILLAGERS
 
     game = Game()
@@ -100,6 +101,38 @@ def run():
         press(pg.K_ESCAPE)
         assert game.state == "play"
 
+        # A long Chinese word, blank lines and the tail survive a page turn.
+        body = "奶" * 48 + "，今天天气不错。\n\n第三行\n第四行\n第五行\n最后一行，别漏掉！"
+        pages = dialogue_pages(body, 18, 640, 5)
+        assert len(pages) == 2
+        assert "".join(line for page in pages for line in page) == body.replace("\n", "")
+        assert all(wood.font(18).size(line)[0] <= 640 for page in pages for line in page)
+        game.state = "dialogue"
+        game.dialogue_text = "Mira: " + body
+        game.draw()
+        first_box = game.ui.dialogue_hit[1].copy()
+        press(p1.keys["action"], repeat=True)
+        assert game.state == "dialogue" and game.ui.dialogue_page == 0
+        with patch.object(ui_kit, "blit_text", wraps=ui_kit.blit_text) as painted:
+            click(first_box)
+        assert game.state == "dialogue" and game.ui.dialogue_page == 1
+        assert any("最后一行" in call.args[2] for call in painted.call_args_list)
+        assert game.ui.dialogue_hit[1] == first_box
+        send(pg.MOUSEWHEEL, y=-1, x=0)
+        assert game.state == "dialogue" and game.ui.dialogue_page == 1
+        send(pg.MOUSEWHEEL, y=1, x=0)
+        assert game.ui.dialogue_page == 0
+        press(pg.K_PAGEDOWN)
+        assert game.ui.dialogue_page == 1
+        press(pg.K_ESCAPE)
+        game.state = "dialogue"
+        game.draw()
+        assert game.ui.dialogue_page == 0
+        press(p2.keys["action"])
+        assert game.ui.dialogue_page == 1
+        click(first_box)
+        assert game.state == "play"
+
         game.state = "quest"
         game.quest = board = QuestMenu(game, p1)
         game.active_quests = []
@@ -122,12 +155,59 @@ def run():
         stock, gold = game._count_all("wood"), game.gold
         press(pg.K_RETURN, repeat=True)
         assert game.active_quests and game.gold == gold
-        press(pg.K_RETURN)
+        from src.npc import MAX_FRIEND
+        game.world.friend[pick["npc"]] = MAX_FRIEND
+        with patch.object(wood, "text", wraps=wood.text) as painted:
+            press(pg.K_RETURN)
         assert game.gold == gold + pick["reward"]
         assert game._count_all("wood") == stock - pick["qty"] and not board._rows()
-        click(board._layout(0)[1])
+        assert any(f"+{pick['reward']} G" in str(call.args[1]) and
+                   "好感已满" in str(call.args[1]) for call in painted.call_args_list)
+
+        # Rolled requests can coincide. Cancelling must preserve both copies.
+        game.active_quests = [pick]
+        game.quest_offers = [dict(pick)]
+        board.cancel()
+        assert game.quest_offers == [pick, pick]
+
+        # Same goods, different villagers: a P2 hand-in must credit the
+        # selected requester, not the first matching row on the host.
+        other = dict(pick, npc="Fah")
+        game.quest_offers = [pick, other]
+        legacy = {k: v for k, v in pick.items() if k != "npc"}
+        game._net_quest_op("accept", legacy)
+        assert not game.active_quests
+        game._net_quest_op("accept", other)
+        assert game.active_quests == [other]
+        game._net_quest_op("accept", legacy)
+        assert game.active_quests == [other, pick]
+        game._net_quest_op("cancel", pick)
+        assert game.active_quests == [other] and game.quest_offers == [pick]
+        game.active_quests.insert(0, game.quest_offers.pop())
+        game.world.friend["Fah"] = 0
+        p2.inv.add("wood", other["qty"])
+        gold = game.gold
+        game._net_quest_op("turnin", other)
+        assert game.world.friend["Fah"] > 0 and game.gold == gold + other["reward"]
+        assert game.active_quests == [pick]
+        game._net_quest_op("turnin", other)
+        assert game.active_quests == [pick] and game.gold == gold + other["reward"]
+        game.quest_offers.append(dict(pick))
+        game._net_quest_op("cancel", pick)
+        assert game.quest_offers == [pick, pick]
+        click(board._layout(2)[1])
         assert game.state == "play"
-        print("PASS: gifts, timed cancellation, quest rewards, scrolling, hand-ins and click isolation")
+        # The demo route promises F6 even inside a resident conversation.
+        before_demo = game.gold, list(game.quest_offers)
+        press(pg.K_F9)
+        assert game.demo and game.state == "showcase"
+        press(pg.K_ESCAPE)
+        game._start_skit(VILLAGERS[0], 0)
+        assert game.state == "village"
+        press(pg.K_F6)
+        assert not game.demo and game.state == "play"
+        assert (game.gold, game.quest_offers) == before_demo
+        print("PASS: dialogue paging, gifts, demo exit, local/LAN hand-ins and click isolation")
     finally:
         game.net_stop()
         pg.quit()

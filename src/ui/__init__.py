@@ -770,22 +770,17 @@ class UI:
         dp = getattr(self, "dialogue_portrait", None)
         if not (isinstance(dp, dict) and dp.get("text") == text and dp.get("portrait")):
             dp = {} if actor else None
-        # word-wrap into the box (a single huge word is split by characters)
+        # Keep the card and pointer target still when the last page is short.
+        from .conversation import dialogue_pages
         w, pad, lh = 700, 30, 26
-        inner = w - pad * 2
-        lines = []
-        for ln in K.wrap(face, body, inner):
-            while ln and face.size(ln)[0] > inner:
-                k = max(1, len(ln) * inner // max(1, face.size(ln)[0]))
-                lines.append(ln[:k])
-                ln = ln[k:]
-            lines.append(ln)
-        lines = lines or [""]
-        if len(lines) > 5:
-            lines = lines[:5]
-            lines[4] = K.ellipsize(face, lines[4] + " ...", inner)
+        pages = dialogue_pages(body, 18, w - pad * 2, 5)
+        hit = getattr(self, "dialogue_hit", None)
+        if not hit or hit[0] != text:
+            self.dialogue_page = 0
+        self.dialogue_total = len(pages)
+        lines = pages[self.dialogue_page]
         top = 34 if speaker else 28
-        h = top + len(lines) * lh + 46
+        h = top + len(pages[0]) * lh + 46
         pw = gap = 0
         if dp is not None:
             pw, gap = 128, 14
@@ -820,9 +815,13 @@ class UI:
             K.blit_text(surf, face, ln, K.INK,
                         (box.x + pad, box.y + top + i * lh + lh // 2), align="left")
         # the standard continue line, built from the real action keys (follows rebinding)
-        hint = f"{keyname(P1_KEYS['action'])} / {keyname(_P2['action'])} / 点击对话框  继续     Esc  离开"
+        label = "下一页" if self.dialogue_page + 1 < self.dialogue_total else "继续"
+        hint = f"{keyname(P1_KEYS['action'])} / {keyname(_P2['action'])} / 点击对话框  {label}     Esc  离开"
         hf = font(15, True)
         hy = box.bottom - 25
+        if self.dialogue_total > 1:
+            count = f"{self.dialogue_page + 1} / {self.dialogue_total}    滚轮翻页"
+            K.blit_text(surf, hf, count, K.INK_SOFT, (box.x + pad, hy), align="left")
         hx = box.right - pad - 18 - hf.size(hint)[0] // 2
         K.continue_hint(surf, (hx, hy), now, fnt=hf, text=hint)
         bob = int(abs(math.sin(now * 4)) * 3)

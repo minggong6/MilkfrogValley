@@ -4,17 +4,19 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
+from unittest.mock import patch
 
 
 def check():
     from PIL import Image, ImageOps, ImageDraw
     import pygame as pg
     from scripts.character_assets import cutout, SOURCES, raw_image, square_portrait
+    from src.booth import PhotoBooth
     from src.character_images import IMAGES, HEROES, REACTIONS, check_textures, sprite, portrait
     from src.dance import MOVES
     from src.entities import Player
     from src.settings import P1_KEYS
-    from src.naiwa_poses import _frame
+    from src.naiwa_poses import _frame, large_pose
     from src.showcase import CLIPS
     from src.npc import NPC_DATA, asset_key
     from src.village_art import RESIDENTS
@@ -81,13 +83,46 @@ def check():
             surface.fill((0, 0, 0, 0))
             p.draw(surface, cam)
             assert pg.mask.from_surface(surface).count() > 350, name
+            # Rotation padding must not lift the foot line in a close-up.
+            for tick in range(20):
+                t = tick / 30
+                _, lift = _frame(side, name, t, "down", round(245*.81))
+                pose = large_pose(side, name, t, size=245)
+                assert pose.get_bounding_rect(128).bottom + lift == round(245*.96), (actor, name, t)
+
+    # Cumulative dt must not delay a direction change by one frame.
+    for move, seconds in (("dance", .2), ("spin", 1/3), ("dab", 1/3)):
+        for fps in (15, 30, 60, 120):
+            elapsed = sum(1/fps for _ in range(round(seconds*fps)))
+            assert pixels(large_pose(0, move, elapsed)) == pixels(large_pose(0, move, seconds))
 
     # A closed pale region must be kept even when it matches the background.
     scene = Image.new("RGB", (19, 19), "#f6f6f6")
     ImageDraw.Draw(scene).rectangle((3, 3, 15, 15), outline="#ac7542", width=2)
     clean = cutout(scene)
     assert clean.size == (13, 13) and clean.getpixel((6, 6))[3] == 255
-    print("PASS originals, sprite and portrait pixels, player facings, walk, emotes and reactions")
+
+    # Two events before the next draw: export the new pose, not the stale frame.
+    audio = SimpleNamespace(play=lambda sound: None)
+    menu = SimpleNamespace(g=SimpleNamespace(audio=audio), t=0.)
+    booth = PhotoBooth(menu)
+    stage = pg.Surface((1280, 720))
+    with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)):
+        booth.draw(stage)
+        before = pg.image.tobytes(booth.photo, "RGB")
+        booth.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_d))
+        booth.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_p))
+        folder = Path(tmp) / "Pictures" / "奶娃谷物语"
+        photo, = folder.glob("合影-*.png")
+        saved = pg.image.tobytes(pg.image.load(str(photo)), "RGB")
+        booth.draw(stage)
+        assert before != saved == pg.image.tobytes(booth.photo, "RGB")
+        # A photo taken between animation frames must preserve the displayed frame.
+        menu.t = .3
+        with patch("src.booth.pg.image.save") as save:
+            booth.snap()
+            assert pg.image.tobytes(save.call_args.args[0], "RGB") == saved
+    print("PASS originals, sprites, portraits, player facings, walk, grounded poses and photos")
 
 
 if __name__ == "__main__":

@@ -571,7 +571,8 @@ def main():
             del client._spawn_area_entities
         assert not calls, f"client re-entered {calls} when only P1 changed floor"
         card = getattr(host, "_area_card", None)
-        assert card and "mine" in str(card[0]).lower(), f"no mine card for P1: {card}"
+        expected = f"矿洞 {host.world.mine_level} 层"
+        assert card and card[0] == expected, f"expected P1 floor card {expected!r}, got {card!r}"
         return f"P1 on Lv.{host.world.mine_level} got the card; P2's screen untouched"
     check("mine: P1 changing floor never resets P2's screen", client_ignores_p1_mine_floors)
 

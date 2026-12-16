@@ -393,6 +393,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self._iris_tick(dt)
         if self.net_mode == "client":
             self._net_client_step(dt)        # render-only: send input, apply state
+            if self.state == "menu":
+                self.menu.update(dt)         # keep local pause-screen animations alive
         elif self.state == "play":
             self.update(dt)
         elif self.state == "menu":
@@ -425,17 +427,21 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         # fire once per physical press; player movement uses key.get_pressed() polling
         # and is unaffected either way. Only call set_repeat on a mode CHANGE -- calling
         # it every frame would keep resetting the repeat timer and repeats would never fire.
-        overlay = (self.state in ("menu", "create", "shop", "dialogue", "quest",
+        overlay = (self.state in ("menu", "create", "shop", "quest",
                                   "cook", "craft", "storage", "build", "inventory")
                    or self._custom_state("event") is not None)
-        want = (260, 60) if overlay and self.state not in ("dance", "valley", "village", "guest", "showcase") and not self.meme.active else None       # (delay ms, interval ms)
+        single_press = self.state in ("dance", "valley", "village", "guest", "showcase", "dialogue")
+        want = (260, 60) if overlay and not single_press and not self.meme.active else None
         if getattr(self, "_kr", 0) != want:
             self._kr = want
             pygame.key.set_repeat(*want) if want else pygame.key.set_repeat()
         for e in pygame.event.get():
+            if self.menu.block_repeat(e):
+                continue
             if e.type == pygame.QUIT:
                 self.running = False
-            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
+            elif (e.type == pygame.KEYDOWN and e.key == pygame.K_F11
+                  and not (self.state == "menu" and self.menu.binding)):
                 self.toggle_fullscreen()
             elif self.meme.active:
                 self.meme.handle_event(e)

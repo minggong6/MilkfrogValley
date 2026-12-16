@@ -50,6 +50,7 @@ class _Pane:
         self.cursor = ("hot", 0)
         self.held = None
         self.bp_top = 0
+        self.pointer_preview = False
         self.x = 32 + pi * 618
         self.y0 = 95
         self.bounds = pygame.Rect(self.x, self.y0, PANE_W, PANE_H)
@@ -91,9 +92,11 @@ class _Pane:
 
     def handle_key(self, key):
         if key == self.keys["action"]:
+            self.pointer_preview = False
             self._activate(self.cursor)
             return True
         if key in (self.keys["left"], self.keys["right"], self.keys["up"], self.keys["down"]):
+            self.pointer_preview = False
             self._move_cursor(key)
             return True
         return False
@@ -103,18 +106,24 @@ class _Pane:
         top = 143 if region == "hot" else 247 + (row - self.bp_top) * STRIDE
         return pygame.Rect(self.x + 37 + col * STRIDE, self.y0 + top, CELL, CELL)
 
-    def click(self, pos):
+    def _slot_at(self, pos, hot, bp):
         if not self.bounds.collidepoint(pos):
-            return False
+            return None
         start = self.bp_top * HOT
-        visible = range(start, min(start + ROWS * HOT, len(self.inv.backpack())))
-        for region, indices in (("hot", range(len(self.inv.hotbar()))), ("bp", visible)):
+        visible = range(start, min(start + ROWS * HOT, len(bp)))
+        for region, indices in (("hot", range(len(hot))), ("bp", visible)):
             for i in indices:
                 if self.slot_rect(region, i).collidepoint(pos):
-                    self.cursor = (region, i)
-                    self._activate(self.cursor)
-                    return True
-        return False
+                    return region, i
+        return None
+
+    def click(self, pos):
+        target = self._slot_at(pos, self.inv.hotbar(), self.inv.backpack())
+        if not target:
+            return False
+        self.cursor = target
+        self._activate(target)
+        return True
 
     def _clamp(self, hot, bp):
         """Inventory persists between openings, but stacks may disappear."""
@@ -149,6 +158,9 @@ class _Pane:
         if not n or (key == keys["up"] and i < HOT):
             self.cursor = ("hot", i % HOT)
             return
+        # At the bottom, holding Down must not drift right to the last stack.
+        if key == keys["down"] and (i // HOT + 1) * HOT >= n:
+            return
         step = {keys["left"]: -1, keys["right"]: 1, keys["up"]: -HOT, keys["down"]: HOT}
         i = max(0, min(n - 1, i + step[key]))
         self.cursor = ("bp", i)
@@ -175,11 +187,11 @@ class _Pane:
             detail += f"     单价 {price:,} G     合计 {price * count:,} G"
         return label, detail
 
-    def _slot(self, surf, entry, position, pointer, lift):
+    def _slot(self, surf, entry, position, hover, lift):
         r = self.slot_rect(*position)
         held = self.held == position
         chosen = self.cursor == position
-        hovered = entry and r.collidepoint(pointer)
+        hovered = position == hover
         accent = ACCENT[self.pi]
         if chosen or held:
             wood.bevel(surf, r.inflate(6, 6), wood.LEAF if held else accent)
@@ -192,7 +204,11 @@ class _Pane:
         if not entry:
             return
         icon = _icon(entry, 34)
-        surf.blit(icon, icon.get_rect(center=r.center).move(0, -lift if held else 0))
+        if held:
+            shadow = pygame.Rect(0, 0, 26 - lift, 5)
+            shadow.midbottom = r.centerx, r.bottom - 4
+            pygame.draw.ellipse(surf, "#adc36c", shadow)
+        surf.blit(icon, icon.get_rect(center=r.center).move(0, -2-lift if held else 0))
         if entry[0] == "item":
             quantity(surf, self.inv.count(entry[1]), r)
         if position == ("hot", self.inv.selected):
@@ -202,8 +218,8 @@ class _Pane:
             pygame.draw.polygon(surf, wood.INK, [(x-8, y-11), (x+8, y-11), (x, y-2)])
             pygame.draw.polygon(surf, "#ffcc41", [(x-5, y-10), (x+5, y-10), (x, y-5)])
 
-    def _selection(self, surf, x, y):
-        entry = self._entry(self.cursor)
+    def _selection(self, surf, x, y, hover):
+        entry = self._entry(hover or self.cursor)
         if not entry:
             return
         label, detail = self._entry_info(entry)
@@ -224,8 +240,9 @@ class _Pane:
         x, y = self.x, self.y0
         skin = self.g.skin(self.pi)
         inset(surf, (x+36, y+22, 74, 74), TINT[self.pi])
-        pygame.draw.ellipse(surf, "#d6a75c", (x+48, y+84, 51, 6))
-        surf.blit(portrait(HEROES[skin], 66), (x+40, y+25-lift))
+        # Leave room above the ears throughout the idle bounce.
+        pygame.draw.ellipse(surf, "#d6a75c", (x+48+lift, y+84, 51-2*lift, 6))
+        surf.blit(portrait(HEROES[skin], 64), (x+41, y+28-lift))
         wood.text(surf, NAMES[skin], (x+125, y+42), 25, wood.INK, "midleft", True)
         wood.bevel(surf, (x+193, y+32, 40, 24), ACCENT[self.pi])
         wood.text(surf, f"P{self.pi+1}", (x+213, y+43), 16, wood.CREAM, "center", True)
@@ -249,6 +266,7 @@ class _Pane:
         x, y = self.x, self.y0
         hot, bp = self.inv.hotbar(), self.inv.backpack()
         self._clamp(hot, bp)
+        hover = self._slot_at(pointer, hot, bp) if self.pointer_preview else None
         lift = round(1.5 * (1 + math.sin(3 * elapsed + self.pi * math.pi)))
         wood.panel(surf, self.bounds)
         self._header(surf, lift)
@@ -264,17 +282,17 @@ class _Pane:
             end = wood.text(surf, caption, (x+560, top), 16, ACCENT[self.pi], "midright", True)
             pygame.draw.line(surf, "#ddb06d", (label.right+12, top), (end.left-12, top), 2)
         for i in range(HOT):
-            self._slot(surf, hot[i] if i < len(hot) else None, ("hot", i), pointer, lift)
+            self._slot(surf, hot[i] if i < len(hot) else None, ("hot", i), hover, lift)
         for i in range(self.bp_top * HOT, (self.bp_top + ROWS) * HOT):
-            self._slot(surf, bp[i] if i < len(bp) else None, ("bp", i), pointer, lift)
+            self._slot(surf, bp[i] if i < len(bp) else None, ("bp", i), hover, lift)
         if self.held:
             msg = "选择另一格交换位置，或点回原格取消。"
         elif bp:
-            msg = "换到快捷栏就能使用。彩色短线标出当前装备。"
+            msg = "悬停查看详情，换到快捷栏即可使用。彩色短线标出当前装备。"
         else:
             msg = "快捷栏装满后，新物品会自动收到这里。"
         wood.text(surf, msg, (x+37, y+421), 16, wood.LEAF if self.held else "#844422", "midleft")
-        self._selection(surf, x+31, y+440)
+        self._selection(surf, x+31, y+440, hover)
 
 
 class InventoryScreen:
@@ -289,7 +307,11 @@ class InventoryScreen:
         self.elapsed = 0.0
 
     def handle_event(self, e):
-        if e.type == pygame.MOUSEBUTTONDOWN:
+        if e.type == pygame.MOUSEMOTION:
+            # Preview the item without moving either player's keyboard cursor.
+            for pane in self.panes:
+                pane.pointer_preview = pane.bounds.collidepoint(e.pos)
+        elif e.type == pygame.MOUSEBUTTONDOWN:
             if e.button == 1 and CLOSE.collidepoint(e.pos):
                 self._back()
                 return
@@ -321,6 +343,8 @@ class InventoryScreen:
                 pane.held = None
             return
         self._bg = None
+        for pane in self.panes:
+            pane.pointer_preview = False
         if self.on_close:
             self.on_close()
         else:

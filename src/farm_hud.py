@@ -6,7 +6,7 @@ from functools import lru_cache
 import pygame as pg
 
 from . import assets
-from .crops import VALLEY
+from .crops import CROPS
 from .inventory import HOTBAR_SIZE, Inventory
 from .settings import (MAX_ENERGY, MAX_HEALTH, AREA_FARM, AREA_MINE, AREA_HOME,
                        DAY_START_MIN, DAY_END_MIN, SCREEN_W, SCREEN_H,
@@ -185,9 +185,15 @@ def click_hotbar(g, pos):
     if g.state != "play" or g.net_mode:
         return False
     for side, player in enumerate(g.players):
+        inv = player.inv
+        # The animated pointer protrudes above the tray. A click there is
+        # still a HUD click, even over P2's bar (world clicks drive P1).
+        if 0 <= inv.selected < HOTBAR_SIZE:
+            x, y = slot_rect(side, inv.selected, True).midtop
+            if pg.Rect(x-8, y-16, 17, 16).collidepoint(pos):
+                return True
         if not hotbar_rect(side).collidepoint(pos):
             continue
-        inv = player.inv
         for i in range(len(inv.hotbar())):
             if slot_rect(side, i, i == inv.selected).collidepoint(pos):
                 if i != inv.selected:
@@ -207,8 +213,9 @@ def hotbar(g, s, side):
     pg.draw.rect(s, ACCENT[side], (x+18, y+16, 28, 17), border_radius=4)
     text(s, f"P{side+1}", (x+32, y+23), 13, PALE, "center", True)
     prev, nxt = (binding(_KEYS[side][a]) for a in ("prev", "next"))
-    switches = "逗号  句号" if (prev, nxt) == (",", ".") else f"{prev} / {nxt}"
-    text(s, ellipsize(font(14), switches, 63), (x+113, y+23), 14, INK, "midright")
+    switches = "逗号 句号" if (prev, nxt) == (",", ".") else f"{prev} / {nxt}"
+    size = 14 if font(14).size(switches)[0] <= 63 else 12
+    text(s, ellipsize(font(size), switches, 63), (x+113, y+23), size, INK, "midright")
     name = ellipsize(font(15, True), selected_name(p), 96)
     text(s, name, (x+67, y+42), 15, INK, "center", True)
     bar = p.inv.hotbar()
@@ -247,8 +254,9 @@ def field_tip(g):
         for i,p in enumerate(g.players):
             crop=g.world.crops.get((AREA_FARM,*p.target_tile()))
             if crop:
+                from .valley import item_name
                 state = "可以收获" if crop.ready_to_harvest else ("已浇水" if crop.watered else "等你浇水")
-                return f"P{i+1}   {VALLEY.get(crop.name,crop.name)}   {crop.age}/{crop.data['grow']} 天    {state}        H 手册"
+                return f"P{i+1}   {item_name(crop.name, crop.name)}   {crop.age}/{crop.data['grow']} 天    {state}        H 手册"
         return f"1 锄地    4 种子    2 浇水    {binding(P1_KEYS['action'])} 使用    I 背包    H 手册    F 撸狗"
     return (f"I 背包    {binding(JOURNAL_KEY)} 日志    F 撸狗    "
             f"{binding(P1_KEYS['emote'])} 或 {binding(P2_KEYS['emote'])} 整活    G 斗舞    H 手册    F8 放映")
@@ -276,13 +284,15 @@ def message_text(msg):
     }
     if msg in phrases:
         return phrases[msg]
-    for key,crop in VALLEY.items():
-        if msg.startswith(f"Harvested {key}!"):
-            return f"收获{crop}！" + ("今天双倍快乐，收成 × 2" if "x2" in msg else "")
+    from .valley import item_name
+    harvest = re.match(r"Harvested (.+?)!", msg)
+    if harvest and harvest[1] in CROPS:
+        crop = item_name(harvest[1], harvest[1])
+        return f"收获{crop}！" + ("今天双倍快乐，收成 × 2" if "x2" in msg else "")
     sale=re.fullmatch(r".+ sold (\d+) x (.+?) \(\+(\d+)g\).*",msg)
     if sale:
         qty,item,gold=sale.groups()
-        item=VALLEY.get(item.lower().replace(" ","_"),item)
+        item=item_name(item.lower().replace(" ","_"),item)
         return f"售出 {item} × {qty}，金币 +{gold}"
     if msg.startswith("Chopped wood"):
         return msg.replace("Chopped wood","收集木材")

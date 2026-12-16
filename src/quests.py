@@ -223,7 +223,7 @@ class QuestMenu:
         self.g = game
         self.p = player
         self.sel = 0
-        self.msg = "接下委托，凑齐物品后回来交付。"
+        self.msg = ""
 
     # rows: ("turnin", quest) for each active, ("accept", quest) for each offer
     def _rows(self):
@@ -275,11 +275,15 @@ class QuestMenu:
             who = q.get("npc")
             friend = getattr(getattr(self.g, "world", None), "friend", None)
             if who and isinstance(friend, dict):
-                cap = 500
-                friend[who] = min(cap, int(friend.get(who, 0)) + QUEST_FRIEND_PTS)
+                from .npc import MAX_FRIEND
+                before = int(friend.get(who, 0))
+                friend[who] = min(MAX_FRIEND, before + QUEST_FRIEND_PTS)
                 nm = requester_name(q)
-                self.msg = f"{nm} 很开心！  +{q['reward']} G    好感提升"
-                self.g.ui.log(f"{nm} thanks you for the {label(q['item'])}! (+friendship)")
+                gain = friend[who] - before
+                bond = f"好感 +{gain}" if gain else "好感已满"
+                self.msg = f"{nm} 很开心！  +{q['reward']} G    {bond}"
+                bonus = " (+friendship)" if gain else ""
+                self.g.ui.log(f"{nm} thanks you for the {label(q['item'])}!{bonus}")
             # juice + shared event bus (Story domain emits quest_done)
             parts = getattr(self.g, "parts", None)
             if parts is not None:
@@ -312,8 +316,8 @@ class QuestMenu:
             self.msg = "已向房主发送撤回请求"
             return
         self.g.active_quests.remove(q)
-        if q not in self.g.quest_offers:
-            self.g.quest_offers.append(q)
+        # Independently rolled errands can be equal. Return exactly one copy.
+        self.g.quest_offers.append(q)
         self.g.audio.play("ui_move")
         self.msg = f"已撤回：{_item_title(q['item'])} × {q['qty']}，可以重新接取。"
         self.sel = min(self.sel, max(0, len(self._rows()) - 1))
@@ -434,8 +438,14 @@ class QuestMenu:
             if accepted:
                 button(surf, cancel, "X  撤回", False, 18)
             button(surf, submit, "回车  交付" if accepted else "回车  接取", True, 18)
-        text(surf, ellipsize(font(17, True), self.msg if rows else "", 525), (board.x + 38, submit.centery),
-             17, LEAF, "midleft", True)
+        # The last hand-in still needs a receipt after its row disappears.
+        if rows:
+            message = self.msg or "接下委托，凑齐物品后回来交付。"
+            text(surf, ellipsize(font(17, True), message, cancel.left - board.x - 50),
+                 (board.x + 38, submit.centery), 17, LEAF, "midleft", True)
+        elif self.msg:
+            text(surf, ellipsize(font(17, True), self.msg, board.w - 76),
+                 (board.centerx, submit.centery), 17, LEAF, "center", True)
         hint = "上下键 / 滚轮  选择      点击委托后按按钮确认      Esc  离开" if rows else "Esc  离开"
         text(surf, hint,
              (board.centerx, board.bottom - 30), 15, INK, "center")

@@ -6,6 +6,11 @@ import pygame as pg
 from .character_images import HEROES, sprite, shadow
 
 
+def _beat(t, tempo):
+    # Accumulated dt can put the same beat just below an integer at one FPS.
+    return int(round(t * tempo, 8))
+
+
 def _frame(side, name, t, facing, height):
     """Return the pose and the vertical offset above the common foot line."""
     rate = math.tau * t
@@ -15,7 +20,7 @@ def _frame(side, name, t, facing, height):
         motion = "walk"
         jump = abs(math.sin(rate*2)) * .062
     elif name == "spin":
-        facing = ("down", "left", "up", "right")[int(t*9) % 4]
+        facing = ("down", "left", "up", "right")[_beat(t, 9) % 4]
         motion = "hop"
         jump = abs(math.sin(rate*2)) * .1
     elif name == "shock":
@@ -24,7 +29,7 @@ def _frame(side, name, t, facing, height):
     elif name in ("dance", "wave"):
         motion = "walk"
         if name == "dance":
-            facing = ("left", "down", "right", "down")[int(t*5) % 4]
+            facing = ("left", "down", "right", "down")[_beat(t, 5) % 4]
             jump = abs(math.sin(rate*2.5)) * .1
         else:
             jump = max(0, math.sin(rate*2)) * .075
@@ -33,24 +38,78 @@ def _frame(side, name, t, facing, height):
         if name == "heart":
             jump = abs(math.sin(rate*1.4)) * .115
     elif name == "squat":
-        height -= round(height * .21 * (1 - math.cos(rate*1.6)) / 2)
+        motion = "squat"
     elif name == "dab":
-        facing = "right" if int(t*3)%2 else "left"
-        motion = "tremble"
+        facing = "right" if _beat(t, 3) % 2 else "left"
+        motion = "dab"
     elif name == "sleep":
         height = round(height*.8)
         facing = "left"
+        motion = "sleep"
     pic = sprite(HEROES[int(bool(side))], t, height=height, facing=facing, motion=motion)
-    if name in ("sleep", "dab"):
-        angle = 84 if name == "sleep" else (26 if facing == "left" else -26)
-        pic = pg.transform.rotozoom(pic, angle, 1.)
     return pic, round(height*jump)
+
+
+def _grounded(frame, x, floor):
+    """Ignore the variable transparent padding added by rotozoom."""
+    return x - frame.get_width() // 2, floor - frame.get_bounding_rect(128).bottom
+
+
+@lru_cache(maxsize=32)
+def _sticker(kind, scale):
+    """Use the co-op emote vocabulary, outlined to read on grass and sky."""
+    from .systems.coop_system import emote_icon
+    glyph = pg.Surface((32, 32), pg.SRCALPHA)
+    emote_icon(kind, glyph, 16, 16)
+    rim = pg.mask.from_surface(glyph).to_surface(
+        setcolor="#fff9db", unsetcolor=(0, 0, 0, 0))
+    image = pg.Surface(glyph.get_size(), pg.SRCALPHA)
+    for dx, dy in ((-1, 0), (1, 0), (0, 1), (0, -1)):
+        image.blit(rim, (dx, dy))
+    image.blit(glyph, (0, 0))
+    return pg.transform.scale_by(image, scale)
+
+
+_CUES = {"wave": "wave", "dance": "note", "shock": "exclaim",
+         "heart": "heart", "sleep": "zzz", "dab": "sparkle", "spin": "sparkle"}
+
+
+def _accent(canvas, name, t):
+    """Small rhythmic cues on the stage, never over the HUD or play field."""
+    size = canvas.get_width()
+    if name in ("squat", "belly"):
+        if name == "squat":
+            beat, y = (1 - math.cos(math.tau*1.6*t)) / 2, .85
+        else:
+            beat, y = (1 - math.sin(8*t)) / 2, .54
+        width = max(1, round(size*.012))
+        for sign in (-1, 1):
+            for ray in (-1, 0, 1):
+                x = .5 + sign*(.28 + .025*beat)
+                a = (round(size*x), round(size*(y + .033*ray)))
+                b = (round(size*(x + sign*(.026 + .04*beat))), round(size*(y + .054*ray)))
+                pg.draw.line(canvas, "#935623", a, b, width + 2)
+                pg.draw.line(canvas, "#fff2a2", a, b, width)
+        return
+    if name not in _CUES:
+        return
+    x, y = .78, .28 + .03*math.sin(t*6)
+    if name == "sleep":
+        x, y = .26 + .02*math.sin(t*3), .55 + .035*math.cos(t*3)
+    elif name == "spin":
+        x, y = .5 + .34*math.cos(t*math.tau*2.25), .56 + .07*math.sin(t*math.tau*2.25)
+    elif name == "dab":
+        x = .5 - .37*math.sin(t*math.pi*3)
+        y = .4 + .16*math.cos(t*math.tau*3)
+    sticker = _sticker(_CUES[name], max(1, round(size / 144)))
+    canvas.blit(sticker, sticker.get_rect(center=(round(x*size), round(y*size))))
 
 
 def _panel(side, name, t, facing, size):
     frame, dy = _frame(side, name, t, facing, round(size*.81))
     canvas = pg.Surface((size, size), pg.SRCALPHA)
-    canvas.blit(frame, frame.get_rect(midbottom=(size//2, round(size*.96)-dy)))
+    canvas.blit(frame, _grounded(frame, size//2, round(size*.96)-dy))
+    _accent(canvas, name, t)
     return canvas
 
 
@@ -140,7 +199,7 @@ def draw_player(player, surf, cam):
     if player.hurt_cd > .6:
         frame = frame.copy()
         frame.fill((110, 34, 34), special_flags=pg.BLEND_RGB_ADD)
-    pos = frame.get_rect(midbottom=(x, feet - lift))
+    pos = _grounded(frame, x, feet - lift)
     entry = player.inv.selected_entry() if player.inv else None
     if player.item_use > 0 and player.item_use_name:
         entry = ("item", player.item_use_name)
@@ -148,6 +207,6 @@ def draw_player(player, surf, cam):
         surf.blit(frame, pos)
     if entry and not performing:
         grip = -15 if player.fx < 0 else 15
-        _draw_prop(player, surf, x + grip, pos.bottom - 26, *entry)
+        _draw_prop(player, surf, x + grip, feet - lift - 26, *entry)
     if player.fy < 0:
         surf.blit(frame, pos)
