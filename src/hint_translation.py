@@ -1,4 +1,5 @@
 """Translate legacy UI notices at presentation, never on the network or disk."""
+from functools import lru_cache
 import re
 
 
@@ -61,18 +62,159 @@ _TEXT = {
     "They say a promise made together under the old tree lasts forever...": "听说在老树下共同许下的约定会一直有效……",
     "Careful -- molten lava pools burn!": "小心，熔岩会灼伤你！",
     "You renew today's promise under the tree. <3": "你们在树下再次许下了今天的约定。",
+    "Quality fertilizer: chance of a double harvest!": "已施优质肥料，有机会获得双倍收成！",
+    "Made together! +1": "默契合作！额外获得 1 份",
+    "The bees are busy...": "蜜蜂正在忙着采蜜……",
+    "Needs a fruit or vegetable": "需要水果或蔬菜",
+    "Needs a crop, wild fruit or honey": "需要作物、野果或蜂蜜",
+    "Needs milk or goat milk": "需要牛奶或羊奶",
+    "Needs an egg or duck egg": "需要鸡蛋或鸭蛋",
+    "Large! x2": "双份产物！",
+    "Loved by you both!": "双人抚摸加成！",
+    "+Affection": "好感提高",
+    "Quality x2!": "优质肥料：双倍收成！",
+    "Pick up machine": "收回机器",
+    "Bees at work...": "蜜蜂正在采蜜……",
 }
-_EGG_COUNT = re.compile(r"Find (\d+) eggs around town in 60 seconds!")
-_OLD_ACHIEVEMENTS = re.compile(r"(\d+) from earlier play - see Journal \(J\)")
 
 
+def _item(label):
+    from .local_text import item_name
+
+    return item_name(label.lower().replace(" ", "_"), label)
+
+
+def _animal(label):
+    from .local_text import animal_name
+
+    return animal_name(label.lower(), label)
+
+
+def _machine(label):
+    from .local_text import item_name
+    from .systems.artisan_system import MACHINES
+
+    return next((item_name(key) for key, spec in MACHINES.items()
+                 if spec["label"] == label), label)
+
+
+def _good(label, fallback=None):
+    from .local_text import item_name
+    from .systems.artisan_system import GOODS
+
+    # Generated labels do not necessarily resemble IDs: Melon Jam is jam_melon.
+    return next((item_name(key, label) for key, spec in GOODS.items()
+                 if spec["label"] == label), fallback)
+
+
+def _duration(value):
+    if value == "tomorrow":
+        return "明天"
+    remain = value.removeprefix("in ")
+    if remain.endswith(" days"):
+        return f"{remain[:-5]} 天后"
+    if "h " in remain:
+        hours, minutes = remain.removesuffix("m").split("h ")
+        return f"{hours} 小时 {int(minutes)} 分钟后"
+    if remain.endswith("h"):
+        return f"约 {remain[1:-1]} 小时后" if remain.startswith("~") else f"{remain[:-1]} 小时后"
+    return f"{remain[:-1]} 分钟后"
+
+
+_INPUTS = {
+    "a fruit or vegetable": "水果或蔬菜",
+    "a crop, wild fruit or honey": "作物、野果或蜂蜜",
+    "milk or goat milk": "牛奶或羊奶",
+    "an egg or duck egg": "鸡蛋或鸭蛋",
+}
+
+
+def _placed_machine(match):
+    machine, material = match.groups()
+    return f"已放置{_machine(machine)}。手持{_INPUTS.get(material, material)}，面向它按使用键。"
+
+
+def _collector(match):
+    summary, large = match.groups()
+    parts = [piece.split(" ", 1) for piece in summary.split(", ")]
+    if not all(len(p) == 2 and p[0].isascii() and p[0].isdecimal() for p in parts):
+        return None
+    names = "、".join(f"{_item(item)} ×{quantity}" for quantity, item in parts)
+    return f"收集器已收取：{names}。" + (f"双份加成额外获得 {large} 份。" if large else "")
+
+
+def _ready_product(match):
+    name = _good(match[1])
+    return f"{name} · {_duration(match[2])}可取" if name else None
+
+
+def _machine_status(match):
+    name = _good(match[1])
+    if not name:
+        return None
+    remain = match[2]
+    until = "tomorrow" if remain == "ready tomorrow" else "in " + remain.removesuffix(" left")
+    return f"{name} · {_duration(until)}可取"
+
+
+def _machine_action(match):
+    name = _good(match[2])
+    return f"{'收取' if match[1] == 'Collect' else '投料制作'}：{name}" if name else None
+
+
+def _added_product(match):
+    name = _good(match[2])
+    return f"{name} +{match[1]}" if name else None
+
+
+_TIME = r"(tomorrow|in (?:\d+ days|\d+h \d{2}m|\d+m|~?\d+h))"
+_LIVESTOCK = r"(Chicken|Duck|Sheep|Cow|Goat)"
+# Match the entire schema produced by the game. Names and unknown player-authored
+# text are not globally translated. Keep regexes separate from save/LAN formats.
+_DYNAMIC = tuple((re.compile(pattern), render) for pattern, render in (
+    (r"Find (\d+) eggs around town in 60 seconds!",
+     lambda m: f"在 60 秒内到镇上找到 {m[1]} 枚彩蛋！"),
+    (r"(\d+) from earlier play - see Journal \(J\)",
+     lambda m: f"补记了 {m[1]} 项以往成就，可在日志查看。"),
+    (r"(\d+) achievements? from earlier play recorded in the Journal \(no reward\)\.",
+     lambda m: f"日志已补记 {m[1]} 项以往成就，不重复发放奖励。"),
+    (r"Your artisan machines finished (\d+) batch(?:es)? overnight!",
+     lambda m: f"加工机器昨夜完成了 {m[1]} 批产品。"),
+    (r"Placed a (.+?)\. Face it and press Action holding (.+?)\.", _placed_machine),
+    (r"Picked up the (.+?)\.", lambda m: f"已收回{_machine(m[1])}。"),
+    (r"(.+?) put (.+?) in the (.+?): (.+?) ready " + _TIME + r"\.",
+     lambda m: f"{m[1]}把{_item(m[2])}放进{_machine(m[3])}，{_duration(m[5])}可取{_good(m[4], m[4])}。"),
+    (r"(.+?) collected (\d+) (.+?) from the (.+?)\.",
+     lambda m: f"{m[1]}从{_machine(m[4])}收取了{_good(m[3], m[3])} ×{m[2]}。"),
+    (r"(.+?)  -  sells for (\d+)g", lambda m: f"{_good(m[1], m[1])}，售价 {m[2]} 金币"),
+    (r"(.+?): (ready tomorrow|\d+ days left|\d+h \d{2}m left|\d+m left)", _machine_status),
+    (r"(Collect|Fill)[: ] ?(.+?)(?:!)?", _machine_action),
+    (r"(.+?) " + _TIME, _ready_product),
+    (r"\+(\d+) (.+)", _added_product),
+    (r"\+(\d+)g", lambda m: f"+{m[1]} 金币"),
+    (r"Collected (\d+) (.+?) from the " + _LIVESTOCK + r"!",
+     lambda m: f"从{_animal(m[3])}身上收取了{_item(m[2])} ×{m[1]}。"),
+    (_LIVESTOCK + r" loves you!", lambda m: f"{_animal(m[1])}更喜欢你了！"),
+    (r"(\d+)/5 hearts(  -  more large produce)?",
+     lambda m: f"好感 {m[1]} / 5 心" + ("，更容易收获双份产物" if m[2] else "")),
+    (r"The " + _LIVESTOCK + r" is loved by you both today! \(bonus affection\)",
+     lambda m: f"你们今天都摸了摸{_animal(m[1])}，额外提高了好感！"),
+    (r"(.+?) pets the " + _LIVESTOCK + r"\. It looks happy! \((\d+\.\d+)/5 hearts\)",
+     lambda m: f"{m[1]}摸了摸{_animal(m[2])}，它看起来很开心！（好感 {m[3]} / 5 心）"),
+    (r"The " + _LIVESTOCK + r" nuzzles (.+?)\. \(already petted today\)",
+     lambda m: f"{_animal(m[1])}蹭了蹭{m[2]}。（今天已抚摸过）"),
+    (r"Auto-Collector gathered (.+?) from your animals!(?: \((\d+) large!\))?",
+     _collector),
+))
+
+
+@lru_cache(maxsize=512)
 def display_hint(message):
     if not message:
         return message
     if message in _TEXT:
         return _TEXT[message]
-    if match := _EGG_COUNT.fullmatch(message):
-        return f"\u5728 60 \u79d2\u5185\u5230\u9547\u4e0a\u627e\u5230 {match[1]} \u679a\u5f69\u86cb\uff01"
-    if match := _OLD_ACHIEVEMENTS.fullmatch(message):
-        return f"\u8865\u8bb0\u4e86 {match[1]} \u9879\u4ee5\u5f80\u6210\u5c31\uff0c\u53ef\u5728\u65e5\u5fd7\u67e5\u770b\u3002"
+    for pattern, render in _DYNAMIC:
+        if match := pattern.fullmatch(message):
+            return render(match) or message
     return message

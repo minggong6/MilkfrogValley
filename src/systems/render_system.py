@@ -199,6 +199,9 @@ class RenderMixin:
     def _popup_surf(self, text, color):
         """Floating text with a soft dark outline so it reads on any ground
         (cached per text/colour)."""
+        from ..hint_translation import display_hint
+
+        text = display_hint(text)
         cache = self.__dict__.setdefault("_popup_cache", {})
         key = (text, tuple(color[:3]))
         s = cache.get(key)
@@ -231,6 +234,7 @@ class RenderMixin:
         if f:
             out += f()
         out += list(getattr(self, "_toast_rects_last", None) or [])
+        out += list(getattr(self, "_feed_rects_last", None) or [])
         out += list(getattr(self, "_prompt_rects_last", None) or [])
         f = getattr(self, "area_card_rect", None)
         card = f() if f else None

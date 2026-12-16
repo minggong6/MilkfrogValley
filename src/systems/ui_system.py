@@ -12,7 +12,7 @@ PUBLIC API used by every domain (keep the signature stable):
         an item id (drawn with assets.item_icon) or a pygame Surface.
 
 Features here:
-  * toasts        -- slide-in cards (right edge) with a glowing icon + timer bar
+  * toasts        -- upper-middle cards with a glowing icon + timer bar
   * journal       -- state "journal" (key settings.JOURNAL_KEY): a book with one
                      tab per ``_journal_tab_*`` hook + the built-in "Guide" tab
   * area cards    -- "~ Farm ~" title card + subtitle after every warp
@@ -50,9 +50,8 @@ _GENERIC_SUB = "来都来了，逛一圈吧"
 _CARD_SECS = 2.2
 _TOAST_IN = 0.35
 _TOAST_OUT = 0.4
-_TOAST_TITLE_MAX = 330      # px: title column cap (card is right-anchored)
-_TOAST_W = 420              # every toast card has the same width (tidy right edge)
-_TOAST_Y0 = 162             # first card: 8 px below the clock card
+_TOAST_TITLE_MAX = 330      # px: title column cap
+_TOAST_W = 420              # minimum width shared by the notification cards
 # toasts are shown (and their timers run) only while the world is on screen;
 # while a panel / cut-scene is open they wait, then slide in when it closes
 _TOAST_LIVE_STATES = ("play", "casting", "reeling", "decor")
@@ -161,7 +160,7 @@ class UIMixin:
         title, sub, icon, col = display_hint(t[0]), display_hint(t[1]), t[2], t[3]
         maxt = 330                                  # subtitle column width cap
         # title: never hard-clipped mid-word -- full size when it fits the
-        # (right-anchored) card, else a slightly smaller font, else two
+        # notification card, else a slightly smaller font, else two
         # word-wrapped lines; '...' only for a single over-long word
         # text Consolas can't draw (Thai, CJK, emoji...) gets a face that can
         # (_toast_text); plain toasts never take that path (pixel-identical)
@@ -308,65 +307,60 @@ class UIMixin:
     # they wait until the panel closes, so they never cover its contents)
     _TOAST_OVER_STATES = ()
 
-    def _draw_hud_ui_toasts(self):
+    def _draw_hud_zz_notices(self):
+        # The shared lane is laid out after other domains draw/claim their HUD.
         if getattr(self, "state", None) not in _TOAST_LIVE_STATES:
+            self._toast_rects_last = []
+            self._feed_rects_last = []
             return
         self._ui_draw_toasts()
 
     def _ui_draw_toasts(self):
-        y = _TOAST_Y0
-        prev_bottom = -999
+        from ..notice_layout import NoticeLane, message_card
+
+        view = self.screen.get_rect()
         reserved = self.hud_reserved()
+        for name in ("_hud_player_rects", "_popup_rects_last", "_seltag_last"):
+            reserved.extend(getattr(self, name, ()) or ())
+        if self.world.current != "home":
+            reserved.extend(getattr(self, "_prompt_rects_last", ()) or ())
+        area = getattr(self, "_area_card_rect", None)
+        if area is not None:
+            reserved.append(area)
+        lane = NoticeLane(view, reserved)
         self._toast_rects_last = []
+        self._feed_rects_last = []
+        still = getattr(self, "reduce_motion", False)
         for t in self.toasts[:3]:
-            while len(t) < 8:
-                t.append(None)
             if t[6] is None:
                 t[6] = self._toast_card(t)
             card = t[6]
             ttl, total = t[4], t[5]
             age = total - ttl
-            w, h = card.get_size()
-            # slide in from the right; leave by fading out with a short drift
-            # (sliding off the edge showed half-cut text for a moment)
-            slide = 1.0 - _ease_out(age / _TOAST_IN)
-            out = 1.0 - ttl / _TOAST_OUT if ttl < _TOAST_OUT else 0.0
-            x = SCREEN_W - w - 12 + int(slide * (w + 24))      # leaves by fading in place
-            a = int(255 * max(0.0, min(1.0, (1.0 - slide) * (1.0 - out))))
-            # cards below one that leaves glide up instead of jumping
-            ty = t[7] if t[7] is not None else y
-            ty += (y - ty) * 0.25
-            if abs(ty - y) < 0.5:
-                ty = y
-            # never over the card above it (while the stack re-shuffles), nor
-            # over a reserved HUD element (e.g. the boss plate): step below it
-            ty = max(ty, prev_bottom + 8)
-            slot = pygame.Rect(SCREEN_W - w - 12, int(ty), w, h)
-            for _ in range(4):
-                hit = next((r for r in reserved if slot.colliderect(r)), None)
-                if hit is None:
-                    break
-                slot.top = hit.bottom + 8
-            ty = max(ty, slot.top)
-            t[7] = ty
-            ty = int(ty)
-            prev_bottom = ty + h
-            card.set_alpha(a)
-            self.screen.blit(card, (x, ty))
-            self._toast_rects_last.append(pygame.Rect(SCREEN_W - w - 12, ty, w, h))
-            # remaining-time bar under the text
-            frac = max(0.0, min(1.0, ttl / max(0.01, total)))
-            bw = int((w - 76) * frac)
-            if bw > 0 and a > 200:
-                pygame.draw.rect(self.screen, t[3], (x + 62, ty + h - 7, bw, 2))
-            # sparkle while it lands
-            if age < 0.6:
-                s = int(6 + 10 * age)
-                cx, cy = x + 36, ty + h // 2
-                col = (255, 250, 230)
-                pygame.draw.line(self.screen, col, (cx - s, cy - s - 4), (cx - s, cy - s + 2), 1)
-                pygame.draw.line(self.screen, col, (cx - s - 3, cy - s - 1), (cx - s + 3, cy - s - 1), 1)
-            y = max(y + h + 8, prev_bottom + 8)
+            enter = 1.0 if still else _ease_out(age / _TOAST_IN)
+            alpha = round(255 * enter * max(0.0, min(1.0, ttl / _TOAST_OUT)))
+            if not alpha:
+                continue
+            rect = lane.place(*card.get_size())
+            if rect is None:
+                continue
+            card.set_alpha(alpha)
+            self.screen.blit(card, rect)
+            self._toast_rects_last.append(rect)
+            fraction = max(0.0, min(1.0, ttl / max(0.01, total)))
+            if alpha > 200 and fraction > 0:
+                pygame.draw.rect(self.screen, t[3],
+                                 (rect.left+62, rect.bottom-7, int((rect.w-76)*fraction), 2))
+        if self.state == "play":
+            for msg, ttl in reversed(self.ui.messages[-2:]):
+                if ttl <= 0:
+                    continue
+                card = message_card(msg, min(584, view.w-16))
+                rect = lane.place(*card.get_size())
+                if rect is not None:
+                    card.set_alpha(round(245 * min(1.0, ttl / .5)))
+                    self.screen.blit(card, rect)
+                    self._feed_rects_last.append(rect)
 
     # ================================================================ area card + select tags
     def _on_reset_ui_card(self):
@@ -428,6 +422,7 @@ class UIMixin:
         """Drawn in the HUD pass (after night lighting, so it stays readable);
         skipped in the iso home where world x/y are not screen-projected."""
         from .. import assets
+        self._seltag_last = []
         tags = getattr(self, "_sel_tags", None)
         if not tags or self.state != "play" or self.world.current == "home":
             return
@@ -475,7 +470,6 @@ class UIMixin:
                 right[1] += ov // 2
         panel_top = SCREEN_H - 134
         panels = (pygame.Rect(0,panel_top,SCREEN_W,134),)
-        self._seltag_last = []                         # screen rects (read by test_ui)
         for tag in placed:
             surf, sx, sy, a, feet = tag
             w, h = surf.get_size()

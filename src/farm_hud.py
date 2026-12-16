@@ -557,32 +557,6 @@ def message_text(msg):
     return msg
 
 
-@lru_cache(100)
-def note(msg):
-    from .records import wrap_lines
-    lines=wrap_lines(font(16),message_text(msg),636,2)
-    if not lines:
-        lines=[""]
-    w=40+max(font(16).size(line)[0] for line in lines)
-    h=22+20*len(lines)
-    s=pg.Surface((w,h),pg.SRCALPHA)
-    panel(s,s.get_rect(),"paper")
-    for i,line in enumerate(lines):
-        text(s,line,(w//2,21+i*20),16,INK,"center")
-    return s
-
-
-def feed(g,prs):
-    y=578
-    for msg,ttl in reversed(g.ui.messages[-2:]):
-        surf=note(msg)
-        rect=surf.get_rect(midbottom=(640,y))
-        opacity=120 if any(rect.colliderect(p) for p in prs) else 245
-        surf.set_alpha(round(opacity * max(0,min(1,ttl/.5))))
-        g.screen.blit(surf,rect)
-        y=rect.top-3
-
-
 def draw(g):
     prs = g._player_screen_rects()
     g._hud_player_rects = prs
@@ -606,7 +580,6 @@ def draw(g):
         show((i*640,620,640,100),lambda s:hotbar(g,s,i))
     if g.state=="play":
         show((279,583,722,45), lambda s:strip(s,field_tip(g)))
-        feed(g,prs)
         if not g.net_mode:
             pointer = pg.mouse.get_pos()
             for side, p in enumerate(g.players):

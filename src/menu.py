@@ -334,7 +334,9 @@ class Menu:
             if self.g.state == "shop":
                 from .systems.shop_system import shop_key_command
                 shop_action = shop_key_command(e.key) in ("action", "prev")
-            if menu_action or quest_action or shop_action:
+            inventory_action = self.g.state == "inventory" and e.key in (
+                pygame.K_ESCAPE, P1_KEYS["action"], P2_KEYS["action"])
+            if menu_action or quest_action or shop_action or inventory_action:
                 if getattr(e, "repeat", False):
                     return True
                 if getattr(e, "scancode", 0):

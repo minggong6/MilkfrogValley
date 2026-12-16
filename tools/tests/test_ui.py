@@ -562,7 +562,9 @@ def run(g, check, H):
             assert card is not None and card.get_width() == ui_system._TOAST_W
             assert len(g._toast_rects_last) == 1, "toast not laid out after panel closed"
             rect = g._toast_rects_last[0]
-            assert rect.right == SCREEN_W - 12 and rect.top >= ui_system._TOAST_Y0
+            from src.notice_layout import TOP, BOTTOM
+            assert abs(rect.centerx - SCREEN_W//2) <= SCREEN_W//8
+            assert rect.top >= round(SCREEN_H*TOP) and rect.bottom <= round(SCREEN_H*BOTTOM)
             assert not any(rect.colliderect(item) for item in g.hud_reserved())
             # The wood theme replaced the colored rail with a medallion ring.
             # Sample the left arc, outside the icon, instead of depending on

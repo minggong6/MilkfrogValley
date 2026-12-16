@@ -4,6 +4,7 @@ Cursor, pick and scroll are local to each pane. A pick is a reference, never
 a removed stack: cancellation cannot lose items. Inventory owns all swaps.
 """
 import math
+from dataclasses import dataclass
 from functools import lru_cache
 
 import pygame
@@ -13,7 +14,7 @@ from . import ui_kit as K
 from .character_images import portrait
 from .player_profiles import model_key, short_name
 from .crops import CROPS
-from .farm_hud import ACCENT, TINT, SEASONS, binding, draw_balance, inset, quantity
+from .farm_hud import ACCENT, TINT, binding, draw_balance, inset, quantity
 from .inventory import HOTBAR_SIZE as HOT, Inventory
 from .settings import P1_KEYS, P2_KEYS, SCREEN_W
 from .systems.shop_system import unit_sell_value
@@ -26,6 +27,7 @@ PANE_H = 540
 PANE_W = 598
 ROWS = 3
 CLOSE = pygame.Rect(SCREEN_W - 245, 650, 213, 49)
+DRAG_THRESHOLD = 5
 TOOL_TIPS = {
     "hoe": "朝空地挥一下，把草坪变成田。",
     "watering_can": "给耕地浇水，睡一觉作物就会长大。",
@@ -39,6 +41,21 @@ TOOL_TIPS = {
 @lru_cache(256)
 def _icon(entry, size):
     return pygame.transform.scale(assets.hotbar_icon(entry), (size, size))
+
+
+@dataclass
+class _Drag:
+    pane: int
+    source: tuple
+    entry: tuple
+    origin: tuple
+    pointer: tuple
+    moving: bool = False
+
+    def move(self, pos):
+        self.pointer = pos
+        dx, dy = pos[0] - self.origin[0], pos[1] - self.origin[1]
+        self.moving |= dx * dx + dy * dy >= DRAG_THRESHOLD**2
 
 
 class _Pane:
@@ -78,19 +95,13 @@ class _Pane:
         elif self.held == target:
             self.held = None
         else:
-            # Always exchange the *two indicated* stacks. stow() alone would
-            # shift unrelated slots, ignoring which backpack slot was clicked.
-            src, a = self.held
-            dst, b = target
-            if src == dst:
-                offset = HOT if src == "bp" else 0
-                self.inv.move_slot(a + offset, b + offset)
-            elif src == "bp":
-                self.inv.equip(a, b)
-            else:
-                self.inv.equip(b, a)
+            self._swap(self.held, target)
             self.held = None
         self.g.audio.play("ui_select")
+
+    def _swap(self, source, target):
+        src, dst = (i + (HOT if region == "bp" else 0) for region, i in (source, target))
+        self.inv.move_slot(src, dst)
 
     def finder_rect(self, index):
         """Category tags and the adjacent next-match button, per player."""
@@ -148,6 +159,22 @@ class _Pane:
             for i in indices:
                 if self.slot_rect(region, i).collidepoint(pos):
                     return region, i
+        return None
+
+    def drop_target(self, pos, source):
+        hot, bp = self.inv.hotbar(), self.inv.backpack()
+        target = self._slot_at(pos, hot, bp)
+        if target:
+            return target
+        # Storage is packed rather than sparse: an empty cell can place a
+        # stack at the end of its own region, never create invisible gaps.
+        region = source[0]
+        entries = hot if region == "hot" else bp
+        first = 0 if region == "hot" else self.bp_top * HOT
+        last = HOT if region == "hot" else first + HOT * ROWS
+        if entries and any(self.slot_rect(region, i).collidepoint(pos)
+                           for i in range(max(first, len(entries)), last)):
+            return region, len(entries) - 1
         return None
 
     def click(self, pos):
@@ -271,11 +298,11 @@ class _Pane:
             active = name == self.find
             enabled = bool(groups.get(name, groups[self.find]))
             hovered = enabled and r.collidepoint(pointer)
-            rim = wood.LEAF if active else "#9f5a28" if enabled else "#e3bc80"
+            rim = wood.LEAF if active else "#bd894f" if enabled else "#e9c789"
             if active:
                 face = "#588445" if hovered else "#48713e"
             else:
-                face = "#fff6d4" if hovered else "#ffdb90" if enabled else "#f6d99e"
+                face = "#fff6d4" if hovered else "#f9dfa6" if enabled else "#f5d9a0"
             wood.bevel(surf, r, rim, 4)
             wood.bevel(surf, r.inflate(-4, -4), face, 2)
             color = wood.CREAM if active else wood.INK if enabled else "#9c7a52"
@@ -334,18 +361,18 @@ class _Pane:
         prev, nxt, jump = (binding(self.keys[a]) for a in ("prev", "next", "emote"))
         cycle = "逗号/句号" if (prev, nxt) == (",", ".") else f"{prev}/{nxt}"
         jump = "斜杠" if jump == "/" else jump
-        hint = f"{moves} 移动   {action} {'交换' if self.held else '拿起'}   {cycle} 分类   {jump} 下一件"
+        hint = f"{moves} 移动  ·  {action} {'交换' if self.held else '拿起'}  ·  {cycle} 分类  ·  {jump} 下一个"
         wood.text(surf, K.ellipsize(wood.font(16), hint, 425),
                   (x+126, y+76), 16, "#734023", "midleft")
         entry = self._entry(self.held) if self.held else self.inv.selected_entry()
         if entry:
             kind = "green" if self.held else "dark"
-            wood.panel(surf, (x+316, y+24, 246, 40), kind)
-            surf.blit(_icon(entry, 26), (x+329, y+31))
+            wood.panel(surf, (x+352, y+24, 210, 36), kind)
+            surf.blit(_icon(entry, 23), (x+365, y+30))
             status = "拿起" if self.held else "装备"
             label = item_name(entry[1], self._label(entry))
-            line = K.ellipsize(wood.font(16), f"{status}   {label}", 182)
-            wood.text(surf, line, (x+364, y+43), 16, wood.CREAM, "midleft")
+            line = K.ellipsize(wood.font(15), f"{status} · {label}", 152)
+            wood.text(surf, line, (x+397, y+42), 15, wood.CREAM, "midleft")
 
     def draw(self, surf, elapsed, pointer):
         x, y = self.x, self.y0
@@ -388,40 +415,79 @@ class InventoryScreen:
         self.pi = player_index  # Core compatibility; both panes stay live
         self.panes = [_Pane(game, 0, P1_KEYS), _Pane(game, 1, P2_KEYS)]
         self._bg = None
+        self.drag = None
+        self.pointer = (-1, -1)
         self.elapsed = 0.0
 
     def handle_event(self, e):
+        if hasattr(e, "pos"):
+            self.pointer = e.pos
         if e.type == pygame.MOUSEMOTION:
-            # Preview the item without moving either player's keyboard cursor.
+            if self.drag:
+                self.drag.move(e.pos)
             for pane in self.panes:
                 pane.pointer_preview = pane.bounds.collidepoint(e.pos)
+        elif e.type == pygame.WINDOWFOCUSLOST:
+            self.drag = None
+            for pane in self.panes:
+                pane.pointer_preview = False
         elif e.type == pygame.MOUSEBUTTONDOWN:
             if e.button == 1 and CLOSE.collidepoint(e.pos):
                 self._back()
+                return
+            if e.button == 3 and self.drag:
+                self.drag = None
                 return
             for pane in self.panes:
                 if e.button == 3 and pane.bounds.collidepoint(e.pos):
                     pane.held = None
                     return
-                if e.button == 1 and pane.click(e.pos):
+                if e.button == 1 and pane.bounds.collidepoint(e.pos):
+                    target = pane._slot_at(e.pos, pane.inv.hotbar(), pane.inv.backpack())
+                    if target:
+                        self.drag = _Drag(pane.pi, target, pane._entry(target), e.pos, e.pos)
+                    else:
+                        pane.click(e.pos)
                     return
+        elif e.type == pygame.MOUSEBUTTONUP and e.button == 1 and self.drag:
+            drag, self.drag = self.drag, None
+            drag.move(e.pos)
+            pane = self.panes[drag.pane]
+            if pane._entry(drag.source) != drag.entry:
+                return  # Inventory refreshed while held; don't move a replacement.
+            if not drag.moving:
+                pane.click(e.pos)
+                return
+            target = pane.drop_target(e.pos, drag.source)
+            if target and target != drag.source:
+                pane._swap(drag.source, target)
+                pane.held = None
+                pane.cursor = target
+                self.g.audio.play("ui_select")
         elif e.type == pygame.MOUSEWHEEL:
             pos = pygame.mouse.get_pos()
             for pane in self.panes:
                 if pane.wheel(pos, e.y):
                     return
         elif e.type == pygame.KEYDOWN:
+            close = e.key == pygame.K_ESCAPE or (e.key == pygame.K_i and not any(
+                e.key in pane.keys.values() for pane in self.panes))
             if getattr(e, "repeat", False) and e.key in (
                     pygame.K_ESCAPE, pygame.K_i, P1_KEYS["action"], P2_KEYS["action"]):
                 return
-            if e.key in (pygame.K_ESCAPE, pygame.K_i):
+            if close:
                 self._back()
                 return
             for pane in self.panes:
                 if pane.handle_key(e.key):
+                    if self.drag and self.drag.pane == pane.pi:
+                        self.drag = None
                     return
 
     def _back(self):
+        if self.drag:
+            self.drag = None
+            return
         if any(p.held for p in self.panes):
             for pane in self.panes:
                 pane.held = None
@@ -444,25 +510,32 @@ class InventoryScreen:
             self._bg = self.g.screen.copy()
             wood.dim(self._bg, 147)
         surf.blit(self._bg, (0, 0))
-        pointer = pygame.mouse.get_pos()
-        t = self.g.time
-        mins = int(t.minutes) % 1440
-        wood.panel(surf, (32, 25, 317, 52), "dark")
-        surf.blit(assets.hud.season_icon(t.season, 26), (52, 38))
-        date = f"第 {t.year} 年    {SEASONS[t.season]} {t.day} 日     {mins//60:02d}:{mins%60:02d}"
-        wood.text(surf, K.ellipsize(wood.font(18), date, 241),
-                  (89, 50), 18, wood.CREAM, "midleft")
-        wood.panel(surf, (477, 16, 326, 68), "green")
-        wood.text(surf, "双人背包", (640, 48), 28, wood.CREAM, "center", True)
-        for x in (517, 733):
-            surf.blit(assets.hud.heart_icon(26), (x, 37))
-        wood.panel(surf, (931, 25, 317, 52), "dark")
-        wood.text(surf, "共享金币", (951, 50), 17, wood.CREAM, "midleft")
-        draw_balance(self.g, surf, (1035, 36, 195, 30))
+        pointer = self.pointer
+        wood.panel(surf, (32, 24, 232, 48), "green")
+        wood.text(surf, "双人背包", (148, 48), 24, wood.CREAM, "center", True)
+        wood.panel(surf, (987, 26, 261, 44), "dark")
+        wood.text(surf, "金币", (1006, 48), 15, wood.CREAM, "midleft")
+        draw_balance(self.g, surf, (1055, 34, 174, 28))
         for pane in self.panes:
             pane.draw(surf, self.elapsed, pointer)
         wood.panel(surf, (32, 650, 985, 49), "dark")
-        note = "点分类定位 · 再点找下一件      点击物品拿起或交换      右键取消      滚轮翻页      I / Esc 返回"
+        note = "拖拽整理  ·  右键取消  ·  滚轮翻页  ·  Esc 返回"
         wood.text(surf, note, (524, 673), 17, wood.CREAM, "center")
         title = "放回物品" if any(p.held for p in self.panes) else "返回游戏"
         wood.button(surf, CLOSE, title, CLOSE.collidepoint(pointer), 19)
+        if self.drag and self.drag.moving:
+            drag = self.drag
+            pane = self.panes[drag.pane]
+            src = pane.slot_rect(*drag.source)
+            if pane.bounds.contains(src):
+                pygame.draw.rect(surf, wood.LEAF, src.inflate(4, 4), 2, border_radius=4)
+            target = pane.drop_target(pointer, drag.source)
+            if target:
+                r = pane.slot_rect(*target)
+                pygame.draw.rect(surf, wood.LEAF, r.inflate(7, 7), 3, border_radius=4)
+            ghost = pygame.Rect(0, 0, 47, 47)
+            ghost.center = pointer[0] + 13, pointer[1] + 12
+            ghost.clamp_ip(surf.get_rect().inflate(-4, -4))
+            wood.bevel(surf, ghost, "#fff2b3" if target else "#e9ba81", 3)
+            icon = _icon(drag.entry, 34)
+            surf.blit(icon, icon.get_rect(center=ghost.center))
