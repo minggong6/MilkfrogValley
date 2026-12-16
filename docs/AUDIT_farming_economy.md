@@ -475,3 +475,39 @@ Select-String -Path src\systems\*.py -Pattern '"crop_planted"|"harvest"|"item_so
 3. `tools/tests/test_economy.py` 8 个用例（§7）
 4. 玉米（季净 50 金）与蓝莓（120 金）的价格修正（§3.5）
 
+
+### C.5 第三步完成记录：`economy.py` + 配置层（已提交）
+
+| 交付物 | 状态 | 说明 |
+| --- | --- | --- |
+| `src/economy.py` | 已完成 | 定价/结算规则层，纯函数，不 import pygame；`price_of` 是唯一基础价来源，`unit_sell_value` 固定「技能 → 热销」两次 `int()` 截断 |
+| `src/config_loader.py` | 已完成 | JSON 覆盖层，非第二数据源：文件缺失/损坏/未知 id/类型错误一律忽略并回落到代码字面量 |
+| `config/crops.json` | 已完成 | 20 种作物 × season/grow/sell/seed/regrow/color/premium，当前值与代码完全一致 |
+| `config/goods.json` | 已完成 | loot 121 / cooking 26 / fish 33 / animal_produce 5 / machines 5 / supplies 2 |
+| `src/systems/shop_system.py` | 已退化 | 只留 UI；`SELL/HOT/HOT_MULT/KEEP_CATS` 为 `economy.*` 别名（`HOT` 同一 dict 对象），4 个取值函数改为一行委托 |
+| `tools/tests/test_economy.py` | 已完成 | 10 个 check（原 8 个 + 配置覆盖 2 个） |
+
+覆盖层挂载点（每处 2 行，均在注册表字面量之后、派生数据之前）：
+
+| 文件 | 调用 | 必须在派生之前，因为 |
+| --- | --- | --- |
+| `crops.py` | `apply_crops(CROPS)` | `FRUITS` 与后续 `artisan_system.GOODS` 的价格由作物售价派生 |
+| `loot.py` | `apply_sell_dict(MATERIALS, "loot")` | 工坊原料价在建表时被读取 |
+| `cooking.py` | `apply_sell_dict(FOODS, "cooking")` | 同上 |
+| `animals.py` | `apply_sell_flat(PRODUCE_SELL, ...)` | 同上 |
+| `fishing.py` | `apply_fish(FISH_DATA)` | `FISH = {k: v[1] ...}` 在其下一行派生 |
+| `systems/artisan_system.py` | `apply_prices(MACHINES/SUPPLIES, ...)` | `MACHINES` 被 `craft.py` 与商店读取 |
+
+验证证据：
+
+| 项目 | 结果 |
+| --- | --- |
+| 全量 smoke test | `464 passed, 1 failed`，失败项仍是既有的 `piano: pedal voices`（C.3 已归因） |
+| 关键数值未变 | `hot=parsnip 35g->52g`、`sold +52g`、`sell all kept 12 kinds`、`pumpkin 320→361→541g` |
+| 覆盖真的生效 | 手工把 `config/crops.json` 的 parsnip sell 改成 999 → `price_of("parsnip") == 999`；还原 → 35 |
+| 容错 | 注入 `{"sell": "abc"}`、未知作物、未知 loot id → 均返回空改动列表且价格不变 |
+
+### C.6 仍可选（设计决策，未做）
+
+1. 玉米（`sell 50 / seed 150 / grow 14 / regrow 4`）季净 50 金、日均 1.8 金，全场最低；蓝莓季净 120 金。若调整，直接改 `config/crops.json` 即可，无需碰代码，但建议同时补一条锁定日均区间的回归测试。
+2. 所有再生作物首轮必亏（需收 2–4 次回本），属数值设计而非缺陷，是否要平滑看策划。

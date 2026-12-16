@@ -1,0 +1,515 @@
+{
+  "_readme": "Tuning only. Delete a key (or this whole file) to fall back to the values hard-coded in src/. Unknown ids and bad types are ignored.",
+  "loot": {
+    "stone": {
+      "sell": 5
+    },
+    "wood": {
+      "sell": 5
+    },
+    "copper": {
+      "sell": 60
+    },
+    "iron": {
+      "sell": 120
+    },
+    "gold_ore": {
+      "sell": 300
+    },
+    "iridium_ore": {
+      "sell": 800
+    },
+    "slime_goo": {
+      "sell": 15
+    },
+    "bat_wing": {
+      "sell": 25
+    },
+    "bone": {
+      "sell": 40
+    },
+    "essence": {
+      "sell": 75
+    },
+    "void_essence": {
+      "sell": 160
+    },
+    "meat": {
+      "sell": 60
+    },
+    "hide": {
+      "sell": 45
+    },
+    "pelt": {
+      "sell": 95
+    },
+    "scrap_iron": {
+      "sell": 25
+    },
+    "wire": {
+      "sell": 30
+    },
+    "old_coin": {
+      "sell": 35
+    },
+    "gear_scrap": {
+      "sell": 45
+    },
+    "old_battery": {
+      "sell": 60
+    },
+    "mutant_herb": {
+      "sell": 80
+    },
+    "tainted_crystal": {
+      "sell": 400
+    },
+    "amethyst": {
+      "sell": 100
+    },
+    "ruby": {
+      "sell": 160
+    },
+    "emerald": {
+      "sell": 220
+    },
+    "diamond": {
+      "sell": 400
+    },
+    "prismatic_shard": {
+      "sell": 1200
+    },
+    "ancient_relic": {
+      "sell": 650
+    },
+    "bomb": {
+      "sell": 30
+    },
+    "mega_bomb": {
+      "sell": 110
+    },
+    "rope_ladder": {
+      "sell": 60
+    },
+    "wild_leek": {
+      "sell": 60
+    },
+    "daffodil": {
+      "sell": 30
+    },
+    "morel": {
+      "sell": 150
+    },
+    "dandelion": {
+      "sell": 40
+    },
+    "spice_berry": {
+      "sell": 80
+    },
+    "sweet_pea": {
+      "sell": 50
+    },
+    "wild_grape": {
+      "sell": 80
+    },
+    "blackberry": {
+      "sell": 25
+    },
+    "chanterelle": {
+      "sell": 160
+    },
+    "hazelnut": {
+      "sell": 90
+    },
+    "wild_plum": {
+      "sell": 80
+    },
+    "crystal_fruit": {
+      "sell": 150
+    },
+    "holly": {
+      "sell": 80
+    },
+    "snow_mushroom": {
+      "sell": 90
+    },
+    "clam": {
+      "sell": 50
+    },
+    "coral": {
+      "sell": 80
+    },
+    "sea_urchin": {
+      "sell": 160
+    },
+    "nautilus_shell": {
+      "sell": 120
+    },
+    "rainbow_shell": {
+      "sell": 300
+    },
+    "pickles_parsnip": {
+      "sell": 120
+    },
+    "juice_parsnip": {
+      "sell": 137
+    },
+    "pickles_potato": {
+      "sell": 210
+    },
+    "juice_potato": {
+      "sell": 250
+    },
+    "pickles_cauliflower": {
+      "sell": 400
+    },
+    "juice_cauliflower": {
+      "sell": 487
+    },
+    "pickles_green_bean": {
+      "sell": 130
+    },
+    "juice_green_bean": {
+      "sell": 150
+    },
+    "jam_melon": {
+      "sell": 550
+    },
+    "wine_melon": {
+      "sell": 880
+    },
+    "jam_tomato": {
+      "sell": 170
+    },
+    "wine_tomato": {
+      "sell": 272
+    },
+    "jam_blueberry": {
+      "sell": 150
+    },
+    "wine_blueberry": {
+      "sell": 240
+    },
+    "pickles_pepper": {
+      "sell": 130
+    },
+    "juice_pepper": {
+      "sell": 150
+    },
+    "pickles_pumpkin": {
+      "sell": 690
+    },
+    "juice_pumpkin": {
+      "sell": 850
+    },
+    "pickles_corn": {
+      "sell": 150
+    },
+    "juice_corn": {
+      "sell": 175
+    },
+    "jam_cranberry": {
+      "sell": 200
+    },
+    "wine_cranberry": {
+      "sell": 320
+    },
+    "pickles_eggplant": {
+      "sell": 170
+    },
+    "juice_eggplant": {
+      "sell": 200
+    },
+    "pickles_winter_root": {
+      "sell": 190
+    },
+    "juice_winter_root": {
+      "sell": 225
+    },
+    "pickles_snow_yam": {
+      "sell": 290
+    },
+    "juice_snow_yam": {
+      "sell": 350
+    },
+    "pickles_crocus": {
+      "sell": 230
+    },
+    "juice_crocus": {
+      "sell": 275
+    },
+    "jam_frost_melon": {
+      "sell": 650
+    },
+    "wine_frost_melon": {
+      "sell": 1040
+    },
+    "jam_strawberry": {
+      "sell": 290
+    },
+    "wine_strawberry": {
+      "sell": 464
+    },
+    "jam_starfruit": {
+      "sell": 1090
+    },
+    "wine_starfruit": {
+      "sell": 1744
+    },
+    "jam_grape": {
+      "sell": 240
+    },
+    "wine_grape": {
+      "sell": 384
+    },
+    "jam_ice_berry": {
+      "sell": 350
+    },
+    "wine_ice_berry": {
+      "sell": 560
+    },
+    "jam_spice_berry": {
+      "sell": 210
+    },
+    "wine_spice_berry": {
+      "sell": 336
+    },
+    "jam_wild_grape": {
+      "sell": 210
+    },
+    "wine_wild_grape": {
+      "sell": 336
+    },
+    "jam_blackberry": {
+      "sell": 100
+    },
+    "wine_blackberry": {
+      "sell": 160
+    },
+    "jam_wild_plum": {
+      "sell": 210
+    },
+    "wine_wild_plum": {
+      "sell": 336
+    },
+    "jam_crystal_fruit": {
+      "sell": 350
+    },
+    "wine_crystal_fruit": {
+      "sell": 560
+    },
+    "pickles_wild_leek": {
+      "sell": 170
+    },
+    "pickles_morel": {
+      "sell": 350
+    },
+    "pickles_chanterelle": {
+      "sell": 370
+    },
+    "pickles_snow_mushroom": {
+      "sell": 230
+    },
+    "cheese_wheel": {
+      "sell": 230
+    },
+    "goat_cheese_wheel": {
+      "sell": 340
+    },
+    "mayonnaise": {
+      "sell": 130
+    },
+    "duck_mayonnaise": {
+      "sell": 190
+    },
+    "honey": {
+      "sell": 120
+    },
+    "wildflower_honey": {
+      "sell": 180
+    },
+    "mead": {
+      "sell": 300
+    },
+    "machine_preserves_jar": {
+      "sell": 0
+    },
+    "machine_keg": {
+      "sell": 0
+    },
+    "machine_cheese_press": {
+      "sell": 0
+    },
+    "machine_mayo_machine": {
+      "sell": 0
+    },
+    "machine_bee_house": {
+      "sell": 0
+    },
+    "fertilizer": {
+      "sell": 0
+    },
+    "quality_fertilizer": {
+      "sell": 0
+    },
+    "golden_egg": {
+      "sell": 350
+    },
+    "twin_locket": {
+      "sell": 500
+    },
+    "apple": {
+      "sell": 25
+    },
+    "persimmon": {
+      "sell": 30
+    }
+  },
+  "cooking": {
+    "fried_egg": {
+      "sell": 70
+    },
+    "milk_tea": {
+      "sell": 60
+    },
+    "veg_stew": {
+      "sell": 130
+    },
+    "fish_dinner": {
+      "sell": 190
+    },
+    "pumpkin_soup": {
+      "sell": 260
+    },
+    "fruit_salad": {
+      "sell": 150
+    },
+    "roast_meat": {
+      "sell": 180
+    },
+    "cheese": {
+      "sell": 120
+    },
+    "veggie_omelette": {
+      "sell": 140
+    },
+    "corn_soup": {
+      "sell": 175
+    },
+    "steak_plate": {
+      "sell": 240
+    },
+    "pumpkin_pie": {
+      "sell": 320
+    },
+    "egg_custard": {
+      "sell": 175
+    },
+    "goat_cheese": {
+      "sell": 200
+    },
+    "spicy_curry": {
+      "sell": 185
+    },
+    "lucky_dumplings": {
+      "sell": 230
+    },
+    "miners_pie": {
+      "sell": 250
+    },
+    "sushi_roll": {
+      "sell": 110
+    },
+    "farmers_lunch": {
+      "sell": 120
+    },
+    "hero_stew": {
+      "sell": 300
+    },
+    "yam_porridge": {
+      "sell": 220
+    },
+    "honey_tea": {
+      "sell": 240
+    },
+    "wild_salad": {
+      "sell": 150
+    },
+    "berry_tart": {
+      "sell": 210
+    },
+    "hazelnut_cookies": {
+      "sell": 260
+    },
+    "mushroom_soup": {
+      "sell": 300
+    }
+  },
+  "fish": {
+    "carp": 30,
+    "bluegill": 45,
+    "sunfish": 50,
+    "perch": 55,
+    "bass": 95,
+    "salmon": 120,
+    "pike": 140,
+    "catfish": 210,
+    "sturgeon": 340,
+    "rainbow_trout": 260,
+    "crimson_bass": 1500,
+    "glacier_pike": 1800,
+    "the_legend": 2800,
+    "void_eel": 2200,
+    "phantom_carp": 2600,
+    "unseeing_maw": 3200,
+    "anchovy": 30,
+    "sardine": 40,
+    "herring": 40,
+    "mackerel": 50,
+    "tuna": 110,
+    "cod": 115,
+    "red_snapper": 130,
+    "pufferfish": 220,
+    "eel": 280,
+    "halibut": 300,
+    "swordfish": 360,
+    "coelacanth": 2400,
+    "golden_swordfish": 1700,
+    "abyssal_tuna": 1900,
+    "kraken_spawn": 2600,
+    "maelstrom_ray": 3000,
+    "the_leviathan": 4200
+  },
+  "animal_produce": {
+    "egg": 50,
+    "duck_egg": 70,
+    "wool": 80,
+    "milk": 90,
+    "goat_milk": 130
+  },
+  "machines": {
+    "machine_preserves_jar": {
+      "price": 450
+    },
+    "machine_keg": {
+      "price": 700
+    },
+    "machine_cheese_press": {
+      "price": 800
+    },
+    "machine_mayo_machine": {
+      "price": 600
+    },
+    "machine_bee_house": {
+      "price": 700
+    }
+  },
+  "supplies": {
+    "fertilizer": {
+      "price": 40
+    },
+    "quality_fertilizer": {
+      "price": 90
+    }
+  }
+}

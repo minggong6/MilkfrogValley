@@ -14,6 +14,8 @@ ANIMALS = {
 }
 # the sprite shape each animal uses (defaults to its own kind in critters._FARM)
 PRODUCE_SELL = {"egg": 50, "duck_egg": 70, "wool": 80, "milk": 90, "goat_milk": 130}
+from . import config_loader as _cfg      # noqa: E402
+_cfg.apply_sell_flat(PRODUCE_SELL, "animal_produce")
 
 # affection: friend points 0..250 -> 0..5 hearts. Petting once a day is the main
 # way to raise it; happy animals sometimes give a "large" (double) produce.

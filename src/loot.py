@@ -50,6 +50,9 @@ MATERIALS = {
     "mega_bomb":       {"label": "Mega Bomb",       "sell": 110,  "color": (206, 72, 72),   "cat": "bomb"},
     "rope_ladder":     {"label": "Rope Ladder",     "sell": 60,   "color": (186, 150, 100), "cat": "tool"},
 }
+# config/goods.json -> "loot" may retune sell prices here
+from . import config_loader as _cfg      # noqa: E402
+_cfg.apply_sell_dict(MATERIALS, "loot")
 
 # the gems in collection order (achievements "all gems", journal)
 GEMS = ["amethyst", "ruby", "emerald", "diamond", "prismatic_shard"]

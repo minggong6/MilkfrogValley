@@ -1,0 +1,237 @@
+"""Economy domain checks (member 2): pricing, the payout chain, buying and selling.
+
+run(g, check, H) is called by tools/smoke_test.py. These checks pin the rules in
+``src/economy.py`` -- the registry is the only price source, skill multiplies
+before the hot bonus, "Sell all" keeps keepsakes, and a sale can never produce
+gold from an empty or unsellable stack.
+"""
+from src import economy
+from src import animals, cooking, loot
+from src.crops import CROPS
+from src.fishing import FISH
+from src.inventory import Inventory
+
+
+class _Skills:
+    """Just enough of progress.Skills for the payout chain."""
+
+    def __init__(self, mult=1.0):
+        self.crop_value_mult = mult
+
+
+class _Player:
+    def __init__(self, mult=1.0):
+        self.name = "Tester"
+        self.skills = _Skills(mult)
+        self.inv = Inventory()
+        for item in list(self.inv.items):          # drop the starter parsnip seeds
+            self.inv.remove(item, self.inv.count(item))
+
+
+def run(g, check, H):
+    def prices_come_from_registries():
+        """economy.price_of must agree with every registry, and know nothing else."""
+        checked = 0
+        for name, d in CROPS.items():
+            assert economy.price_of(name) == d["sell"], f"crop price drift: {name}"
+            checked += 1
+        for fid, v in FISH.items():
+            assert economy.price_of(fid) == v, f"fish price drift: {fid}"
+            checked += 1
+        for mid, m in loot.MATERIALS.items():
+            assert economy.price_of(mid) == m["sell"], f"material price drift: {mid}"
+            checked += 1
+        for food, d in cooking.FOODS.items():
+            assert economy.price_of(food) == d["sell"], f"food price drift: {food}"
+            checked += 1
+        for pid, v in animals.PRODUCE_SELL.items():
+            assert economy.price_of(pid) == v, f"produce price drift: {pid}"
+            checked += 1
+        for mid, v in economy.FLAT_SELL.items():
+            assert economy.price_of(mid) == v, f"flat price drift: {mid}"
+            checked += 1
+        assert economy.price_of("not_a_real_item") == 0, "unknown ids must be worthless"
+        assert economy.price_of("seed:parsnip") == 0, "seeds are not sellable goods"
+        return f"{checked} registry prices agree, unknown id -> 0"
+    check("economy: price_of mirrors the registries (single source of truth)",
+          prices_come_from_registries)
+
+    def skill_before_hot():
+        """Payout order is fixed: crop skill first, then today's hot +50%."""
+        p = _Player(mult=1.13)
+        saved = economy.HOT.get("item")
+        try:
+            economy.HOT["item"] = None
+            plain = economy.unit_sell_value(p, "pumpkin")
+            base = CROPS["pumpkin"]["sell"]
+            assert plain == int(base * 1.13), ("skill bonus missing", plain)
+
+            economy.HOT["item"] = "pumpkin"
+            hot = economy.unit_sell_value(p, "pumpkin")
+            want = int(int(base * 1.13) * economy.HOT_MULT)
+            swapped = int(int(base * economy.HOT_MULT) * 1.13)
+            assert hot == want, (f"order changed: {hot} != {want}")
+
+            # non-crops get only the hot bonus (no skill term)
+            economy.HOT["item"] = "gold_ore"
+            assert economy.unit_sell_value(p, "gold_ore") == int(300 * economy.HOT_MULT)
+        finally:
+            economy.HOT["item"] = saved
+        return (f"pumpkin {base}g -> skill {plain}g -> hot {hot}g "
+                f"(swapped order would pay {swapped}g)")
+    check("economy: crop skill applies before the hot-item bonus", skill_before_hot)
+
+    def empty_and_unsellable_sell_nothing():
+        """A sale can never mint gold: empty stack, zero price, or absurd qty."""
+        p = _Player()
+        p.inv.add("parsnip", 2)
+        earned, gold, sold = economy.sell(p, "parsnip", 99, 100)     # clamp to 2
+        assert (earned, sold) == (2 * CROPS["parsnip"]["sell"], 2), (earned, sold)
+        assert p.inv.count("parsnip") == 0, "stack not emptied"
+        assert gold == 100 + earned
+        earned2, gold2, sold2 = economy.sell(p, "parsnip", 1, gold)   # nothing left
+        assert (earned2, sold2, gold2) == (0, 0, gold), "sold from an empty stack"
+        p.inv.add("seed:parsnip", 3)
+        earned3, gold3, sold3 = economy.sell(p, "seed:parsnip", 3, gold2)
+        assert (earned3, sold3, gold3) == (0, 0, gold2) and p.inv.count("seed:parsnip") == 3
+        return "clamped to the stack, empty/zero-price sales pay 0 and keep the item"
+    check("economy: a sale cannot pay for what you do not have", empty_and_unsellable_sell_nothing)
+
+    def affordable_clamps():
+        """Buying: gold-capped, at least 1 unit, exact balance buys exactly want."""
+        assert economy.affordable(0, 20, 1) == (1, 20), "broke shopper must still try 1"
+        assert economy.affordable(19, 20, 5) == (1, 20), "under one unit"
+        assert economy.affordable(100, 20, 5) == (5, 20), "exact balance"
+        assert economy.affordable(99, 20, 5) == (4, 20), "floor to 4 units"
+        assert economy.affordable(10_000, 20, 5) == (5, 20), "want caps the count"
+        assert economy.affordable(100, 0, 3) == (3, 0), "free item keeps the wish"
+        return "0/19/99/100/10000 gold x price 20: 1/1/4/5/5 units"
+    check("economy: affordable() clamps purchases to gold and to the wish",
+          affordable_clamps)
+
+    def sell_all_whitelist():
+        """'Sell all' sweeps produce and loot, never seeds, meals or keepsakes."""
+        assert economy.bulk_sellable("parsnip")
+        assert economy.bulk_sellable("gold_ore")
+        assert not economy.bulk_sellable("seed:parsnip"), "seeds must stay"
+        assert not economy.bulk_sellable("fried_egg"), "meals are buffs, keep them"
+        kept = [i for i in ("ancient_relic", "bomb", "rope_ladder", "fertilizer")
+                if economy.bulk_sellable(i)]
+        assert not kept, f"keepsakes would be swept up: {kept}"
+        return "crops/ore sold; seeds, meals, relics, bombs, tools, fertilizer kept"
+    check("economy: sell-all whitelist keeps seeds, meals and keepsakes",
+          sell_all_whitelist)
+
+    def bulk_plan_settles():
+        """The plan is side-effect free; settling removes the stacks and pays out."""
+        p = _Player()
+        for item, qty in (("parsnip", 3), ("gold_ore", 2), ("seed:parsnip", 4),
+                          ("ancient_relic", 1)):
+            p.inv.add(item, qty)
+        before = dict(p.inv.items)
+        rows, keptcount = economy.bulk_sale_plan(p)
+        assert dict(p.inv.items) == before, "planning must not mutate the bag"
+        got, gold, hot = economy.settle_bulk_sale(p, rows, 0)
+        assert set(r[0] for r in rows) == {"parsnip", "gold_ore"}, rows
+        assert got == gold > 0, (got, gold)
+        assert p.inv.count("parsnip") == 0 and p.inv.count("gold_ore") == 0
+        assert p.inv.count("seed:parsnip") == 4 and p.inv.count("ancient_relic") == 1
+        assert keptcount == 1, f"keepsake hint count off ({keptcount})"
+        # the hotbar self-heals even though two ids vanished
+        assert all(("item", i) not in p.inv.hotbar_order
+                   for i in ("parsnip", "gold_ore")), "stale hotbar entries"
+        return f"plan kept the bag intact; settle paid {got}g, kept relic + seeds"
+    check("economy: bulk sale plan is dry, settling pays and prunes the bag",
+          bulk_plan_settles)
+
+    def hot_item_is_stable():
+        """Today's hot item is deterministic per date (save/load must not reroll)."""
+        a = economy.daily_hot_item("Fall", 14, 2)
+        b = economy.daily_hot_item("Fall", 14, 2)
+        assert a == b, ("hot item is not deterministic", a, b)
+        picks = {economy.daily_hot_item("Fall", d, 2) for d in range(1, 29)}
+        assert len(picks) > 1, "hot item never changes"
+        for name in picks:
+            if name is None:
+                continue
+            is_season_crop = name in CROPS and CROPS[name]["season"] == "Fall"
+            is_fish = name in FISH and 0 < FISH[name] <= 160
+            is_good = loot.MATERIALS.get(name, {}).get("cat") == "artisan"
+            assert is_season_crop or is_fish or is_good, \
+                f"{name} is not a legal hot item"
+        return f"{len(picks)} distinct hot items over 28 Fall days"
+    check("economy: daily hot item is deterministic per date", hot_item_is_stable)
+
+    def shop_sells_through_economy():
+        """Live game: ShopMixin._sell_items pays the economy price and empties the bag."""
+        p = g.players[0]
+        for item in list(p.inv.items):
+            p.inv.remove(item, p.inv.count(item))
+        p.inv.add("melon", 2)
+        saved_hot = economy.HOT.get("item")
+        try:
+            economy.HOT["item"] = None
+            g.gold = 0
+            got = g._sell_items(p, "melon", 5)               # ask for 5, own 2
+            want = 2 * economy.unit_sell_value(p, "melon")
+            assert got == want == g.gold, (got, want, g.gold)
+            assert p.inv.count("melon") == 0
+            assert ("item", "melon") not in p.inv.hotbar_order
+        finally:
+            economy.HOT["item"] = saved_hot
+        return f"sold 2 melons for {got}g, bag pruned"
+    check("economy: the shop pays through economy and prunes the hotbar",
+          shop_sells_through_economy)
+
+    def config_overlay_bites():
+        """config/*.json overlays reach price_of, and bad input changes nothing."""
+        from src import config_loader
+        saved = dict(CROPS["parsnip"])
+        try:
+            changed = config_loader.apply_crops(
+                CROPS, data={"parsnip": {"sell": 999, "grow": 4}})
+            assert changed == ["parsnip"], changed
+            assert economy.price_of("parsnip") == 999, economy.price_of("parsnip")
+            # junk must be ignored rather than crash or corrupt the table
+            assert config_loader.apply_crops(
+                CROPS, data={"parsnip": {"sell": "abc"}, "ghost_crop": {"sell": 1},
+                             "parsnip2": {}}) == []
+            assert economy.price_of("parsnip") == 999
+            assert config_loader.apply_sell_dict(loot.MATERIALS, "loot",
+                                                 data={"loot": {"ghost": {"sell": 5}}}) == []
+        finally:
+            CROPS["parsnip"].clear()
+            CROPS["parsnip"].update(saved)
+        assert economy.price_of("parsnip") == saved["sell"]
+        return f"parsnip {saved['sell']}g -> 999g -> {economy.price_of('parsnip')}g"
+    check("economy: config/crops.json overlay reaches price_of and is revertible",
+          config_overlay_bites)
+
+    def config_schema_ok():
+        """The shipped config files only touch ids/fields the code really has."""
+        import json
+        import os
+        from src import config_loader
+        from src.systems import artisan_system as artisan
+        cdir = config_loader.CONFIG_DIR
+        crops_data = config_loader._read("crops.json")
+        for cid, fields in crops_data.items():
+            assert cid in CROPS, f"crops.json: unknown crop {cid}"
+            for key in fields:
+                assert key in CROPS[cid], f"crops.json: {cid} has no field {key}"
+        goods = config_loader._read("goods.json")
+        tables = {"loot": loot.MATERIALS, "cooking": cooking.FOODS,
+                  "fish": FISH, "animal_produce": animals.PRODUCE_SELL,
+                  "machines": artisan.MACHINES, "supplies": artisan.SUPPLIES}
+        for section, ids in goods.items():
+            if section.startswith("_"):
+                continue
+            assert section in tables, f"goods.json: unknown section {section}"
+            for item_id in ids:
+                assert item_id in tables[section], \
+                    f"goods.json: unknown {section} id {item_id}"
+        files = [f for f in os.listdir(cdir) if f.endswith(".json")] if os.path.isdir(cdir) else []
+        return f"{len(crops_data)} crops / {len(goods)} sections valid in {files}"
+    check("economy: shipped config/*.json is schema-valid", config_schema_ok)
+
+    return "economy domain ok"

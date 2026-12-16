@@ -71,6 +71,10 @@ FISH_DATA = {
     "the_leviathan": ("The Leviathan",  4200, "leviathan", 5),
 }
 
+# config/goods.json -> "fish" may retune prices (FISH is derived below)
+from . import config_loader as _cfg      # noqa: E402
+_cfg.apply_fish(FISH_DATA)
+
 # backwards-compatible {id: sell_value} map used by selling / NPC gifts / icons
 FISH = {k: v[1] for k, v in FISH_DATA.items()}
 

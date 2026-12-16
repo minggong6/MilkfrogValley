@@ -36,6 +36,11 @@ CROPS = {
     "ice_berry":   {"season": "Winter", "grow": 9,  "sell": 150, "seed": 170, "regrow": 4, "color": (170, 214, 250), "premium": True},
 }
 
+# config/crops.json may retune any field above (optional designer knob); a
+# missing or broken file leaves the values exactly as written here.
+from . import config_loader as _cfg      # noqa: E402  (imports nothing back)
+_cfg.apply_crops(CROPS)
+
 # crops that count as FRUIT for artisan goods (jam / wine); everything else is a
 # vegetable (pickles / juice)
 FRUITS = {"melon", "tomato", "blueberry", "cranberry", "frost_melon",
