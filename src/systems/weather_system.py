@@ -11,8 +11,8 @@ Rules: no ``__init__``; initialise state in an ``_on_reset_*`` hook.
   ``_roll_weather()`` which promotes it to today and rolls the next one.
 * Visuals (outdoor areas only): storm = heavy slanted rain + lightning flashes +
   thunder; fog = soft drifting bands that clear by noon; windy = petals/leaves
-  blowing across the screen; rain/storm also get little ground splashes.
-  Plain rain/snow streaks stay in render_system._draw_weather (UI domain).
+  blowing across the screen. rain_fx paints rain in separate ground, back
+  and front passes; snow stays in render_system._draw_weather.
 * ``weather_icon(kind, size)`` -- cached forecast icon, shared with the day report.
 """
 import math
@@ -21,7 +21,7 @@ import random
 import pygame
 
 from ..settings import SCREEN_W, SCREEN_H, SEASONS, DAYS_PER_SEASON
-from .. import weather, lighting
+from .. import lighting, rain_fx, weather
 
 OUTDOOR = ("farm", "town", "forest", "beach", "meadow")
 _SOFT_AREAS = ("farm", "home", "coop")      # share the farm theme (audio.tracks)
@@ -198,7 +198,7 @@ class WeatherMixin:
     def _on_reset_weather(self):
         self.weather_tomorrow = weather.pick(self._season_after(1))
         self._wx = {"flash": 0.0, "next_flash": random.uniform(4.0, 9.0),
-                    "thunder": -1.0, "splash": 0.0, "wind": 0.0, "gust": [],
+                    "thunder": -1.0, "wind": 0.0, "gust": [],
                     "double": False}
 
     def _season_after(self, days=1):
@@ -317,16 +317,9 @@ class WeatherMixin:
                 if wx["thunder"] <= 0:
                     wx["thunder"] = -1.0
                     self.audio.play("thunder")
-                    self.add_shake(2.5)
-        if w in (weather.RAIN, weather.STORM):
-            f = getattr(self.parts, "rain_splash", None)
-            if f:
-                wx["splash"] -= dt
-                rate = 0.03 if w == weather.STORM else 0.07
-                while wx["splash"] <= 0:
-                    wx["splash"] += rate
-                    f(cam.x + random.uniform(0, SCREEN_W), cam.y + random.uniform(40, SCREEN_H))
-        elif w == weather.WINDY:
+                    if not getattr(self, "reduce_motion", False):
+                        self.add_shake(2.5)
+        if w == weather.WINDY:
             f = getattr(self.parts, "petal", None)
             cols = _WIND_COLS.get(self.time.season, _WIND_COLS["Spring"])
             here = (self.world.current, w)
@@ -376,18 +369,8 @@ class WeatherMixin:
             rb.set_alpha(int(255 * ra * (0.85 + 0.15 * math.sin(at * 0.8))))
             scr.blit(rb, (int(SCREEN_W / 2 - rb.get_width() / 2 - self.cam.x * 0.04 % 60), 70))
         if w == weather.STORM:
-            # three depth layers of steep, long streaks (heavier than rain)
-            for cnt, spd, length, col, wd, slant in (
-                    (90, 900, 16, (120, 144, 186), 1, 7),
-                    (66, 1350, 24, (160, 182, 220), 2, 10),
-                    (28, 1800, 34, (206, 220, 244), 2, 13)):
-                t = int(at * spd)
-                for i in range(cnt):
-                    x = (i * 61 + t // 3) % (SCREEN_W + 60) - 30
-                    y = (i * 43 + t) % (SCREEN_H + 40) - 20
-                    pygame.draw.line(scr, col, (x, y), (x - slant, y + length), wd)
             bolt = self._wx.get("bolt")
-            if bolt and self._wx.get("flash", 0.0) > 0.45:
+            if bolt and self._wx.get("flash", 0.0) > 0.45 and not getattr(self, "reduce_motion", False):
                 # a jagged bolt in the sky (under the HUD): violet glow + bright core
                 for pts, bw in bolt:
                     pygame.draw.lines(scr, (150, 140, 235), False, pts, bw + 4)
@@ -414,11 +397,36 @@ class WeatherMixin:
             for s in self._wx.get("gust", ()):
                 scr.blit(gs, (int(s[0]), int(s[1])))
 
+    def _draw_rain_ground(self):
+        if not weather.waters(self.weather) or not self._outdoors():
+            return
+        kind, quiet = self.weather == weather.STORM, getattr(self, "reduce_motion", False)
+        # Weather ambience still moves behind a shop even while the farm clock
+        # and simulation are paused. Both render passes use the same instant.
+        at = self._rain_frame = pygame.time.get_ticks() / 1000.
+        rain_fx.ground(self.screen, self.world.area, self.cam, at, storm=kind, quiet=quiet)
+        rain_fx.streaks(self.screen, at, self.cam, storm=kind, quiet=quiet,
+                        dark=self._rain_is_dark())
+
+    def _rain_is_dark(self):
+        return not 6*60 <= self.time.minutes < 18*60
+
+    def _draw_sky_precipitation(self):
+        if not self._outdoors() or not weather.waters(self.weather):
+            return
+        safe = ([r.inflate(10, 10) for r in self._player_screen_rects()]
+                + list(getattr(self, "_prompt_rects_last", ()))
+                + list(self.hud_reserved()))
+        rain_fx.streaks(self.screen, self._rain_frame, self.cam,
+                        storm=self.weather == weather.STORM, dark=self._rain_is_dark(),
+                        foreground=True, quiet=getattr(self, "reduce_motion", False), safe=safe)
+
     def _draw_sky_weather(self):
         """Lightning flash: after lighting so it brightens even the night, but
         under the HUD so the cards don't wash out."""
         f = self._wx.get("flash", 0.0) if hasattr(self, "_wx") else 0.0
-        if f <= 0.02 or not self._outdoors() or self.state not in ("play", "sleep"):
+        if (f <= 0.02 or getattr(self, "reduce_motion", False) or not self._outdoors()
+                or self.state not in ("play", "sleep")):
             return
         fl = _fill("flash", (236, 240, 255, 255))
         fl.set_alpha(int(130 * f))

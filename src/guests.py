@@ -9,7 +9,7 @@ import pygame as pg
 from .character_images import sprite, portrait, reaction, shadow
 from .settings import MAX_ENERGY, TILE
 from .ui.conversation import CHOICES as BUTTONS, CLOSE, NEXT as OK, postcard
-from .wood import INK, font, panel, text
+from .talk_focus import draw_plate, prompts, target_for
 
 GUESTS = json.loads((Path(__file__).resolve().parents[1] / "data/npcs.json").read_text(encoding="utf8"))
 THINK_SECONDS = 2.0
@@ -69,19 +69,11 @@ class GuestMixin:
                 break
 
     def try_guest(self, idx=0, facing=False):
-        p = self.players[idx]
-        pos = p.target_tile()
-        nearby = None
-        for key,gx,gy in self._guest_positions():
-            if (gx,gy) == pos:
-                self.start_guest(key,idx)
-                return True
-            if not facing and math.hypot(p.x/TILE-gx-.5,p.y/TILE-gy-.5) < 1.38:
-                nearby = key
-        if nearby:
-            self.start_guest(nearby,idx)
-            return True
-        return False
+        key = target_for(self, idx, "guest", shortcut=not facing)
+        if not key:
+            return False
+        self.start_guest(key, idx)
+        return True
 
     def _on_keydown_01_guests(self,key):
         return key == pg.K_e and self.try_guest()
@@ -262,6 +254,7 @@ class GuestMixin:
                 self._answer_guest()
 
     def _draw_world_guests(self):
+        labels = prompts(self)
         for key,gx,gy in self._guest_positions():
             x = round((gx+.5)*TILE-self.cam.x)
             y = round((gy+.8)*TILE-self.cam.y)
@@ -278,13 +271,9 @@ class GuestMixin:
                 x += round(math.sin(t * 24) * 2)
             self.screen.blit(image,image.get_rect(midbottom=(x,y)))
             if self.state == "play":
-                near = any(math.hypot(p.x/TILE-gx-.5,p.y/TILE-gy-.5)<1.38 for p in self.players)
-                msg = g["name"] + ("  · 搭话" if near else "")
-                r = pg.Rect(0,0,font(16).size(msg)[0]+26,34)
-                r.midbottom = (x, y - max(73, image.get_height()+4))
-                r.clamp_ip(self.screen.get_rect())
-                panel(self.screen,r,"active" if near else "paper")
-                text(self.screen,msg,r.center,16,INK,"center")
+                talk = labels.get(("guest", key))
+                anchor = round((gx+.5)*TILE-self.cam.x), round((gy+.8)*TILE-self.cam.y)-80
+                draw_plate(self.screen, g["name"], anchor, talk)
 
     def _state_draw_guest(self):
         if self._guest_key is None:

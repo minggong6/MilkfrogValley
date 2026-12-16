@@ -27,8 +27,8 @@ from ..world import (GRASS, GRASS2, PATH, DIRT, SAND, SAND2, TILE_COLORS, WATER,
 # outdoor walkable ground that turns snowy in winter
 _SNOW_GROUND = (GRASS, GRASS2, PATH, DIRT, SAND, SAND2)
 _SNOW_AREAS = (AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH)
-# rain/snow overlay areas (the meadow turns its own tiles to SNOW in winter, so
-# it is NOT in _SNOW_AREAS)
+# Snow overlay areas (the meadow turns its own tiles to SNOW in winter, so
+# it is NOT in _SNOW_AREAS).
 _WEATHER_AREAS = (AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH, AREA_MEADOW)
 # subtle biome hue blended into mine boulders so they match the floor
 # (fallback only -- world.BIOME_STYLE[biome]["rock_tint"] wins when present)
@@ -696,6 +696,8 @@ class RenderMixin:
             if not (x0 <= gx < x1 and y0 <= gy < y1):
                 continue
             scr.blit(wet_t if key in watered else dry_t, (gx * TILE - fx, gy * TILE - fy))
+        if weather.waters(self.weather):
+            self._draw_rain_ground()
         # TALL world objects (buildings / tall props / boulders / trees) are no
         # longer blitted here -- they're queued with a baseline key and merged
         # into draw_entities' y-sort, so an actor standing BEHIND one is
@@ -1086,16 +1088,7 @@ class RenderMixin:
             return
         scr = self.screen
         at = self.anim_t
-        if self.weather == weather.RAIN:
-            # two depth layers of slanted streaks -> denser, with a sense of depth
-            for cnt, spd, length, col, wd in ((58, 720, 13, (148, 178, 220), 1),
-                                              (38, 1120, 20, (188, 208, 238), 2)):
-                t = int(at * spd)
-                for i in range(cnt):
-                    x = (i * 53 + t) % (SCREEN_W + 40) - 20
-                    y = (i * 37 + t) % SCREEN_H
-                    pygame.draw.line(scr, col, (x, y), (x - 5, y + length), wd)
-        elif self.weather == weather.SNOW:
+        if self.weather == weather.SNOW:
             # two layers: far small fast flakes + near big slow drifting flakes
             for cnt, spd, swing, base_r, col in ((80, 64, 12, 2, (236, 242, 250)),
                                                  (46, 38, 22, 3, (255, 255, 255))):

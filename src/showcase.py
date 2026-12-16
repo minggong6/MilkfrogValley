@@ -185,6 +185,9 @@ class ShowcaseMixin:
             if not self.pet_dog():
                 self.ui.log("等奶狗跑近一些，再按 F 摸摸它。")
         elif key == pg.K_e:
+            from .talk_focus import quick_key_free
+            if not quick_key_free(self):
+                return False
             p = self.players[0]
             a = self.world.area
             gx, gy = int(p.x // TILE), int(p.y // TILE)
@@ -194,7 +197,7 @@ class ShowcaseMixin:
                         abs(gx-a.bed[0]) <= 1 and abs(gy-a.bed[1]) <= 1):
                     self.request_sleep(0)
                     return True
-            if self._interact_early_03_village(0, p):
+            if self._interact_early_03_village(0, p, shortcut=True):
                 return True
             by_npc = any(abs(npc.x-p.x) < TILE*1.1 and abs(npc.y-p.y) < TILE*1.1
                          for npc in self.npcs)

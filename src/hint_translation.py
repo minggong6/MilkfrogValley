@@ -78,6 +78,42 @@ _TEXT = {
 }
 
 
+# Catalogued achievement names are display labels, not save keys or LAN IDs.
+_ACHIEVEMENTS = {
+    "first_harvest": "初次丰收", "harvest_50": "茁壮成长", "harvest_250": "丰收大师",
+    "first_fish": "初次垂钓", "fish_25": "钓鱼好手", "legendary_fish": "深水传说",
+    "depth_10": "初探矿洞", "depth_20": "深渊行者", "depth_30": "失落王国",
+    "boss_slime_king": "击败史莱姆王", "boss_rock_titan": "击倒岩石巨人",
+    "boss_void_overlord": "征服虚空", "boss_abyss_wyrm": "深渊猎龙人",
+    "boss_ruin_colossus": "击破遗迹巨像", "kills_100": "怪物猎人",
+    "first_gem": "晶光闪闪", "all_gems": "宝石收藏家", "first_bomb": "爆破行家",
+    "master_smith": "铸造大师", "cooked_5": "家庭大厨", "friend_5": "好朋友",
+    "friend_10": "挚友", "partner_gifts": "心意相赠", "emotes_20": "表情达人",
+    "first_artisan": "初露手艺", "artisan_50": "农场工坊",
+    "first_bundle": "齐心重建", "valley_restored": "山谷焕新",
+    "festival_won": "节日冠军", "festival_all": "节日之星",
+    "mist_run": "走进迷雾", "mist_tower": "钟楼守望者",
+    "mist_zombies": "清扫僵尸", "boss_bell_keeper": "让钟声停下",
+    "gold_1k": "攒些零花", "gold_10k": "生意兴隆", "gold_100k": "农场大亨",
+}
+
+
+@lru_cache(maxsize=1)
+def _achievement_titles():
+    from .progress import ACH
+
+    return {data["title"]: _ACHIEVEMENTS[key] for key, data in ACH.items()
+            if key in _ACHIEVEMENTS}
+
+
+def _achievement_reward(match):
+    title = _achievement_titles().get(match[2])
+    if not title:
+        return None
+    lead = "解锁成就：" if match[1] else ""
+    return f"{lead}{title}（+{match[3]} 金币）"
+
+
 def _item(label):
     from .local_text import item_name
 
@@ -178,6 +214,7 @@ _DYNAMIC = tuple((re.compile(pattern), render) for pattern, render in (
      lambda m: f"补记了 {m[1]} 项以往成就，可在日志查看。"),
     (r"(\d+) achievements? from earlier play recorded in the Journal \(no reward\)\.",
      lambda m: f"日志已补记 {m[1]} 项以往成就，不重复发放奖励。"),
+    (r"(Achievement unlocked! )?(.+?) {1,2}\(\+(\d+)g\)", _achievement_reward),
     (r"Your artisan machines finished (\d+) batch(?:es)? overnight!",
      lambda m: f"加工机器昨夜完成了 {m[1]} 批产品。"),
     (r"Placed a (.+?)\. Face it and press Action holding (.+?)\.", _placed_machine),

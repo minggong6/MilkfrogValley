@@ -26,6 +26,9 @@ def _surface_tests():
         "1 achievement from earlier play recorded in the Journal (no reward).":
             "日志已补记 1 项以往成就，不重复发放奖励。",
         "Your artisan machines finished 23 batches overnight!": "加工机器昨夜完成了 23 批产品。",
+        "Artisan  (+100g)": "初露手艺（+100 金币）",
+        "Achievement unlocked! Artisan (+100g)": "解锁成就：初露手艺（+100 金币）",
+        "Untitled story  (+100g)": "Untitled story  (+100g)",
         "Honey tomorrow": "蜂蜜 · 明天可取",
         "Melon Wine in 2 days": "甜瓜酒 · 2 天后可取",
         "Cheese Wheel in 3h 09m": "圆奶酪 · 3 小时 9 分钟后可取",
@@ -53,7 +56,14 @@ def _surface_tests():
         ui.log(raw)
         assert ui.messages[-1][0] == raw
         assert _pixels(ui._msg_surf(raw, 360)) == _pixels(ui._msg_surf(zh, 360))
-    print(f"PASS  {len(cases)} 短提示、动态占位、字体像素和原始消息保留。")
+    from src.progress import ACH
+
+    for data in ACH.values():
+        title, gold = data["title"], data["gold"]
+        raw = f"{title}  (+{gold}g)"
+        observed = display_hint(raw)
+        assert title not in observed and f"+{gold} 金币" in observed, (raw, observed)
+    print(f"PASS  {len(cases)} 短提示、{len(ACH)} 个成就展示名、动态占位、字体像素和原始消息保留。")
 
 
 def _integration():

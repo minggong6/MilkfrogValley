@@ -9,7 +9,8 @@ from .settings import AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH, AREA_MEADOW
 from .character_images import sprite, reaction, shadow
 from .village_art import asset_key, portrait
 from .ui.conversation import CHOICES as _CHOICES, CLOSE, NEXT as _NEXT, postcard
-from .wood import CREAM, INK, panel, text
+from .wood import INK
+from .talk_focus import draw_plate, prompts, target_for
 
 
 @dataclass(frozen=True)
@@ -107,10 +108,14 @@ _HECKLES = {
 class VillagerMixin:
     def _on_reset_village(self):
         self._speaker = None
+        self._talk_focus = {}
         self.village_met = set()
         self._visits = {}
         self._encore = None
         self._encore_end = 0
+
+    def _on_area_enter_village_focus(self):
+        self._talk_focus = {}
 
     def _on_save_village(self):
         return {"village_visits": dict(self._visits)}
@@ -155,12 +160,12 @@ class VillagerMixin:
         self.state = "village"
         self.audio.play("page")
 
-    def _interact_early_03_village(self, idx, p):
-        for v,x,y in self._locals():
-            if p.target_tile() == (x,y):
-                self._start_skit(v, idx)
-                return True
-        return False
+    def _interact_early_03_village(self, idx, p, *, shortcut=False):
+        key = target_for(self, idx, "village", shortcut=shortcut)
+        if not key:
+            return False
+        self._start_skit(_BY_KEY[key], idx)
+        return True
 
     def _respond(self):
         v = self._speaker
@@ -238,6 +243,7 @@ class VillagerMixin:
     def _draw_world_village(self):
         s = self.screen
         visible = list(self._locals())
+        labels = prompts(self) if visible else {}
         audience = set()
         for player in self.players:
             if not getattr(player, "meme_name", "") or not visible:
@@ -264,19 +270,12 @@ class VillagerMixin:
             top = y - max(68, image.get_height())
             if self.state != "play":
                 continue
-            talker = next((p for p in self.players if p.target_tile()==(gx,gy)), None)
+            talk = labels.get(("village", v.key))
             nearby = any(math.hypot(p.x-(gx+.5)*TILE,p.y-(gy+.5)*TILE)<TILE*2.6 for p in self.players)
-            if talker or nearby or encore or v.area == AREA_FARM:
-                msg = _HECKLES[v.key] if encore else v.name
-                if talker and not encore:
-                    key = talker.keys["action"]
-                    info = {pg.K_SPACE:"空格",pg.K_RETURN:"回车"}.get(key,pg.key.name(key).upper())
-                    msg += "  " + ("E / " if talker is self.players[0] else "") + info + "搭话"
-                w = max(88, len(msg)*16+22)
-                r = pg.Rect(x-w//2,top-35,w,32)
-                r.clamp_ip(s.get_rect())
-                panel(s,r,"active" if encore else "dark" if talker else "paper")
-                text(s,msg,r.center,15,CREAM if talker and not encore else INK,"center")
+            if talk or nearby or encore or v.area == AREA_FARM:
+                name = _HECKLES[v.key] if encore and not talk else v.name
+                anchor = x, int((gy+.78)*TILE - self.cam.y) - 80
+                draw_plate(s, name, anchor, talk, encore)
             elif v.key not in self.village_met:
                 top -= 22
                 pg.draw.rect(s,INK,(x-4,top,8,12))

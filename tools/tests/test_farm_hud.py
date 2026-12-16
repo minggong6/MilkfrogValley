@@ -36,6 +36,7 @@ def run(g, check, H):
 
     def click(screen, rect, button=1):
         screen.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=button, pos=rect.center))
+        screen.handle_event(pg.event.Event(pg.MOUSEBUTTONUP, button=button, pos=rect.center))
 
     def trays():
         with fresh():

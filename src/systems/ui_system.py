@@ -331,7 +331,21 @@ class UIMixin:
         self._toast_rects_last = []
         self._feed_rects_last = []
         still = getattr(self, "reduce_motion", False)
-        for t in self.toasts[:3]:
+        feed = [x for x in reversed(self.ui.messages[-2:]) if x[1] > 0] if self.state == "play" else []
+
+        def draw_message(msg, ttl):
+            card = message_card(msg, min(584, view.w-16))
+            rect = lane.place(*card.get_size())
+            if rect is not None:
+                card.set_alpha(round(245 * min(1.0, ttl / .5)))
+                self.screen.blit(card, rect)
+                self._feed_rects_last.append(rect)
+
+        # A receipt for the action just taken should not disappear under a
+        # backlog of taller celebration cards. Give it a slot first.
+        if feed:
+            draw_message(*feed[0])
+        for t in reversed(self.toasts[-3:]):
             if t[6] is None:
                 t[6] = self._toast_card(t)
             card = t[6]
@@ -351,16 +365,8 @@ class UIMixin:
             if alpha > 200 and fraction > 0:
                 pygame.draw.rect(self.screen, t[3],
                                  (rect.left+62, rect.bottom-7, int((rect.w-76)*fraction), 2))
-        if self.state == "play":
-            for msg, ttl in reversed(self.ui.messages[-2:]):
-                if ttl <= 0:
-                    continue
-                card = message_card(msg, min(584, view.w-16))
-                rect = lane.place(*card.get_size())
-                if rect is not None:
-                    card.set_alpha(round(245 * min(1.0, ttl / .5)))
-                    self.screen.blit(card, rect)
-                    self._feed_rects_last.append(rect)
+        for msg, ttl in feed[1:]:
+            draw_message(msg, ttl)
 
     # ================================================================ area card + select tags
     def _on_reset_ui_card(self):
