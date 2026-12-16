@@ -24,6 +24,7 @@ from .entities import Player, Monster
 from .inventory import Inventory, TOOLS
 from .crops import Crop, CROPS, shop_seeds
 from . import fishing
+from . import farming
 from .fishing import FishingState, FISH
 from .npc import NPC
 from .ui import UI
@@ -561,33 +562,14 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
         self._save()
 
     def on_new_day(self):
-        # advance crops
-        for key, crop in list(self.world.crops.items()):
-            crop.advance_day()
-        self.world.watered.clear()
         # today's weather = yesterday's forecast (WeatherMixin pre-rolls it so the
         # TV / day report can show it); rain & storms water every tilled tile
         roll = getattr(self, "_roll_weather", None)
         self.weather = roll() if roll else weather.pick(self.time.season)
-        if weather.waters(self.weather):
-            for k in list(self.world.tilled):
-                self.world.watered.add(k)
-                if k in self.world.crops:
-                    self.world.crops[k].watered = True
-        # sprinklers water the farm each morning: basic = 4 neighbours,
-        # premium ("sprinkler2") = the full 3x3 block around it
-        _SPRINKLER_AREA = {
-            "sprinkler": ((1, 0), (-1, 0), (0, 1), (0, -1)),
-            "sprinkler2": tuple((dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
-                                if (dx, dy) != (0, 0)),
-        }
-        for (sx, sy), kind in self.world.farm_objects.items():
-            for dx, dy in _SPRINKLER_AREA.get(kind, ()):
-                k = (AREA_FARM, sx + dx, sy + dy)
-                if k in self.world.tilled:
-                    self.world.watered.add(k)
-                    if k in self.world.crops:
-                        self.world.crops[k].watered = True
+        # grow crops, reset watering, then re-water from rain + sprinklers.
+        # Order is a contract: advancing before the reset is what makes a watered
+        # day count once. See src/farming.py advance_day().
+        farming.advance_day(self.world, will_rain=weather.waters(self.weather))
         # tilled-but-empty soil slowly reverts to grass (logic owned by farm_system).
         # Guarded so Core stays green until that chat lands _revert_idle_tilled.
         if hasattr(self, "_revert_idle_tilled"):

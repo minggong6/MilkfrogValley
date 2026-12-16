@@ -20,6 +20,7 @@ from ..settings import (TILE, MAX_ENERGY, TOOL_ENERGY, AREA_FARM, AREA_TOWN,
                         AREA_BEACH)
 from ..world import GRASS, GRASS2, PATH, DIRT
 from ..crops import Crop, CROPS
+from .. import farming
 from ..progress import XP as SKILL_XP
 from .. import loot, cooking, craft, storage, festival, quests, furniture
 
@@ -592,28 +593,26 @@ class ActionsMixin:
         _sel = p.inv.selected_entry()
         _holding_pick = bool(_sel) and _sel[1] == "pickaxe"
         if crop and crop.ready_to_harvest and not _holding_pick:
-            import random as _r
-            name, remove = crop.harvest()
-            # today's fortune can bless or spoil the harvest
-            fort = self.fortune.get(idx)
-            qty, note = 1, ""
-            if fort == "lucky" and _r.random() < 0.5:
-                qty, note = 2, " Bumper crop! (x2)"
-                self._popup(tgt[0] * TILE + TILE / 2, tgt[1] * TILE, "LUCKY x2!", (255, 224, 120))
+            # odds / regrow / tile cleanup live in farming; popups + sound here.
+            # on_harvest fires BEFORE the crop is deleted (quality fertilizer
+            # looks the crop up again by tile while handling the event).
+            res = farming.harvest(
+                self.world, p.inv, area.name, tgt[0], tgt[1],
+                fortune=self.fortune.get(idx),
+                on_harvest=lambda item, qty: self.emit("harvest", p=p, item=item, qty=qty))
+            if res is None:
+                return
+            name, qty, note = res["item"], res["qty"], res["note"]
+            wx = tgt[0] * TILE + TILE / 2
+            label_y = tgt[1] * TILE
+            if res["flag"] == "lucky":
+                self._popup(wx, label_y, "LUCKY x2!", (255, 224, 120))
                 sb = getattr(self.parts, "star_burst", None)
                 if sb:
-                    sb(tgt[0] * TILE + TILE / 2, tgt[1] * TILE + TILE / 3, (255, 224, 120), n=8)
-            elif fort == "unlucky" and _r.random() < 0.25:
-                qty, note = 0, " ...but bad luck spoiled it!"
-                self._popup(tgt[0] * TILE + TILE / 2, tgt[1] * TILE, "Spoiled!", (180, 130, 210))
-            if qty:
-                p.inv.add(name, qty)
-                self.emit("harvest", p=p, item=name, qty=qty)
-            if remove:
-                del self.world.crops[key]
-                self.world.tilled.discard(key)
-            self.parts.sparkle(tgt[0] * TILE + TILE / 2, tgt[1] * TILE + TILE / 2,
-                               color=crop.data["color"])
+                    sb(wx, tgt[1] * TILE + TILE / 3, (255, 224, 120), n=8)
+            elif res["flag"] == "unlucky":
+                self._popup(wx, label_y, "Spoiled!", (180, 130, 210))
+            self.parts.sparkle(wx, tgt[1] * TILE + TILE / 2, color=res["color"])
             self.audio.play("harvest")
             self._grant_xp(p, "farming", SKILL_XP["harvest"])
             self.ui.log(f"Harvested {name}!{note}" if qty else f"The {name}{note}")
@@ -668,16 +667,16 @@ class ActionsMixin:
                 return
             if name.startswith("seed:"):
                 crop_name = name.split(":", 1)[1]
-                if key in self.world.tilled and key not in self.world.crops:
-                    if CROPS[crop_name]["season"] == self.time.season:
-                        self.world.crops[key] = Crop(crop_name)
-                        p.inv.remove(name, 1)
-                        p.trigger_item_use(name, "sow", 0.5)
-                        self.parts.dust(tgx * TILE + TILE / 2, tgy * TILE + TILE / 2, n=4)
-                        self.audio.play("plant")
-                        self.emit("crop_planted", p=p, crop=crop_name)
-                    else:
-                        self.ui.log(f"{crop_name} can't grow in {self.time.season}.")
+                status = farming.plant(self.world, self.time.season,
+                                       area.name, tgx, tgy, crop_name)
+                if status == "ok":
+                    p.inv.remove(name, 1)
+                    p.trigger_item_use(name, "sow", 0.5)
+                    self.parts.dust(tgx * TILE + TILE / 2, tgy * TILE + TILE / 2, n=4)
+                    self.audio.play("plant")
+                    self.emit("crop_planted", p=p, crop=crop_name)
+                elif status == "wrong_season":
+                    self.ui.log(f"{crop_name} can't grow in {self.time.season}.")
                 else:
                     self.ui.log("Need tilled, empty soil here.")
                 return
@@ -688,28 +687,18 @@ class ActionsMixin:
         cx, cy = tgx * TILE + TILE / 2, tgy * TILE + TILE / 2
 
         if name == "hoe":
-            tilled_any = False
-            for (gx, gy) in self._aoe_cells(p, "hoe", tgx, tgy):
-                k = (area.name, gx, gy)
-                if area.name == AREA_FARM and area.tile(gx, gy) in (GRASS, GRASS2, DIRT, PATH) \
-                        and not area.is_solid(gx, gy) and k not in self.world.tilled:
-                    self.world.tilled.add(k)
-                    self.parts.dust(gx * TILE + TILE / 2, gy * TILE + TILE / 2, n=4)
-                    tilled_any = True
-            if tilled_any:
+            tilled = farming.till(self.world, area, self._aoe_cells(p, "hoe", tgx, tgy))
+            for (gx, gy) in tilled:
+                self.parts.dust(gx * TILE + TILE / 2, gy * TILE + TILE / 2, n=4)
+            if tilled:
                 self.audio.play("till")         # sound + dust confirm it: no log
                 self._grant_xp(p, "farming", SKILL_XP["till"])   # line (keeps tips readable)
         elif name == "watering_can":
-            watered_any = False
-            for (gx, gy) in self._aoe_cells(p, "watering_can", tgx, tgy):
-                k = (area.name, gx, gy)
-                if k in self.world.tilled:
-                    self.world.watered.add(k)
-                    if k in self.world.crops:
-                        self.world.crops[k].watered = True
-                    self.parts.splash(gx * TILE + TILE / 2, gy * TILE + TILE / 2, n=5)
-                    watered_any = True
-            if watered_any:
+            watered = farming.water(self.world, self._aoe_cells(p, "watering_can", tgx, tgy),
+                                    area.name)
+            for (gx, gy) in watered:
+                self.parts.splash(gx * TILE + TILE / 2, gy * TILE + TILE / 2, n=5)
+            if watered:
                 self.audio.play("water")
                 self._grant_xp(p, "farming", SKILL_XP["water"])
         elif name == "pickaxe":
