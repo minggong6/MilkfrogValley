@@ -5,11 +5,10 @@ from math import exp
 import pygame
 from .settings import (SCREEN_W, SCREEN_H, P1_KEYS, P2_KEYS, DEFAULT_P1_KEYS,
                        DEFAULT_P2_KEYS, KEY_ACTIONS)
-from .ui import key_label as keyname
 from .farm_slots import FarmSlots
 from . import savegame
 from .title_valley import (CONFIRM, CANCEL, draw_title, draw_options, draw_confirm,
-                           landscape, title_rows, can_use_slots)
+                           landscape, title_rows, can_use_slots, keyname)
 
 _CTRL_STEP = 40           # Controls page row pitch (8 actions fit above the footer)
 _PAGE_SIZE = {"settings": (620, 516), "controls": (710, 536), "online": (600, 444)}
@@ -102,18 +101,25 @@ class Menu:
             ry += 62
             back = pygame.Rect(P.centerx - 90, ry, 180, 46)
             rows.append({"kind": "button", "label": "返回", "action": "back", "hit": back})
+        elif self.page == "reset_confirm":
+            return [{"kind": "button", "action": "cancel_reset", "hit": CANCEL,
+                     "label": "保留改动   Esc"},
+                    {"kind": "button", "action": "apply_reset", "hit": CONFIRM,
+                     "label": "恢复默认    Y"}]
         elif self.page == "controls":
             P = _page_rect("controls")
             col_w = (P.w - 60 - 40) // 2
             col_x = {"p1": P.x + 30, "p2": P.x + 30 + col_w + 40}
             key_w = 130
-            for which, kd in (("p1", P1_KEYS), ("p2", P2_KEYS)):
+            for which, kd, defaults in (("p1", P1_KEYS, DEFAULT_P1_KEYS),
+                                        ("p2", P2_KEYS, DEFAULT_P2_KEYS)):
                 for i, (act, label) in enumerate(KEY_ACTIONS):
                     ry = P.y + 118 + i * _CTRL_STEP    # below the PLAYER 1/2 headers
-                    hit = pygame.Rect(col_x[which] + col_w - 14 - key_w, ry, key_w, 34)
+                    hit = pygame.Rect(col_x[which], ry, col_w, 34)
+                    ctrl = pygame.Rect(hit.right - 14 - key_w, ry, key_w, 34)
                     rows.append({"kind": "rebind", "which": which, "act": act,
-                                 "label": label, "kd": kd, "hit": hit,
-                                 "lx": col_x[which] + 14, "col": (col_x[which], col_w)})
+                                 "label": label, "kd": kd, "default": defaults[act], "hit": hit,
+                                 "ctrl": ctrl})
             # buttons follow however many actions exist (Core added 'Emote')
             rrow = P.y + 118 + len(KEY_ACTIONS) * _CTRL_STEP + 14
             # the pair is centred as a group; wide enough for "Reset to Defaults"
@@ -140,6 +146,40 @@ class Menu:
         elif self.page == "help":
             rows.append({"kind": "button", "label": "返回", "action": "back", "hit": _HELP_BACK})
         return rows
+
+    def _return_to(self, page, action):
+        # Row numbers change with save status and single/LAN play.
+        self.page = page
+        self.sel = next((i for i, row in enumerate(self.layout())
+                         if row.get("action") == action), 0)
+
+    def _back(self):
+        child = self.page
+        self._return_to("settings" if child == "controls" else "main", child)
+
+    def _step_vertical(self, rows, delta):
+        if self.page == "controls":
+            # P1 and P2 each have their own column, including the footer.
+            count = len(KEY_ACTIONS)
+            if self.sel < 2 * count:
+                col, pos = divmod(self.sel, count)
+            else:
+                col, pos = self.sel - 2 * count, count
+            pos = (pos + delta) % (count + 1)
+            return col * count + pos if pos < count else 2 * count + col
+        if self.page == "main":
+            # In the pause panel, down from Save should reach New, not Reload.
+            current = rows[self.sel]["hit"]
+            levels = sorted({r["hit"].centery for r in rows})
+            dest = levels[(levels.index(current.centery) + delta) % len(levels)]
+            return min((i for i, r in enumerate(rows) if r["hit"].centery == dest),
+                       key=lambda i: abs(rows[i]["hit"].centerx - current.centerx))
+        return (self.sel + delta) % len(rows)
+
+    @staticmethod
+    def changed_bindings():
+        return tuple(sum(keys.get(name) != code for name, code in default.items())
+                     for keys, default in ((P1_KEYS, DEFAULT_P1_KEYS), (P2_KEYS, DEFAULT_P2_KEYS)))
 
     def _close_gallery(self):
         self.page = "main"; self.sel = 0; self.g.audio.play("ui_move")
@@ -209,6 +249,7 @@ class Menu:
         self.page, self.sel = "main", 0
         self.g.audio.play("ui_select" if accept else "ui_move")
         if not accept:
+            self._return_to("main", "reload" if loading else "new")
             return
         self.notice_until = 0.0
         if loading:
@@ -274,7 +315,7 @@ class Menu:
             if e.key in self._held:
                 return True
             menu_action = self.g.state == "menu" and (self.binding or e.key in (
-                    pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_TAB,
+                    pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_TAB,
                     pygame.K_F5, pygame.K_F6, pygame.K_F8, pygame.K_F9, pygame.K_F11,
                     pygame.K_y, pygame.K_n, pygame.K_p))
             if self.g.state == "profiles" and e.key in (
@@ -413,17 +454,30 @@ class Menu:
         rows = self.layout()
         self.sel %= len(rows)
         if e.type == pygame.KEYDOWN:
-            if e.key in (pygame.K_ESCAPE,):
-                if self.page == "controls":
-                    self.page = "settings"; self.sel = 0; self.g.audio.play("ui_move")
-                elif self.page != "main":
-                    self.page = "main"; self.sel = 0; self.g.audio.play("ui_move")
+            if self.page == "reset_confirm":
+                if e.key in (pygame.K_ESCAPE, pygame.K_n, pygame.K_y):
+                    self._activate(rows[int(e.key == pygame.K_y)])
+                elif e.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                    self.sel = int(e.key in (pygame.K_RIGHT, pygame.K_d))
+                    self.g.audio.play("ui_move")
+                elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    self._activate(rows[self.sel])
+                return
+            if e.key == pygame.K_ESCAPE:
+                if self.page != "main":
+                    self._back()
+                    self.g.audio.play("ui_move")
                 elif self.g.started:
                     self.g.state = "play"
                 return
             if self.page in ("main", "slots") and e.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d):
-                delta=-1 if e.key in (pygame.K_LEFT,pygame.K_a) else 1
-                self.sel=(self.sel+delta)%len(rows)
+                delta = -1 if e.key in (pygame.K_LEFT, pygame.K_a) else 1
+                level = rows[self.sel]["hit"].centery
+                band = [i for i, row in enumerate(rows) if row["hit"].centery == level]
+                if self.page == "main" and len(band) > 1:
+                    self.sel = band[(band.index(self.sel) + delta) % len(band)]
+                else:
+                    self.sel = (self.sel + delta) % len(rows)
                 self.g.audio.play("ui_move")
                 return
             if self.page == "controls" and e.key in (pygame.K_LEFT, pygame.K_a,
@@ -436,15 +490,15 @@ class Menu:
                     self.sel = 2 * count + col
                 self.g.audio.play("ui_move")
                 return
-            if e.key in (pygame.K_UP, pygame.K_w):
-                self.sel = (self.sel - 1) % len(rows); self.g.audio.play("ui_move")
-            elif e.key in (pygame.K_DOWN, pygame.K_s):
-                self.sel = (self.sel + 1) % len(rows); self.g.audio.play("ui_move")
+            if e.key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
+                delta = -1 if e.key in (pygame.K_UP, pygame.K_w) else 1
+                self.sel = self._step_vertical(rows, delta)
+                self.g.audio.play("ui_move")
             elif e.key in (pygame.K_LEFT, pygame.K_a):
                 self._adjust(rows[self.sel], -0.05)
             elif e.key in (pygame.K_RIGHT, pygame.K_d):
                 self._adjust(rows[self.sel], +0.05)
-            elif e.key in (pygame.K_RETURN, pygame.K_SPACE):
+            elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self._activate(rows[self.sel])
             return
 
@@ -492,6 +546,7 @@ class Menu:
         if row["kind"] == "slider":
             return
         if row["kind"] == "rebind":
+            self.bind_msg_t = 0
             self.binding = (row["kd"], row["act"])
             self.g.audio.play("ui_select")
             return
@@ -500,6 +555,9 @@ class Menu:
             self._toggle_display()
             return
         self.g.audio.play("ui_select")
+        if act == "back":
+            self._back()
+            return
         if act == "profiles":
             self.g.open_profiles()
             return
@@ -529,10 +587,18 @@ class Menu:
             self.page = "controls"; self.sel = 0
             return
         if act == "resetkeys":
-            P1_KEYS.update(DEFAULT_P1_KEYS)
-            P2_KEYS.update(DEFAULT_P2_KEYS)
-            self._persist_settings()
-            self.g.audio.play("ui_toggle")
+            if any(self.changed_bindings()):
+                self.page, self.sel = "reset_confirm", 0
+            else:
+                self.bind_msg, self.bind_msg_t = "两位玩家都在使用默认按键。", 2.5
+            return
+        if act in ("cancel_reset", "apply_reset"):
+            self._return_to("controls", "resetkeys")
+            if act == "apply_reset":
+                P1_KEYS.update(DEFAULT_P1_KEYS)
+                P2_KEYS.update(DEFAULT_P2_KEYS)
+                self._persist_settings()
+                self.bind_msg, self.bind_msg_t = "已恢复两位玩家的默认按键。", 2.5
             return
         if act == "dance":
             self.g.start_dance()
@@ -575,9 +641,6 @@ class Menu:
             self.page = "settings"; self.sel = 0
         elif act == "help":
             self.page = "help"; self.sel = 0
-        elif act == "back":
-            self.page = "settings" if self.page == "controls" else "main"
-            self.sel = 0
         elif act == "quit":
             self.g.running = False
 
@@ -595,7 +658,7 @@ class Menu:
             draw_title(self, surf)
         elif self.page in ("slots", "slot_confirm"):
             self.slots.draw(surf)
-        elif self.page in ("confirm", "reload"):
+        elif self.page in ("confirm", "reload", "reset_confirm"):
             draw_confirm(self, surf)
         elif self.page == "help":
             from .farmbook import guide, panel_frame

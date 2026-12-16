@@ -23,6 +23,7 @@ Farm and preference writes use a same-directory temporary file, fsync and os.rep
 Loading falls back to .bak if the main file is missing or invalid. A newer
 schema is not corruption: keep the file and refuse to overwrite it.
 """
+from hashlib import sha256
 import json
 import math
 import os
@@ -109,7 +110,28 @@ def _sync_directory(directory):
         pass
 
 
-def _atomic_write(path, raw, *, backup=None):
+def _publish_empty(staged, path, companion):
+    """Publish a new slot without ever replacing an existing primary."""
+    # Check for a backup-only farm after staging. Permission errors must abort.
+    try:
+        os.lstat(companion)
+    except FileNotFoundError:
+        pass
+    else:
+        raise FileExistsError(companion)
+    if os.name == "nt":
+        os.rename(staged, path)  # Windows refuses an existing destination
+    else:
+        # POSIX rename replaces a concurrent writer. Link from the *temporary*
+        # inode instead, never the original player's farm.
+        os.link(staged, path)
+        try:
+            os.unlink(staged)
+        except OSError:
+            pass  # the complete destination is already committed
+
+
+def _atomic_write(path, raw, *, backup=None, empty_companion=None):
     directory = os.path.dirname(path)
     temp = tempfile.NamedTemporaryFile(dir=directory, prefix=".naiwa-", suffix=".tmp",
                                        delete=False)
@@ -124,7 +146,10 @@ def _atomic_write(path, raw, *, backup=None):
             target, staged, previous = backup
             _atomic_write(target, staged)
         try:
-            os.replace(temp.name, path)
+            if empty_companion is None:
+                os.replace(temp.name, path)
+            else:
+                _publish_empty(temp.name, path, empty_companion)
         except OSError:
             # A lock on the primary can reject only the final rename. The
             # current farm is intact; restore its *distinct* previous backup.
@@ -333,10 +358,10 @@ def _read_pair(main, backup):
     raw, old = _read_bytes(main), _read_bytes(backup)
     if raw is None and old is None:
         return None
-    return _candidate(raw), _candidate(old)
+    return (_candidate(raw), raw), (_candidate(old), old)
 
 
-def slot_info(slot):
+def slot_info(slot, *, prefer_backup=False):
     """Read a menu preview without changing slots, applying hooks or writing files."""
     main, backup, _, _ = _slot_paths(slot)
     info = dict(id=slot, status="empty", season=SEASONS[0], season_idx=0,
@@ -345,17 +370,19 @@ def slot_info(slot):
         pair = _read_pair(main, backup)
         if pair is None:
             return info
-        current, previous = pair
-        if current is None and previous is None:
+        # A hook may have rejected a superficially valid primary at startup.
+        # Show the actual recovered checkpoint, not a farm that never opened.
+        recovered = prefer_backup or pair[0][0] is None
+        data, raw = pair[int(recovered)]
+        if data is None:
             info["status"] = "corrupt"
             return info
-        data = current or previous
         t = data.get("time", {})
         season_idx = t.get("season_idx", 0)
-        info.update(status="valid" if current else "backup",
+        info.update(status="backup" if recovered else "valid", revision=sha256(raw).hexdigest(),
                     season=SEASONS[season_idx], season_idx=season_idx,
                     day=t.get("day", 1), year=t.get("year", 1), gold=data["gold"],
-                    mtime=os.path.getmtime(main if current else backup))
+                    mtime=os.path.getmtime(backup if recovered else main))
         for i, player in enumerate(data.get("players", [])):
             look = player.get("look", {})
             name = player.get("name") or look.get("name", "")
@@ -373,9 +400,29 @@ def slot_info(slot):
     return info
 
 
+def copy_to_empty(source, destination):
+    """Copy exactly the previewed checkpoint. Never change the active writer."""
+    main, backup, _, _ = _slot_paths(destination)
+    if (not isinstance(source, dict) or type(source.get("id")) is not int
+            or source["id"] != active_slot() or destination == active_slot()
+            or source.get("status") not in ("backup", "valid")):
+        return False
+    try:
+        pair = _read_pair(SAVE_PATH, BAK_PATH)
+        if not pair:
+            return False
+        data, raw = pair[int(source["status"] == "backup")]
+        if data is None or sha256(raw).hexdigest() != source.get("revision"):
+            return False
+        _atomic_write(main, raw, empty_companion=backup)
+        return True
+    except (OSError, UnsupportedVersion):
+        return False
+
+
 def candidates():
     """Try both files in turn, including when a domain cannot apply valid JSON."""
-    for backup, data in enumerate(_read_pair(SAVE_PATH, BAK_PATH) or ()):
+    for backup, (data, _) in enumerate(_read_pair(SAVE_PATH, BAK_PATH) or ()):
         if data is not None:
             yield data, bool(backup)
 

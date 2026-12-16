@@ -21,3 +21,14 @@ class FarmDisplayNamesTests(unittest.TestCase):
         self.assertEqual(item_name("jam_wild_plum"), "野李子果酱")
         self.assertEqual(item_name("pickles_potato"), "腌土豆")
         self.assertEqual(item_name("honey"), "蜂蜜")
+
+
+def run(g, check, H):
+    """Register these unit cases with the game's full smoke runner."""
+    for name in unittest.defaultTestLoader.getTestCaseNames(FarmDisplayNamesTests):
+        def verify(name=name):
+            result = unittest.TestResult()
+            unittest.TestSuite([FarmDisplayNamesTests(name)]).run(result)
+            if not result.wasSuccessful():
+                raise AssertionError("\n".join(detail for _, detail in result.failures + result.errors))
+        check(f"翻译：{name}", verify)

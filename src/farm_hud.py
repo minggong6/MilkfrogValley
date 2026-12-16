@@ -5,13 +5,14 @@ from functools import lru_cache
 
 import pygame as pg
 
-from . import assets
+from . import assets, weather as climate
 from .character_images import portrait
 from .crops import CROPS
 from .inventory import HOTBAR_SIZE, Inventory
+from .local_text import item_name
 from .player_profiles import model_key, short_name
 from .settings import (MAX_ENERGY, MAX_HEALTH, AREA_FARM, AREA_MINE, AREA_HOME,
-                       DAY_START_MIN, DAY_END_MIN, SCREEN_W, SCREEN_H,
+                       DAY_START_MIN, DAY_END_MIN, DAYS_PER_SEASON, SCREEN_W, SCREEN_H,
                        P1_KEYS, P2_KEYS, JOURNAL_KEY, BUILD_KEY)
 from .ui import key_label
 from .ui_kit import ellipsize
@@ -31,6 +32,12 @@ _SLOT = 44
 _STEP = 47
 _BAR_X = (17, SCREEN_W - 17 - _BAR_WIDTH)
 CONTROLS_KEY = pg.K_F1
+ALMANAC_KEY = pg.K_F2
+_STATUS = pg.Rect(13, 13, 220, 141)
+_RANK = pg.Rect(19, 152, 208, 36)
+_MINIMAP = pg.Rect(8, 8, 212, 182)
+_CLOCK = pg.Rect(SCREEN_W-240, 13, 227, 148)
+_ALMANAC = pg.Rect(_CLOCK.left-266, _CLOCK.top, 258, _CLOCK.h)
 _CONTROLS_TOP = 170
 _CONTROLS_HEAD = 34
 _CONTROLS_ROWS = (
@@ -96,7 +103,7 @@ def quantity(s, count, slot):
 
 
 def status(g, s):
-    panel(s, (13, 13, 220, 141))
+    panel(s, _STATUS)
     pg.draw.line(s, "#d79b55", (29, 83), (216, 83), 2)
     for i, p in enumerate(g.players):
         y = 27 + i * 59
@@ -109,20 +116,23 @@ def status(g, s):
         meter(s, 101, y+22, p.health/max(1,getattr(p,"max_health",MAX_HEALTH)), "#ff9670", "#d44e38")
         s.blit(assets.hud.bolt_icon(15, (83,143,50)), (82, y+35))
         meter(s, 101, y+38, p.energy/MAX_ENERGY, "#c6ea69", "#75b841")
-    r = panel(s, (19, 152, 208, 36), "green")
+    r = panel(s, _RANK, "green")
     text(s, f"Lv.{g.guest_level()}   {g.guest_title()}", r.center, 16, PALE, "center", True)
     if getattr(g, "in_sync", False):
         s.blit(assets.hud.heart_icon(21), (40, 73))
 
 
-def gold_text(s, gold, right, y, width):
+def gold_text(s, gold, right, y, width, *, delta=False):
     """Keep even late-game balances within their plaque. Never round the value."""
-    caption = f"{gold:,} G"
+    caption = f"{gold:+,} G" if delta and gold else f"{gold:,} G"
+    ink = "#ffeb99"
+    if delta and gold:
+        ink = "#d1f79b" if gold > 0 else "#ffad84"
     for size in (20, 18, 16, 14):
         if font(size, True).size(caption)[0] <= width:
-            text(s, caption, (right, y-1), size, "#ffeb99", "midright", True)
+            text(s, caption, (right, y-1), size, ink, "midright", True)
             return
-    label = font(14, True).render(caption, True, "#ffeb99")
+    label = font(14, True).render(caption, True, ink)
     label = pg.transform.smoothscale(label, (width, label.get_height()))
     s.blit(label, label.get_rect(midright=(right, y-1)))
 
@@ -130,7 +140,7 @@ def gold_text(s, gold, right, y, width):
 def draw_balance(g, s, rect):
     """Play and overlays always show the same live balance. Animate only the coin."""
     ui = g.ui
-    if g.state != "play":
+    if g.state != "play" or getattr(g, "reduce_motion", False):
         ui._coin_at = None
     elif ui._gold_last is not None and ui._gold_last < g.gold:
         ui._coin_at = g.anim_t
@@ -147,7 +157,7 @@ def draw_balance(g, s, rect):
 
 def clock(g, s):
     t = g.time
-    panel(s, (1040, 13, 227, 148))
+    panel(s, _CLOCK)
     mins = int(t.minutes) % 1440
     night = mins >= 18*60 or mins < DAY_START_MIN
     inset(s, (1056, 29, 51, 51), "#626789" if night else "#98daed")
@@ -170,14 +180,58 @@ def clock(g, s):
     pg.draw.circle(s, INK, (1057 + int(day*192), 88), 4)
     pg.draw.circle(s, "#ffdf76", (1057 + int(day*192), 88), 2)
     draw_balance(g, s, (1056, 96, 194, 28))
-    text(s, ellipsize(font(15), location(g), 133), (1058, 135), 15, INK, "midleft")
-    text(s, "M 地图", (1248, 135), 14, "#98512d", "midright")
+    text(s, ellipsize(font(15), location(g), 108), (1058, 135), 15, INK, "midleft")
+    if _controls_available(g):
+        active = getattr(g, "_almanac_open", False)
+        hover = _CLOCK.collidepoint(pg.mouse.get_pos())
+        label = "收起" if active else "日历"
+        if _almanac_key_free():
+            label = f"{binding(ALMANAC_KEY)}  {label}"
+        button = pg.Rect(1174, 126, 75, 20)
+        pg.draw.rect(s, "#46713e" if active else "#8a4a27" if hover else "#ffce7e",
+                     button, border_radius=4)
+        text(s, label, button.center, 14, PALE if active or hover else INK, "center", True)
+    else:
+        text(s, "M 地图", (1248, 135), 14, "#98512d", "midright")
+
+
+def almanac(g, s):
+    """A read-only forecast; the game day includes 00:00 to 01:59."""
+    r = panel(s, _ALMANAC, "dark")
+    x, y = r.topleft
+    t = g.time
+    tomorrow = g._season_after(1)
+    date = f"{SEASONS[tomorrow]} {t.day % DAYS_PER_SEASON + 1} 日"
+    future = getattr(g, "weather_tomorrow", None)
+    if not climate.valid(future, tomorrow):
+        # The next-day routine re-rolls invalid forecasts in older slots.
+        future = None
+    remaining = max(0, DAY_END_MIN - int(t.minutes))
+    title = "本季最后一天" if t.day == DAYS_PER_SEASON else f"本季剩余 {DAYS_PER_SEASON-t.day} 天"
+    text(s, "农场日历", (x+19, y+26), 17, PALE, "midleft", True)
+    text(s, title, (r.right-19, y+26), 14, "#ffd786", "midright")
+    pg.draw.line(s, "#966639", (x+20, y+42), (r.right-20, y+42))
+    text(s, "明日", (x+19, y+59), 15, PALE, "midleft")
+    s.blit(assets.hud.season_icon(tomorrow, 18), (x+62, y+51))
+    text(s, date, (x+86, y+59), 16, PALE, "midleft", True)
+    if future in WEATHERS:
+        s.blit(assets.hud.weather_icon(future, 26), (x+171, y+46))
+    text(s, WEATHERS.get(future, "未知"), (r.right-19, y+59), 15, PALE, "midright", True)
+    text(s, "距自动休息", (x+19, y+87), 15, PALE, "midleft")
+    text(s, f"{remaining//60} 小时 {remaining%60:02d} 分", (r.right-19, y+87),
+         16, "#ffad84" if remaining <= 120 else PALE, "midright", True)
+    box = pg.Rect(x+16, y+103, r.w-32, 28)
+    pg.draw.rect(s, "#43291f", box, border_radius=5)
+    text(s, "今日收支", (box.left+7, box.centery), 14, PALE, "midleft")
+    # Use the same saved baseline as the nightly summary. This is a net
+    # change, not a second wallet or just the sale proceeds.
+    net = int(g.gold - getattr(g, "_day_gold0", g.gold))
+    gold_text(s, net, box.right-6, box.centery, box.w-77, delta=True)
 
 
 def selected_name(p):
-    from .valley import item_name
     entry = p.inv.selected_entry()
-    return item_name(entry[1],Inventory.label(entry)) if entry else ""
+    return item_name(entry[1], Inventory.label(entry)) if entry else ""
 
 
 def hotbar_rect(side):
@@ -206,7 +260,19 @@ def _toggle_controls(g):
     g.audio.play("ui_move")
 
 
+def _almanac_key_free():
+    return all(ALMANAC_KEY not in keys.values() for keys in _KEYS)
+
+
+def _toggle_almanac(g):
+    g._almanac_open = not getattr(g, "_almanac_open", False)
+    g.audio.play("ui_move")
+
+
 def controls_key(g, key):
+    if key == ALMANAC_KEY and _controls_available(g) and _almanac_key_free():
+        _toggle_almanac(g)
+        return True
     if key == CONTROLS_KEY and _controls_available(g) and _controls_key_free():
         _toggle_controls(g)
         return True
@@ -316,13 +382,23 @@ def controls_card(g, s, rect):
 
 
 def click_hotbar(g, pos):
-    """Consume clicks over the controls card or either whole wooden tray.
+    """Consume clicks over the status, calendar, controls and both trays.
 
     HUD clicks must not also trigger a world action for player one.
     Network control stays with the existing input dispatcher.
     """
     if not _controls_available(g):
         return False
+    if _CLOCK.collidepoint(pos):
+        _toggle_almanac(g)
+        return True
+    if getattr(g, "_almanac_open", False) and _ALMANAC.collidepoint(pos):
+        return True
+    if pg.key.get_pressed()[pg.K_m]:
+        if _MINIMAP.collidepoint(pos):
+            return True
+    elif _STATUS.collidepoint(pos) or _RANK.collidepoint(pos):
+        return True
     card = controls_rect(g)
     if card.collidepoint(pos):
         if pos[1] < card.top+_CONTROLS_HEAD:
@@ -385,10 +461,44 @@ def hotbar(g, s, side):
         if chosen:
             px, py = slot.midtop
             tag = getattr(g, "_sel_tags", {}).get(side)
-            if tag and tag[2] < .3:
+            if tag and tag[2] < .3 and not getattr(g, "reduce_motion", False):
                 py -= round(3 * math.sin(math.pi * tag[2] / .3))
             pg.draw.polygon(s, INK, [(px-8, py-13), (px+8, py-13), (px, py-3)])
             pg.draw.polygon(s, "#ffd553", [(px-5, py-11), (px+5, py-11), (px, py-5)])
+
+
+def _item_preview(g, side, index, entry):
+    """Leave the centre hint and both players' buff rows unobstructed."""
+    p = g.players[side]
+    kind, key = entry
+    x = _BAR_X[side] if not side else hotbar_rect(side).right-280
+    r = pg.Rect(x, SCREEN_H-198, 280, 64)
+    g.hud_reserve(r)
+    s = g.screen
+    panel(s, r, "dark")
+    s.blit(assets.hotbar_icon(entry), (x+16, r.centery-16))
+    label = item_name(key, Inventory.label(entry))
+    prefix = f"P{side+1} · {index+1}   "
+    text(s, ellipsize(font(15, True), prefix+label, 144),
+         (x+55, r.y+22), 15, PALE, "midleft", True)
+    active = index == p.inv.selected
+    text(s, "已装备" if active else "点击装备", (r.right-17, r.y+22), 13,
+         "#d1f79b" if active else "#ffe189", "midright")
+    if kind == "item":
+        from .systems.shop_system import unit_sell_value
+        value = f"× {p.inv.count(key):,}"
+        price = unit_sell_value(p, key)
+        extra = ""
+        if key.startswith("seed:") and key[5:] in CROPS:
+            extra = f"浇水 {CROPS[key[5:]]['grow']} 天成熟"
+        elif price:
+            extra = f"单价 {price:,} G"
+        if extra and font(14).size(value + extra)[0] <= 198:
+            text(s, extra, (r.right-17, r.y+42), 14, PALE, "midright")
+    else:
+        tier = p.tool_tiers.get(key, 0)
+        value = f"工具 · 等级 {tier}" if tier else "基础工具"
+    text(s, ellipsize(font(14), value, 207), (x+55, r.y+42), 14, "#ffe189", "midleft")
 
 
 def field_tip(g):
@@ -398,7 +508,6 @@ def field_tip(g):
         for i,p in enumerate(g.players):
             crop=g.world.crops.get((AREA_FARM,*p.target_tile()))
             if crop:
-                from .valley import item_name
                 state = "可以收获" if crop.ready_to_harvest else ("已浇水" if crop.watered else "等你浇水")
                 return f"P{i+1}   {item_name(crop.name, crop.name)}   {crop.age}/{crop.data['grow']} 天    {state}        H 手册"
         return f"1 锄地    4 种子    2 浇水    {binding(P1_KEYS['action'])} 使用    I 背包    H 手册    F 撸狗"
@@ -430,7 +539,6 @@ def message_text(msg):
     }
     if msg in phrases:
         return phrases[msg]
-    from .valley import item_name
     harvest = re.match(r"Harvested (.+?)!", msg)
     if harvest and harvest[1] in CROPS:
         crop = item_name(harvest[1], harvest[1])
@@ -488,8 +596,10 @@ def draw(g):
         g.ui.draw_minimap(g.screen, g.world.area, g.players, g.npcs, g.world.current.upper())
     else:
         show((0,0,245,190), lambda s:status(g,s))
-    show((1030,0,250,165), lambda s:clock(g,s))
+    show(_CLOCK, lambda s:clock(g,s))
     if _controls_available(g):
+        if getattr(g, "_almanac_open", False):
+            show(_ALMANAC, lambda s:almanac(g,s))
         card = controls_rect(g)
         show(card, lambda s:controls_card(g,s,card))
     for i in range(2):
@@ -497,6 +607,14 @@ def draw(g):
     if g.state=="play":
         show((279,583,722,45), lambda s:strip(s,field_tip(g)))
         feed(g,prs)
+        if not g.net_mode:
+            pointer = pg.mouse.get_pos()
+            for side, p in enumerate(g.players):
+                if hotbar_rect(side).collidepoint(pointer):
+                    for i, entry in enumerate(p.inv.hotbar()):
+                        if slot_rect(side, i, i == p.inv.selected).collidepoint(pointer):
+                            _item_preview(g, side, i, entry)
+                            break
     if g.world.current==AREA_HOME and g.state=="play":
         g._draw_build_banner()
     if g.fishing_banner:

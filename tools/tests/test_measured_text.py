@@ -46,3 +46,14 @@ class TextLayoutTests(unittest.TestCase):
                     out = kit.ellipsize(self.font, text, width)
                     self.assertLessEqual(self.font.size(out)[0], width)
             self.assertEqual(kit.ellipsize(self.font, text, 1000), text)
+
+
+def run(g, check, H):
+    """Register these unit cases with the game's full smoke runner."""
+    for name in unittest.defaultTestLoader.getTestCaseNames(TextLayoutTests):
+        def verify(name=name):
+            result = unittest.TestResult()
+            unittest.TestSuite([TextLayoutTests(name)]).run(result)
+            if not result.wasSuccessful():
+                raise AssertionError("\n".join(detail for _, detail in result.failures + result.errors))
+        check(f"排版：{name}", verify)

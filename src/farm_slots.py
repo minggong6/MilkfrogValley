@@ -16,6 +16,7 @@ from .wood import bevel, button, dim, font, panel, text, CREAM, INK, LEAF, RED
 _CANCEL = pg.Rect(395, 553, 230, 54)
 _ACCEPT = pg.Rect(655, 553, 230, 54)
 _BACK = pg.Rect(525, 553, 230, 54)
+_COPY = pg.Rect(465, 481, 350, 49)
 _LOCKED = {"corrupt": "无法读取，原文件已保留。", "future": "请更新游戏后再读取这个存档。"}
 
 
@@ -31,24 +32,42 @@ class FarmSlots:
         if not can_use_slots(self.menu.g):
             return
         self.active = savegame.active_slot()
-        self.cards = [savegame.slot_info(n) for n in savegame.SLOT_IDS]
+        self.copying = False
+        self.cards = [savegame.slot_info(n, prefer_backup=(
+            n == self.active and self.menu.g.save_recovered)) for n in savegame.SLOT_IDS]
+        self.source = self.cards[savegame.SLOT_IDS.index(self.active)]
         self.menu.sel = savegame.SLOT_IDS.index(selected or self.active)
         self.menu.page = "slots"
         self.menu.notice_until = 0
 
+    def _can_copy(self, target):
+        return (target["status"] == "empty" and target["id"] != self.active
+                and self.source["status"] in ("valid", "backup")
+                and not self.menu.g.load_failed and can_use_slots(self.menu.g))
+
     def rows(self):
         if self.menu.page == "slot_confirm":
-            return [_row("cancel", "取消    Esc", _CANCEL),
-                    _row("accept", "新建    Y" if self.target["status"] == "empty"
-                         else "打开    Y", _ACCEPT)]
+            primary = "新建" if self.target["status"] == "empty" else "打开"
+            if self.copying:
+                primary = "复制"
+            rows = [_row("cancel", "取消    Esc", _CANCEL),
+                    _row("accept", primary + "    Y", _ACCEPT)]
+            if not self.copying and self._can_copy(self.target):
+                kind = "备份" if self.source["status"] == "backup" else "存档"
+                rows.append(_row("copy", f"从{kind} {self.active:02} 复制", _COPY))
+            return rows
         rows = []
         for i, card in enumerate(self.cards):
             n, state = card["id"], card["status"]
             label = {"empty": "新建农场", "valid": "继续农场", "backup": "从备份恢复",
                      "corrupt": "存档受保护", "future": "版本较新"}[state]
+            can_copy = self._can_copy(card)
+            if can_copy:
+                label = "新建或复制"
             if n == self.active and self.menu.g.started and state == "valid":
                 label = "返回农场"
-            rows.append(_row(f"slot_{n}", label, pg.Rect(162 + i * 326, 147, 304, 379), card=card))
+            rows.append(_row(f"slot_{n}", label, pg.Rect(162 + i * 326, 147, 304, 379),
+                             card=card, can_copy=can_copy))
         return rows + [_row("back", "返回    Esc", _BACK)]
 
     def choose(self, row):
@@ -62,6 +81,7 @@ class FarmSlots:
             menu._notice(_LOCKED[state])
             menu.g.audio.play("error")
             return
+        self.copying = False
         self.target = info
         if info["id"] == self.active and state == "valid" and not menu.g.load_failed:
             self._open_target()
@@ -70,20 +90,27 @@ class FarmSlots:
 
     def confirm(self, event):
         menu = self.menu
+        rows = self.rows()
         if event.type == pg.KEYDOWN:
             if event.key in (pg.K_LEFT, pg.K_a, pg.K_RIGHT, pg.K_d):
                 sel = int(event.key in (pg.K_RIGHT, pg.K_d))
-                if menu.sel != sel:
-                    menu.sel = sel
-                    menu.g.audio.play("ui_move")
+            elif event.key in (pg.K_UP, pg.K_w, pg.K_DOWN, pg.K_s) and len(rows) == 3:
+                sel = 0 if menu.sel == 2 else 2
+            else:
+                sel = menu.sel
+            if menu.sel != sel:
+                menu.sel = sel
+                menu.g.audio.play("ui_move")
                 return
             if event.key not in (pg.K_y, pg.K_n, pg.K_ESCAPE, pg.K_RETURN, pg.K_SPACE):
                 return
-            accept = event.key == pg.K_y or (event.key in (pg.K_RETURN, pg.K_SPACE) and menu.sel == 1)
+            action = "accept" if event.key == pg.K_y else "cancel"
+            if event.key in (pg.K_RETURN, pg.K_SPACE) and menu.sel < len(rows):
+                action = rows[menu.sel]["action"]
         elif event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEMOTION):
             if event.type == pg.MOUSEBUTTONDOWN and event.button != 1:
                 return
-            for i, row in enumerate(self.rows()):
+            for i, row in enumerate(rows):
                 if row["hit"].collidepoint(event.pos):
                     menu.sel = i
                     break
@@ -91,15 +118,37 @@ class FarmSlots:
                 return
             if event.type == pg.MOUSEMOTION:
                 return
-            accept = menu.sel == 1
+            action = row["action"]
         else:
             return
-        menu.g.audio.play("ui_select" if accept else "ui_move")
-        if accept:
-            self._open_target()
+        menu.g.audio.play("ui_move" if action == "cancel" else "ui_select")
+        if action == "copy":
+            # The preview and final approval use different hitboxes; double
+            # clicking "copy" never creates a file.
+            self.copying, menu.sel = True, 0
+        elif action == "accept":
+            if self.copying:
+                self._copy_target()
+            else:
+                self._open_target()
+        elif self.copying:
+            self.copying, menu.sel = False, 0
         else:
             menu.page = "slots"
             menu.sel = savegame.SLOT_IDS.index(self.target["id"])
+
+    def _copy_target(self):
+        menu, n = self.menu, self.target["id"]
+        if not self._can_copy(self.target):
+            menu.page, menu.sel = "main", 0
+            return
+        ok = savegame.copy_to_empty(self.source, n)
+        self.open(n)
+        if ok:
+            menu._notice(f"已复制到存档 {n:02}。仍在使用存档 {self.active:02}。")
+        else:
+            menu._notice("未能复制，请检查存档是否有变化或磁盘空间是否充足。")
+            menu.g.audio.play("error")
 
     def _open_target(self):
         menu, target = self.menu, self.target
@@ -118,7 +167,7 @@ class FarmSlots:
     def draw(self, s):
         menu = self.menu
         s.blit(landscape(), (0, 0))
-        petals(s, menu.t)
+        petals(s, menu.motion_t)
         dim(s, 115)
         confirm = menu.page == "slot_confirm"
         if confirm:
@@ -134,12 +183,12 @@ class FarmSlots:
             sel = menu.sel == i
             if "card" in row:
                 lift = round(5 * menu.focus.get(row["action"], 0.0))
-                _draw_card(s, row, self.active, sel, menu.t, lift)
+                _draw_card(s, row, self.active, sel, menu.motion_t, lift)
             else:
                 button(s, row["hit"], row["label"], sel, 20)
         note = "方向键选择    回车打开    Esc 返回"
         if confirm:
-            note = "左右键选择    回车确定    Esc 取消"
+            note = "方向键选择    回车确定    Esc 取消"
         elif menu.notice_until > menu.t:
             note = menu.notice
         panel(s, (268, 654, 744, 47), "dark")
@@ -149,7 +198,16 @@ class FarmSlots:
         state, n = self.target["status"], self.target["id"]
         caption = {"empty": "新建农场", "backup": "恢复备份", "valid": "切换农场"}[state]
         panel(s, (472, 143, 336, 66), "green")
-        text(s, f"{caption}  ·  存档 {n:02}", (640, 175), 24, CREAM, "center", True)
+        if self.copying:
+            label = "备份" if self.source["status"] == "backup" else "存档"
+            text(s, f"复制{label}  {self.active:02}  到  {n:02}", (640, 175), 24, CREAM, "center", True)
+            _draw_farm(s, self.source, 640, 142)
+            text(s, "在空存档中保留这份进度？", (640, 460), 24, LEAF, "center", True)
+            text(s, "仅复制已保存的内容，不会切换或覆盖原存档。", (640, 505), 18, INK, "center")
+            return
+        offer = self._can_copy(self.target)
+        title = f"空存档  {n:02}" if offer else f"{caption}  ·  存档 {n:02}"
+        text(s, title, (640, 175), 24, CREAM, "center", True)
         if state == "empty":
             for i in range(2):
                 player = self.menu.g.players[i]
@@ -162,10 +220,16 @@ class FarmSlots:
             _draw_farm(s, self.target, 640, 142)
         question = {"empty": "一起开垦新农场？", "valid": "打开这座农场？",
                     "backup": "主存档不可用，从备份恢复？"}[state]
-        text(s, question, (640, 460), 24, LEAF, "center", True)
-        note = (f"将先保存存档 {self.active:02}，保存失败则不切换。"
-                if self.menu.g.started else "其他存档的进度不会改变。")
-        text(s, note, (640, 505), 18, INK, "center")
+        if offer:
+            text(s, "从头开始，还是沿用已有进度？", (640, 421), 23, LEAF, "center", True)
+            note = ("新建前会保存当前农场。复制只使用已存进度。"
+                    if self.menu.g.started else "新建从春季第一天开始，复制保留原有进度。")
+            text(s, note, (640, 455), 18, INK, "center")
+        else:
+            text(s, question, (640, 460), 24, LEAF, "center", True)
+            note = (f"将先保存存档 {self.active:02}，保存失败则不切换。"
+                    if self.menu.g.started else "其他存档的进度不会改变。")
+            text(s, note, (640, 505), 18, INK, "center")
 
 
 def _draw_card(s, row, active, selected, t, lift):
@@ -195,6 +259,8 @@ def _draw_card(s, row, active, selected, t, lift):
         title = {"future": "需要新版游戏", "corrupt": "暂时无法读取", "empty": "空存档"}[state]
         text(s, title, (x, y + 233), 23, RED if locked else LEAF, "center", True)
         note = "保留原文件，不会覆盖" if locked else "从春天的第一天开始"
+        if row["can_copy"]:
+            note = f"可以复制存档 {active:02} 的进度"
         text(s, note, (x, y + 274), 17, INK, "center")
     base = pg.Rect(r.x + 27, y + 302, r.width - 54, 52)
     if locked:

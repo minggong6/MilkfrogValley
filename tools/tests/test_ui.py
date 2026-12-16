@@ -359,10 +359,16 @@ def run(g, check, H):
                 inv.add(iid, 1)
             except Exception:
                 pass
-        lab, det = pane._entry_info(("item", "stone"))
-        assert lab == "Stone" and det.startswith("x"), (lab, det)
-        lab, _ = pane._entry_info(("item", "seed:parsnip"))
-        assert lab == "Parsnip Seeds", lab
+        from unittest.mock import patch
+        from src import wood
+        for item, expected in (("stone", "石头"), ("seed:parsnip", "欧防风种子")):
+            entry = ("item", item)
+            _, detail = pane._entry_info(entry)
+            assert detail.startswith("× "), detail
+            with patch.object(pane, "_entry", return_value=entry), \
+                    patch.object(wood, "text", wraps=wood.text) as rendered:
+                pane._selection(g.screen, 50, 450, None, ())
+                assert any(call.args[1] == expected for call in rendered.call_args_list), expected
         pane.cursor = ("hot", 0)
         scr.draw(g.screen)
         H.shot(g, "ui_inventory_names")

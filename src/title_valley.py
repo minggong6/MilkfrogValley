@@ -274,7 +274,15 @@ def draw_confirm(menu, s):
     panel(s, (354, 284, 572, 296))
     actor(s, model_index(menu.g.players[0]), "idle", menu.motion_t, 640, 260, 125)
     panel(s, (500, 258, 280, 58), "green")
-    text(s, "读取存档" if loading else "重新开局", (640, 287), 24, CREAM, "center", True)
+    title = {"reload": "读取存档", "confirm": "重新开局", "reset_confirm": "恢复默认按键"}
+    text(s, title[menu.page], (640, 287), 24, CREAM, "center", True)
+    if menu.page == "reset_confirm":
+        p1, p2 = menu.changed_bindings()
+        text(s, f"将 {p1 + p2} 项按键恢复为默认值？", (640, 369), 24, INK, "center", True)
+        text(s, f"P1：{p1} 项     ·     P2：{p2} 项", (640, 420), 18, LEAF, "center")
+        for i, row in enumerate(menu.layout()):
+            button(s, row["hit"], row["label"], menu.sel == i, 19)
+        return
     slot = savegame.active_slot()
     action = f"重新读取存档 {slot:02}？" if loading else f"覆盖存档 {slot:02} 并重新开始？"
     note = "当前未保存的更改将丢失。" if loading else "想保留原农场？取消后在左上角选择空存档。"
@@ -296,8 +304,46 @@ def _switch(s, rect, enabled):
     text(s, "开启" if enabled else "关闭", (label_x, rect.centery), 16, CREAM, "center", True)
 
 
-def draw_options(menu,s,box):
+_KEY_NAMES = {
+    pg.K_UP: "↑", pg.K_DOWN: "↓", pg.K_LEFT: "←", pg.K_RIGHT: "→",
+    pg.K_SPACE: "空格", pg.K_RETURN: "回车", pg.K_KP_ENTER: "小键盘回车",
+    pg.K_ESCAPE: "Esc", pg.K_TAB: "Tab", pg.K_DELETE: "删除", pg.K_BACKSPACE: "退格",
+    pg.K_LSHIFT: "左 Shift", pg.K_RSHIFT: "右 Shift", pg.K_LCTRL: "左 Ctrl",
+    pg.K_RCTRL: "右 Ctrl", pg.K_LALT: "左 Alt", pg.K_RALT: "右 Alt",
+    pg.K_PAGEUP: "上翻页", pg.K_PAGEDOWN: "下翻页",
+}
+
+
+def keyname(code):
     from .ui import key_label
+    return _KEY_NAMES.get(code) or key_label(code)
+
+
+def _binding_row(s, menu, row, selected):
+    from .profile_editor import ACCENTS
+
+    hit, r = row["hit"], row["ctrl"]
+    accent = ACCENTS[0 if row["which"] == "p1" else 1]
+    value = row["kd"][row["act"]]
+    waiting = (menu.binding is not None and menu.binding[0] is row["kd"]
+               and menu.binding[1] == row["act"])
+    if selected:
+        bevel(s, hit.inflate(0, 2), "#ffcf75", 4)
+        bevel(s, (hit.left, r.y+3, 5, r.h-6), accent, 2)
+    text(s, row["label"], (hit.left+14, r.centery), 17, INK, "midleft", selected)
+    if value != row["default"]:
+        badge = pg.Rect(r.x - 58, r.centery - 11, 46, 22)
+        bevel(s, badge, LEAF)
+        text(s, "已改", badge.center, 14, CREAM, "center", True)
+    panel(s, r, "green" if waiting else "active" if selected else "paper")
+    label = "请按键" if waiting else keyname(value)
+    size = 20 if label in ("↑", "↓", "←", "→") else 16
+    while size > 11 and font(size, selected).size(label)[0] > r.w - 18:
+        size -= 1
+    text(s, label, r.center, size, CREAM if waiting else INK, "center", selected)
+
+
+def draw_options(menu,s,box):
     s.blit(landscape(),(0,0))
     dim(s)
     panel(s,box)
@@ -309,10 +355,12 @@ def draw_options(menu,s,box):
         for edge, sign in ((box.left + 17, 1), (box.right - 17, -1)):
             sprig(s, edge, box.top + 26, sign)
     if menu.page == "controls":
+        from .profile_editor import ACCENTS
         for side, x in enumerate((box.centerx - 173, box.centerx + 173)):
             actor(s, model_index(menu.g.players[side]), "idle", menu.motion_t, x-96, box.y+104, 55)
             text(s, f"{short_name(menu.g.players[side], 118, 21)}  P{side+1}", (x+20, box.y+82), 21,
-                 LEAF, "center", True)
+                 ACCENTS[side], "center", True)
+            pg.draw.line(s, ACCENTS[side], (x-145, box.y+110), (x+145, box.y+110), 2)
     if menu.page=="online":
         from .net import PORT
         text(s,f"同一局域网   ·   本机 {menu.lan_ip or '…'}:{PORT}",(640,box.y+78),19,LEAF,"center")
@@ -324,12 +372,7 @@ def draw_options(menu,s,box):
             lift = round(3 * menu.focus.get(row["action"], 0))
             button(s,r.move(0,-lift),row["label"],sel,19)
         elif kind=="rebind":
-            text(s,row["label"],(row["lx"],r.centery),17,INK,"midleft")
-            waiting=menu.binding and menu.binding[0] is row["kd"] and menu.binding[1]==row["act"]
-            panel(s,r,"active" if sel else "paper")
-            label = "请按键" if waiting else key_label(row["kd"][row["act"]])
-            size = 16 if font(16).size(label)[0] <= r.w - 20 else 12
-            text(s, label, r.center, size, INK, "center")
+            _binding_row(s, menu, row, sel)
         elif kind=="ipfield":
             text(s,row["label"],(640,r.y-27),17,INK,"center")
             panel(s,r,"active" if sel or menu.editing_ip else "paper")
@@ -361,6 +404,10 @@ def draw_options(menu,s,box):
                 bevel(s, thumb.inflate(-8, -10), "#f1af41" if sel else "#d99546")
                 text(s,f"{round(v*100)}%",r.midright,17,INK,"midright")
     note="方向键选择和调整     回车确认     Esc 返回"
+    if menu.page == "controls":
+        note = "上下选动作     左右换玩家     回车改键     Esc 返回"
+        if menu.bind_msg_t > 0:
+            note = menu.bind_msg
     if menu.settings_error and menu.page in ("settings", "controls"):
         note = "本次设置未能保存到文件，仅在本次游戏生效。"
     if menu.page == "settings" and menu.notice_until > menu.t:
