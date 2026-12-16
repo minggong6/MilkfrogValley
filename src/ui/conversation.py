@@ -148,9 +148,20 @@ def dialogue_controls(box):
             pg.Rect(box.right - 55, box.top - 14, 42, 42))
 
 
-def dialogue_footer(s, box, page, total, pointer):
+def action_keys(g):
+    """Shared script reading is available to either farmer and the LAN client."""
+    if getattr(g, "net_mode", None) == "client":
+        from ..systems.net_system import CLIENT_KEYS
+        return tuple(dict.fromkeys((CLIENT_KEYS["action"], pg.K_RETURN)))
+    return tuple(dict.fromkeys([p.keys["action"] for p in g.players] + [pg.K_RETURN]))
+
+
+def focusable(page, total):
+    return ("back", "forward", "close") if page and total > 1 else ("forward", "close")
+
+
+def dialogue_footer(s, box, page, total, pointer, focus, keys):
     from ..farmbook import keyname
-    from ..settings import P1_KEYS, P2_KEYS
     from ..ui_kit import ellipsize
 
     back, forward, close = dialogue_controls(box)
@@ -158,7 +169,7 @@ def dialogue_footer(s, box, page, total, pointer):
     def hover(r):
         return pointer is not None and r.collidepoint(pointer)
 
-    panel(s, close, "active" if hover(close) else "wood")
+    panel(s, close, "active" if hover(close) or focus == "close" else "wood")
     text(s, "×", close.center, 24, INK, "center", True)
     for x in range(box.left + 26, box.right - 26, 12):
         pg.draw.line(s, "#cc9951", (x, box.bottom - DIALOGUE_FOOTER),
@@ -169,23 +180,31 @@ def dialogue_footer(s, box, page, total, pointer):
         text(s, f"{page + 1} / {total}", (x + 48, back.centery - 11), 16, LEAF, "center", True)
         meter(s, (x, back.centery + 6, 96, 11), page + 1, total)
         if page:
-            button(s, back, "上一页", hover(back), 17)
+            button(s, back, "上一页", hover(back) or focus == "back", 17)
         else:
             bevel(s, back, "#eac281")
             text(s, "上一页", back.center, 17, "#815939", "center")
 
-    keys = " / ".join(dict.fromkeys(keyname(k["action"]) for k in (P1_KEYS, P2_KEYS)))
+    keys = " / ".join(keyname(k) for k in keys)
     label = "下一页" if page + 1 < total else "知道了"
     x = box.left + (145 if total > 1 else 28)
     width = (back if total > 1 else forward).left - x - 10
-    hint = ellipsize(font(15, True), f"{keys}  或点击正文", width)
+    hint = f"{keys} 确认" if focus else f"{keys}  或点击正文"
+    hint = ellipsize(font(15, True), hint, width)
     text(s, hint, (x, back.centery - 10), 15, LEAF, "midleft", True)
-    turn = "左右键 / 滚轮翻页     " if total > 1 else ""
-    text(s, turn + "Esc  离开", (x, back.centery + 11), 14, INK, "midleft")
-    button(s, forward, label, True, 18)
+    turn = "左右键 / 滚轮翻页   " if total > 1 else ""
+    shortcut = ellipsize(font(14), turn + "Tab 选按钮  Esc 离开", width)
+    text(s, shortcut, (x, back.centery + 11), 14, INK, "midleft")
+    button(s, forward, label, focus in (None, "forward"), 18)
     if hover(forward):
         pg.draw.line(s, CREAM, (forward.x + 12, forward.y + 8),
                      (forward.right - 12, forward.y + 8), 2)
+    if focus is not None:
+        r = {"back": back, "forward": forward, "close": close}[focus].inflate(8, 7)
+        for dx in (1, -1):
+            for dy in (1, -1):
+                x, y = (r.left if dx > 0 else r.right), (r.top if dy > 0 else r.bottom)
+                pg.draw.lines(s, LEAF, False, [(x, y+dy*7), (x, y), (x+dx*7, y)], 2)
 
 
 def postcard(g, *, image, name, title, status, line, t, player, phase, choices=(),

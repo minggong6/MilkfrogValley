@@ -135,12 +135,21 @@ class SaveMixin:
             out.update(self._gather_hooks("_on_save_"))
         self._keep_unloaded_domain_keys(out)
         if disk:
+            # Untracked saves retain the same shape as before. Never carry a
+            # cleared watch as an unknown extension from the source file.
+            q = quests.watched(self)
+            if q:
+                out["quest_watch"] = quests.to_dict(q)
+            else:
+                out.pop("quest_watch", None)
             # Only the writer knows every key this build can serialize. Reduce
             # the source snapshot to unrecognized fields after the first write
             # attempt, then carry those through only on the same farm's disk.
             self._disk_extensions = {key: value for key, value in self._disk_extensions.items()
-                                     if key not in out}
+                                     if key not in out and key != "quest_watch"}
             out.update(self._disk_extensions)
+        else:
+            out.pop("quest_watch", None)
         return out
 
     def _keep_unloaded_domain_keys(self, out):
@@ -216,6 +225,8 @@ class SaveMixin:
         w.home_floor_idx = d.get("home_floor_idx", 0)
         w.friend = dict(d.get("friend", {}))
         self.active_quests = [dict(q) for q in d.get("active_quests", [])]
+        if disk:
+            self.quest_watch = quests.restore_watch(self.active_quests, d.get("quest_watch"))
         # an EMPTY board is legit (all of today's offers taken) -- only a save
         # that lacks the key gets a fresh roll; on_new_day refills each morning
         if "quest_offers" in d:

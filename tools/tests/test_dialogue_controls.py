@@ -79,5 +79,41 @@ def run(g, check, H):
         for message in ("提示：下雨了。", "12:30 去散步", "HTTP://test", ""):
             assert speech_parts(message) == (None, message, None)
 
+    def keyboard_focus():
+        game = copy(g)
+        game.ui = ui = copy(g.ui)
+        ui.dialogue_hit = None
+        game.state = "dialogue"
+        game.dialogue_text = "奶茶：" + "\n".join(f"第 {i} 句" for i in range(11))
+        game.audio = Mock()
+
+        def render():
+            from src.ui.conversation import action_keys
+            ui.draw_dialogue(game.screen, game.dialogue_text, still=True, keys=action_keys(game))
+
+        def press(k, mod=0, repeat=False):
+            game._state_event_dialogue(pg.event.Event(pg.KEYDOWN, key=k, mod=mod, repeat=repeat))
+
+        render()
+        with patch.dict(P2_KEYS, action=pg.K_k):
+            press(pg.K_TAB)
+            assert ui.dialogue_focus == "forward"
+            press(pg.K_TAB, repeat=True)
+            assert ui.dialogue_focus == "forward"
+            press(pg.K_k)
+            assert ui.dialogue_page == 1
+            render()
+            press(pg.K_TAB)
+            press(pg.K_TAB, pg.KMOD_SHIFT)
+            assert ui.dialogue_focus == "back"
+            press(pg.K_k)
+            assert ui.dialogue_page == 0
+            render()
+            press(pg.K_TAB, pg.KMOD_SHIFT)
+            assert ui.dialogue_focus == "close"
+            press(pg.K_k)
+            assert game.state == "play"
+
+    check("dialogue: keyboard can focus each real button and follow P2 rebinding", keyboard_focus)
     check("dialogue: stable controls, no burst skips, rebound keys and still frames", controls)
     check("dialogue: Chinese and English names preserve times and inner punctuation", speaker)

@@ -70,7 +70,7 @@ class UIMixin:
     """Journal screen, HUD extras, transitions and other screen-space UI."""
 
     def _state_event_dialogue(self, event):
-        from ..ui.conversation import DIALOGUE_FOOTER, dialogue_controls
+        from ..ui.conversation import DIALOGUE_FOOTER, action_keys, dialogue_controls, focusable
 
         ui = self.ui
         hit = getattr(ui, "dialogue_hit", None)
@@ -83,13 +83,30 @@ class UIMixin:
         if not hit or hit[0] != str(self.dialogue_text) or ui.dialogue_rendered != ui.dialogue_page:
             return
         advance, step = False, 0
+        if key == pygame.K_TAB:
+            items = focusable(ui.dialogue_page, ui.dialogue_total)
+            i = items.index(ui.dialogue_focus) if ui.dialogue_focus in items else None
+            shift = bool(getattr(event, "mod", 0) & pygame.KMOD_SHIFT)
+            if i is None:
+                ui.dialogue_focus = "close" if shift else "forward"
+            else:
+                ui.dialogue_focus = items[(i + (-1 if shift else 1)) % len(items)]
+            self.audio.play("ui_move")
+            return
         if key is not None:
-            advance = key in (P1_KEYS["action"], P2_KEYS["action"])
-            if not advance:
-                if key in (pygame.K_PAGEDOWN, pygame.K_RIGHT):
-                    step = 1
-                elif key in (pygame.K_PAGEUP, pygame.K_LEFT):
+            if key in action_keys(self):
+                if ui.dialogue_focus == "close":
+                    ui.dialogue_hit = None
+                    self.state = "play"
+                    return
+                if ui.dialogue_focus == "back":
                     step = -1
+                else:
+                    advance = True
+            elif key in (pygame.K_PAGEDOWN, pygame.K_RIGHT):
+                step = 1
+            elif key in (pygame.K_PAGEUP, pygame.K_LEFT):
+                step = -1
         elif event.type == pygame.MOUSEMOTION:
             ui.dialogue_pointer = event.pos
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -113,6 +130,7 @@ class UIMixin:
             page = max(0, min(ui.dialogue_total - 1, ui.dialogue_page + (1 if advance else step)))
             if ui.dialogue_page != page:
                 ui.dialogue_page = page
+                ui.dialogue_focus = None
                 self.audio.play("page")
 
     def _state_event_quest(self, event):
@@ -548,6 +566,10 @@ class UIMixin:
         else:
             a *= 110 / 255
         return surf, pygame.Rect(cx, cy, w, h), a, age
+
+    def _draw_hud_quest_watch(self):
+        from ..quests import draw_watch
+        draw_watch(self)
 
     def _draw_hud_ui_card(self):
         lay = self._area_card_layout()

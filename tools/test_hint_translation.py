@@ -23,6 +23,12 @@ def _surface_tests():
     cases = {
         "Sleeping... a new day begins.": "正在休息，新的一天即将开始。",
         "Find 8 eggs around town in 60 seconds!": "在 60 秒内到镇上找到 8 枚彩蛋！",
+        "Say hi to everyone in town. New friends appear in Journal (J) > Friends":
+            "跟镇上的居民打个招呼。打开日志（J），在「好友」页查看新朋友。",
+        "Fah, Grandpa Somchai, Kai and Luna have moved in. See Journal (J) > Friends":
+            "Fah、Somchai 爷爷、Kai 和 Luna 搬来了。打开日志（J）查看「好友」。",
+        "Bring goods to the board in the town square to restore the valley":
+            "把物资送到小镇广场的公告板，帮助重建山谷。",
         "1 achievement from earlier play recorded in the Journal (no reward).":
             "日志已补记 1 项以往成就，不重复发放奖励。",
         "Your artisan machines finished 23 batches overnight!": "加工机器昨夜完成了 23 批产品。",

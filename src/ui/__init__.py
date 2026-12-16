@@ -782,7 +782,7 @@ class UI:
                 button(surf, L.SALE_CONFIRM, "确认出货", choice or L.SALE_CONFIRM.collidepoint(pointer), 15)
 
     # ---- dialogue ----
-    def draw_dialogue(self, surf, text, *, still=False):
+    def draw_dialogue(self, surf, text, *, still=False, keys=None):
         """Parchment speech box (the ui_kit look): the speaker's name on a
         wooden tag straddling the top edge, word-wrapped ink text and the
         standard continue line.  A villager's portrait card (handed over by the
@@ -807,6 +807,7 @@ class UI:
         if not hit or hit[0] != text:
             self.dialogue_page = 0
             self.dialogue_pointer = None
+            self.dialogue_focus = None
         self.dialogue_rendered = self.dialogue_page
         self.dialogue_total = len(pages)
         lines = pages[self.dialogue_page]
@@ -854,7 +855,11 @@ class UI:
         for i, ln in enumerate(lines):
             K.blit_text(surf, face, ln, K.INK,
                         (box.x + pad, box.y + top + i * lh + lh // 2), align="left")
-        dialogue_footer(surf, box, self.dialogue_page, self.dialogue_total, self.dialogue_pointer)
+        if keys is None:
+            from ..settings import P2_KEYS
+            keys = tuple(dict.fromkeys((P1_KEYS["action"], P2_KEYS["action"], pygame.K_RETURN)))
+        dialogue_footer(surf, box, self.dialogue_page, self.dialogue_total, self.dialogue_pointer,
+                        self.dialogue_focus, keys)
 
     # ---- sleep / fade ----
     def draw_center_banner(self, surf, title, subtitle=""):

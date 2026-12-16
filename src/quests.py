@@ -218,6 +218,75 @@ def _item_title(item):
     return ui_item(item, label(item))
 
 
+def watch_identity(q):
+    if not isinstance(q, dict):
+        return None
+    item, qty, reward, who = (q.get(k) for k in ("item", "qty", "reward", "npc"))
+    if (not isinstance(item, str) or not item or type(qty) is not int or qty <= 0
+            or type(reward) is not int or reward < 0 or (who is not None and not isinstance(who, str))):
+        return None
+    return item, qty, reward, who or None
+
+
+def restore_watch(active, raw):
+    """Malformed or out-of-date display metadata cannot invalidate a save."""
+    key = watch_identity(raw)
+    return key if key and any(watch_identity(q) == key for q in active) else None
+
+
+def watched(g):
+    key = getattr(g, "quest_watch", None)
+    return next((q for q in g.active_quests if watch_identity(q) == key), None) if key else None
+
+
+def _pin(s, cx, cy, color):
+    pygame.draw.polygon(s, color, [(cx-6, cy-8), (cx+6, cy-8), (cx+4, cy-3),
+                                   (cx+8, cy+1), (cx-8, cy+1), (cx-4, cy-3)])
+    pygame.draw.line(s, color, (cx, cy+1), (cx, cy+7), 2)
+
+
+def draw_watch(g):
+    """One compact local HUD card, reading the same inventory counts as the board."""
+    if g.state != "play" or g.net_mode:
+        return
+    q = watched(g)
+    if q is None:
+        return
+    from .ui.conversation import meter
+    from .ui_kit import ellipsize
+    from .wood import INK, LEAF, RED, font, panel, text
+
+    r = pygame.Rect(19, 194, 252, 88)
+    item, target = q["item"], q["qty"]
+    held = g._count_all(item)
+    missing = max(0, target-held)
+
+    def paint(s):
+        panel(s, r)
+        pygame.draw.line(s, "#cc9652", (r.left+14, r.top+33), (r.right-14, r.top+33))
+        _pin(s, r.left+20, r.top+20, LEAF)
+        title = f"追踪 · {requester_name(q) or '小镇委托'}"
+        text(s, ellipsize(font(15, True), title, 133), (r.left+34, r.top+20),
+             15, LEAF, "midleft", True)
+        status = f"还差 {missing} 份" if missing else "可交付"
+        text(s, ellipsize(font(14, True), status, 126), (r.right-15, r.top+20),
+             14, RED if missing else LEAF, "midright", True)
+        icon = assets_icon(item)
+        if icon:
+            s.blit(icon, icon.get_rect(center=(r.left+26, r.top+53)))
+        text(s, ellipsize(font(16, True), _item_title(item), 115),
+             (r.left+47, r.top+51), 16, INK, "midleft", True)
+        qty = ellipsize(font(14, True), f"{held:,} / {target:,}", 72)
+        text(s, qty, (r.right-15, r.top+52), 14, LEAF, "midright", True)
+        meter(s, (r.left+15, r.bottom-22, r.w-30, 9), held, target)
+
+    g.hud_reserve(r)
+    if r.collidelist(getattr(g, "_hud_player_rects", ())) != -1:
+        g._hud_faded(r, 85, paint)
+    else:
+        paint(g.screen)
+
+
 class QuestMenu:
     CAPACITY = 4
     FILTERS = ("全部", "可交付", "进行中", "待接取")
@@ -284,6 +353,32 @@ class QuestMenu:
         self.msg = "委托已更新，请重新选择。"
         return False
 
+    def _watch_key(self):
+        used = {key for p in self.g.players for key in getattr(p, "keys", {}).values()}
+        return next((key for key in (pygame.K_t, pygame.K_F3, pygame.K_F4) if key not in used), None)
+
+    def _toggle_watch(self):
+        rows = self._rows()
+        if not self._sync(rows) or not rows:
+            return
+        if getattr(self.g, "net_mode", None):
+            self.msg = "委托追踪仅在本地农场可用。"
+            return
+        kind, q = rows[self.sel % len(rows)]
+        if kind != "turnin":
+            self.msg = "请先接取这份委托。"
+            self.g.audio.play("ui_move")
+            return
+        key = watch_identity(q)
+        same = getattr(self.g, "quest_watch", None) == key
+        self.g.quest_watch = None if same else key
+        self.msg = "已停止追踪这份委托。" if same else "已追踪，在主画面查看进度。"
+        self.g.audio.play("ui_select")
+
+    def _clear_stale_watch(self):
+        if getattr(self.g, "quest_watch", None) and not watched(self.g):
+            self.g.quest_watch = None
+
     def _relay(self, op, q):
         if getattr(self.g, "net_mode", None) != "client":
             return False
@@ -338,6 +433,7 @@ class QuestMenu:
             self.g._remove_all(q["item"], q["qty"])
             self.g.gold += q["reward"]
             self.g.active_quests.remove(q)
+            self._clear_stale_watch()
             self.g.audio.play("sell")
             self.g._popup(self.p.x, self.p.y - 12, f"+{q['reward']}g", (255, 220, 120))
             self.g.ui.log(f"委托已交付，获得 {q['reward']} G。")
@@ -383,6 +479,7 @@ class QuestMenu:
         if self._relay("cancel", q):
             return
         self.g.active_quests.remove(q)
+        self._clear_stale_watch()
         # Independently rolled errands can be equal. Return exactly one copy.
         self.g.quest_offers.append(q)
         self.g.audio.play("ui_move")
@@ -402,6 +499,8 @@ class QuestMenu:
             self.move(1)
         elif key in (pygame.K_RETURN, P1_KEYS["action"], P2_KEYS["action"]):
             self.confirm()
+        elif key == self._watch_key():
+            self._toggle_watch()
         elif key in (pygame.K_x, pygame.K_DELETE, pygame.K_BACKSPACE):
             self.cancel()
         elif key in (pygame.K_LEFT, P1_KEYS["left"], P2_KEYS["left"]):
@@ -434,6 +533,10 @@ class QuestMenu:
                                 board.w - 73, self.ROW_H - 6) for i in range(start, end)}
         return board, close, submit, cancel, rects
 
+    @staticmethod
+    def _track_button(cancel):
+        return pygame.Rect(cancel.left - 165, cancel.y, 151, cancel.h)
+
     def pointer(self, event):
         if event.type == pygame.MOUSEWHEEL:
             if event.y:
@@ -455,6 +558,9 @@ class QuestMenu:
             self.confirm()
         elif rows and rows[self.sel][0] == "turnin" and cancel.collidepoint(event.pos):
             self.cancel()
+        elif (rows and rows[self.sel][0] == "turnin" and not getattr(self.g, "net_mode", None)
+              and self._track_button(cancel).collidepoint(event.pos)):
+            self._toggle_watch()
         else:
             for i, rect in rects.items():
                 if rect.collidepoint(event.pos):
@@ -470,6 +576,7 @@ class QuestMenu:
 
         groups = self._groups()
         rows = groups[self.filter]
+        tracked = None if getattr(self.g, "net_mode", None) else watched(self.g)
         self._sync(rows)
         board, close, submit, cancel, rects = self._layout(len(rows))
         dim(surf, 136)
@@ -503,6 +610,8 @@ class QuestMenu:
             size = 16 if font(16, True).size(name)[0] <= 157 else 14
             text(surf, ellipsize(font(size, True), name, 157),
                  (r.x + 73, r.centery), size, INK, "midleft", True)
+            if q is tracked:
+                _pin(surf, r.x + 220, r.centery, LEAF)
             icon = assets_icon(item)
             if icon:
                 icon = pygame.transform.scale(icon, (36, 36))
@@ -538,10 +647,23 @@ class QuestMenu:
             stock = "    ".join(f"P{i}  {p.inv.count(item)}" for i, p in enumerate(self.g.players, 1))
             note = f"还差 {missing} 份" if missing else "物品已齐"
             message = f"{_item_title(item)}    {stock}    |    {note}"
-            width = cancel.left - board.x - 50
+            width = (cancel.left if accepted else submit.left) - board.x - 50
+            if accepted and not getattr(self.g, "net_mode", None):
+                from .farmbook import keyname
+                track = self._track_button(cancel)
+                key = self._watch_key()
+                active = watch_identity(selected) == getattr(self.g, "quest_watch", None)
+                label = "停止追踪" if active else "追踪委托"
+                caption = f"{keyname(key)}  {label}" if key is not None else label
+                if active:
+                    panel(surf, track, "green")
+                    text(surf, caption, track.center, 16, CREAM, "center", True)
+                else:
+                    button(surf, track, caption, False, 16)
+                width = track.left - board.x - 50
             text(surf, ellipsize(font(17, True), message, width),
                  (board.x + 38, submit.centery - 12), 17, LEAF, "midleft", True)
-            detail = self.msg or f"已接 {len(self.g.active_quests)} / {self.CAPACITY}    两人的背包一起计算"
+            detail = self.msg or f"已接 {len(self.g.active_quests)} / {self.CAPACITY}    背包共同计数"
             text(surf, ellipsize(font(16), detail, width),
                  (board.x + 38, submit.centery + 14), 16, INK, "midleft")
         elif groups[0]:

@@ -467,8 +467,7 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
         gifting = bool(entry and entry[0] == "item" and not str(entry[1]).startswith("seed:"))
         if gifting:
             if f"{npc.name}|{idx}" in self.story_gifted_today:
-                self.dialogue_text = (f"{SD.display(npc.name)}: You already gave me something "
-                                      f"today, {p.name}. Come see me tomorrow!")
+                self.dialogue_text = f"{SD.display(npc.name)}: {p.name}，今天已经收到你的礼物啦。明天再来吧！"
                 self.state = "dialogue"
                 self.audio.play("ui_move")
                 return True
@@ -506,8 +505,9 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
             self.parts.heart_burst(npc.x, npc.y - 20, n=14)
             self.audio.play("gift")
             if new:
-                self.toast(f"{SD.display(npc.name)} loves {self._story_label(item)}!",
-                           "Noted in the Friends journal", icon=item, color=(255, 160, 190))
+                from ..local_text import item_name
+                self.toast(f"{SD.display(npc.name)} 最喜欢{item_name(item, self._story_label(item))}！",
+                           "已记在日志的好友页", icon=item, color=(255, 160, 190))
         elif taste == "like":
             self.parts.heart_float(npc.x, npc.y - 24)
             self.audio.play("gift")
@@ -517,15 +517,15 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
             key = f"{npc.name}|{self.time.year}"
             if key not in self.story_bday_gifts:
                 self.story_bday_gifts.add(key)
-                self.toast(f"Happy birthday, {SD.display(npc.name)}!",
-                           "Birthday gift: friendship x4", icon=item, color=(255, 200, 120),
-                           seconds=4.5)
+                sub = "生日礼物：好感增加量 × 4" if taste != "dislike" else "已送出生日礼物"
+                self.toast(f"{SD.display(npc.name)}，生日快乐！", sub,
+                           icon=item, color=(255, 200, 120), seconds=4.5)
                 for _ in range(3):
                     self.parts.confetti(npc.x + random.uniform(-20, 20), npc.y - 40, n=8)
-                extra = " -- a birthday gift! They're overjoyed!"
+                extra = "（生日礼物）"
         if self._story_event_level(npc) is not None and not npc.event_ready:
             npc.event_ready = True
-            self.ui.log(f"{SD.display(npc.name)} seems to want to tell you something...")
+            self.ui.log(f"{SD.display(npc.name)} 似乎有话想对你说……")
         return extra
 
     def _story_label(self, item):

@@ -181,6 +181,9 @@ def rock_sprite(ore=None, tint=None):
     return s
 
 
+_BUILDING_CAPTIONS = {"shop": "杂货铺", "quests": "委托大厅", "temple": "寺院", "coop": "鸡舍"}
+
+
 def building_sprite(w, h, wall, roof, label=None):
     """Cute storybook building: pitched roof + eaves, striped awning & sign for a
     shop (or chimney for a home), framed flower-box windows and an arched door."""
@@ -231,7 +234,13 @@ def building_sprite(w, h, wall, roof, label=None):
         pygame.draw.rect(s, (250, 236, 196), (sbx, sby, sb_w, sb_h), border_radius=6)
         pygame.draw.rect(s, (198, 150, 96), (sbx, sby, sb_w, sb_h), 2, border_radius=6)
         if label:
-            t = _bldfont().render(label.upper(), True, (158, 100, 60))
+            # The world/LAN still uses the same building IDs; only the plaque
+            # is translated. Unknown custom names keep their original display.
+            from ..ui_kit import ellipsize
+            from ..wood import font
+            caption = _BUILDING_CAPTIONS.get(label.lower(), label.upper())
+            face = _bldfont() if caption.isascii() else font(15, True)
+            t = face.render(ellipsize(face, caption, sb_w - 12), True, (140, 85, 49))
             s.blit(t, (sbx + (sb_w - t.get_width()) // 2, sby + (sb_h - t.get_height()) // 2))
     # ---- arched door ----
     dw, dh = 28, 38

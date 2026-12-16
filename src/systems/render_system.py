@@ -174,7 +174,9 @@ class RenderMixin:
         if self.state == "shop":
             self.ui.draw_shop(self.screen, self.shop, getattr(self, "shop_buyer", 0))
         elif self.state == "dialogue":
-            self.ui.draw_dialogue(self.screen, self.dialogue_text, still=getattr(self, "reduce_motion", False))
+            from ..ui.conversation import action_keys
+            self.ui.draw_dialogue(self.screen, self.dialogue_text,
+                                  still=getattr(self, "reduce_motion", False), keys=action_keys(self))
         elif self.state == "craft":
             self.craft.draw(self.screen)
         elif self.state == "quest":
@@ -1082,10 +1084,11 @@ class RenderMixin:
                              tuple(int(c * 0.62) for c in col[:3]), (sx, by))
             if show_key:
                 keys = P1_KEYS if near == 0 else P2_KEYS
-                key = key_label(keys["action"])       # follows rebinding
-                # the one world-prompt style (ui_kit.key_pill), key only
+                from ..farmbook import keyname
+                from ..wood import font
+                key = keyname(keys["action"])         # follows rebinding
                 ui_kit.key_pill(self.screen, key, None, (sx, by + r + 14),
-                                accent=ui_kit.P_COL[near % 2], fnt=ui_kit.font(12, True))
+                                accent=ui_kit.P_COL[near % 2], fnt=font(12, True))
 
     def _draw_weather(self):
         if self.world.current not in _WEATHER_AREAS:

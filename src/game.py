@@ -294,6 +294,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.craft = None          # active workbench UpgradeMenu (state == "craft")
         self.quest = None          # active QuestMenu (state == "quest")
         self.active_quests = []    # accepted fetch quests
+        self.quest_watch = None    # local HUD metadata, never a second quest
         self.quest_offers = [quests.generate() for _ in range(3)]
         self.npc_gifted_today = set()   # NPC names that already gave a talk-reward today
         self.cook = None           # active CookingMenu (state == "cook")

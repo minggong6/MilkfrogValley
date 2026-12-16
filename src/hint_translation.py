@@ -57,6 +57,7 @@ _TEXT = {
     "New faces in the valley!": "山谷里来了新朋友！",
     "Meet the neighbours!": "去认识一下邻居吧！",
     "The Restoration Board is up!": "重建公告板已经设好了！",
+    "Bring goods to the board in the town square to restore the valley": "把物资送到小镇广场的公告板，帮助重建山谷。",
     "The two bells ring together... Harmony!": "双钟同时鸣响，获得和鸣祝福！",
     "A rainbow after the rain - make a wish together!": "雨后出现了彩虹，一起许个愿吧！",
     "They say a promise made together under the old tree lasts forever...": "听说在老树下共同许下的约定会一直有效……",
@@ -208,6 +209,10 @@ _LIVESTOCK = r"(Chicken|Duck|Sheep|Cow|Goat)"
 # Match the entire schema produced by the game. Names and unknown player-authored
 # text are not globally translated. Keep regexes separate from save/LAN formats.
 _DYNAMIC = tuple((re.compile(pattern), render) for pattern, render in (
+    (r"Say hi to everyone in town\. New friends appear in Journal \(([^()]{1,20})\) > Friends",
+     lambda m: f"跟镇上的居民打个招呼。打开日志（{m[1]}），在「好友」页查看新朋友。"),
+    (r"Fah, Grandpa Somchai, Kai and Luna have moved in\. See Journal \(([^()]{1,20})\) > Friends",
+     lambda m: f"Fah、Somchai 爷爷、Kai 和 Luna 搬来了。打开日志（{m[1]}）查看「好友」。"),
     (r"Find (\d+) eggs around town in 60 seconds!",
      lambda m: f"在 60 秒内到镇上找到 {m[1]} 枚彩蛋！"),
     (r"(\d+) from earlier play - see Journal \(J\)",
