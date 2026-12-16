@@ -680,6 +680,46 @@ def run(g, check, H):
         return "advance_day 40x28 + till 40 patches: identical to old code"
     check("farming rules: advance_day / till match the pre-refactor logic", farming_rules)
 
+    def farming_edges():
+        """Junk input reports instead of raising; unripe tiles never harvest."""
+        from src import farming
+        from src.inventory import Inventory
+
+        class W:
+            def __init__(self):
+                self.tilled = set()
+                self.watered = set()
+                self.crops = {}
+                self.farm_objects = {}
+
+        w = W()
+        bag = Inventory()
+        for item in list(bag.items):
+            bag.remove(item, bag.count(item))
+
+        # an unknown seed id must be reported, not blow up with KeyError
+        assert farming.can_plant(w, "Spring", "farm", 1, 1, "ghost_crop") == "unknown_crop"
+        assert farming.plant(w, "Spring", "farm", 1, 1, "ghost_crop") == "unknown_crop"
+        assert not w.crops, "an unknown seed still planted something"
+
+        # nothing planted / not ripe -> None, and the crop survives
+        assert farming.harvest(w, bag, "farm", 1, 1) is None
+        w.tilled.add(("farm", 2, 2))
+        assert farming.plant(w, "Spring", "farm", 2, 2, "parsnip") == "ok"
+        assert farming.harvest(w, bag, "farm", 2, 2) is None, "unripe crop was harvested"
+        assert ("farm", 2, 2) in w.crops, "unripe harvest removed the crop"
+
+        # a crop whose data lost its colour still yields a drawable one
+        crop = w.crops[("farm", 2, 2)]
+        crop.data = dict(crop.data)              # never mutate the shared CROPS entry
+        crop.data.pop("color", None)
+        crop.age = crop.data["grow"]
+        res = farming.harvest(w, bag, "farm", 2, 2)
+        assert res and res["color"] == (255, 255, 255), res
+        assert bag.count("parsnip") == res["qty"] >= 1
+        return f"unknown_crop reported, unripe kept, colour fallback {res['color']}"
+    check("farming rules: junk seeds and unripe harvests are handled", farming_edges)
+
     g.state = "play"
     g.warp = _warp
     try:

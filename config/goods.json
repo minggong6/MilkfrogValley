@@ -1,242 +1,76 @@
 {
   "_readme": "Independent prices only. Derived values (artisan jam/wine/pickles/juice/cheese/honey/mead and forageables) are NOT listed here -- they follow their source table and are reverted by nothing. Unknown ids and wrong types print a [config] warning and are ignored.",
   "loot": {
-    "stone": {
-      "sell": 5
-    },
-    "wood": {
-      "sell": 5
-    },
-    "copper": {
-      "sell": 60
-    },
-    "iron": {
-      "sell": 120
-    },
-    "gold_ore": {
-      "sell": 300
-    },
-    "iridium_ore": {
-      "sell": 800
-    },
-    "slime_goo": {
-      "sell": 15
-    },
-    "bat_wing": {
-      "sell": 25
-    },
-    "bone": {
-      "sell": 40
-    },
-    "essence": {
-      "sell": 75
-    },
-    "void_essence": {
-      "sell": 160
-    },
-    "meat": {
-      "sell": 60
-    },
-    "hide": {
-      "sell": 45
-    },
-    "pelt": {
-      "sell": 95
-    },
-    "scrap_iron": {
-      "sell": 25
-    },
-    "wire": {
-      "sell": 30
-    },
-    "old_coin": {
-      "sell": 35
-    },
-    "gear_scrap": {
-      "sell": 45
-    },
-    "old_battery": {
-      "sell": 60
-    },
-    "mutant_herb": {
-      "sell": 80
-    },
-    "tainted_crystal": {
-      "sell": 400
-    },
-    "amethyst": {
-      "sell": 100
-    },
-    "ruby": {
-      "sell": 160
-    },
-    "emerald": {
-      "sell": 220
-    },
-    "diamond": {
-      "sell": 400
-    },
-    "prismatic_shard": {
-      "sell": 1200
-    },
-    "ancient_relic": {
-      "sell": 650
-    },
-    "bomb": {
-      "sell": 30
-    },
-    "mega_bomb": {
-      "sell": 110
-    },
-    "rope_ladder": {
-      "sell": 60
-    }
+    "stone": {"sell": 5},
+    "wood": {"sell": 5},
+    "copper": {"sell": 60},
+    "iron": {"sell": 120},
+    "gold_ore": {"sell": 300},
+    "iridium_ore": {"sell": 800},
+    "slime_goo": {"sell": 15},
+    "bat_wing": {"sell": 25},
+    "bone": {"sell": 40},
+    "essence": {"sell": 75},
+    "void_essence": {"sell": 160},
+    "meat": {"sell": 60},
+    "hide": {"sell": 45},
+    "pelt": {"sell": 95},
+    "scrap_iron": {"sell": 25},
+    "wire": {"sell": 30},
+    "old_coin": {"sell": 35},
+    "gear_scrap": {"sell": 45},
+    "old_battery": {"sell": 60},
+    "mutant_herb": {"sell": 80},
+    "tainted_crystal": {"sell": 400},
+    "amethyst": {"sell": 100},
+    "ruby": {"sell": 160},
+    "emerald": {"sell": 220},
+    "diamond": {"sell": 400},
+    "prismatic_shard": {"sell": 1200},
+    "ancient_relic": {"sell": 650},
+    "bomb": {"sell": 30},
+    "mega_bomb": {"sell": 110},
+    "rope_ladder": {"sell": 60}
   },
   "cooking": {
-    "fried_egg": {
-      "sell": 70
-    },
-    "milk_tea": {
-      "sell": 60
-    },
-    "veg_stew": {
-      "sell": 130
-    },
-    "fish_dinner": {
-      "sell": 190
-    },
-    "pumpkin_soup": {
-      "sell": 260
-    },
-    "fruit_salad": {
-      "sell": 150
-    },
-    "roast_meat": {
-      "sell": 180
-    },
-    "cheese": {
-      "sell": 120
-    },
-    "veggie_omelette": {
-      "sell": 140
-    },
-    "corn_soup": {
-      "sell": 175
-    },
-    "steak_plate": {
-      "sell": 240
-    },
-    "pumpkin_pie": {
-      "sell": 320
-    },
-    "egg_custard": {
-      "sell": 175
-    },
-    "goat_cheese": {
-      "sell": 200
-    },
-    "spicy_curry": {
-      "sell": 185
-    },
-    "lucky_dumplings": {
-      "sell": 230
-    },
-    "miners_pie": {
-      "sell": 250
-    },
-    "sushi_roll": {
-      "sell": 110
-    },
-    "farmers_lunch": {
-      "sell": 120
-    },
-    "hero_stew": {
-      "sell": 300
-    },
-    "yam_porridge": {
-      "sell": 220
-    },
-    "honey_tea": {
-      "sell": 240
-    },
-    "wild_salad": {
-      "sell": 150
-    },
-    "berry_tart": {
-      "sell": 210
-    },
-    "hazelnut_cookies": {
-      "sell": 260
-    },
-    "mushroom_soup": {
-      "sell": 300
-    }
+    "fried_egg": {"sell": 70},
+    "milk_tea": {"sell": 60},
+    "veg_stew": {"sell": 130},
+    "fish_dinner": {"sell": 190},
+    "pumpkin_soup": {"sell": 260},
+    "fruit_salad": {"sell": 150},
+    "roast_meat": {"sell": 180},
+    "cheese": {"sell": 120},
+    "veggie_omelette": {"sell": 140},
+    "corn_soup": {"sell": 175},
+    "steak_plate": {"sell": 240},
+    "pumpkin_pie": {"sell": 320},
+    "egg_custard": {"sell": 175},
+    "goat_cheese": {"sell": 200},
+    "spicy_curry": {"sell": 185},
+    "lucky_dumplings": {"sell": 230},
+    "miners_pie": {"sell": 250},
+    "sushi_roll": {"sell": 110},
+    "farmers_lunch": {"sell": 120},
+    "hero_stew": {"sell": 300},
+    "yam_porridge": {"sell": 220},
+    "honey_tea": {"sell": 240},
+    "wild_salad": {"sell": 150},
+    "berry_tart": {"sell": 210},
+    "hazelnut_cookies": {"sell": 260},
+    "mushroom_soup": {"sell": 300}
   },
-  "fish": {
-    "carp": 30,
-    "bluegill": 45,
-    "sunfish": 50,
-    "perch": 55,
-    "bass": 95,
-    "salmon": 120,
-    "pike": 140,
-    "catfish": 210,
-    "sturgeon": 340,
-    "rainbow_trout": 260,
-    "crimson_bass": 1500,
-    "glacier_pike": 1800,
-    "the_legend": 2800,
-    "void_eel": 2200,
-    "phantom_carp": 2600,
-    "unseeing_maw": 3200,
-    "anchovy": 30,
-    "sardine": 40,
-    "herring": 40,
-    "mackerel": 50,
-    "tuna": 110,
-    "cod": 115,
-    "red_snapper": 130,
-    "pufferfish": 220,
-    "eel": 280,
-    "halibut": 300,
-    "swordfish": 360,
-    "coelacanth": 2400,
-    "golden_swordfish": 1700,
-    "abyssal_tuna": 1900,
-    "kraken_spawn": 2600,
-    "maelstrom_ray": 3000,
-    "the_leviathan": 4200
-  },
-  "animal_produce": {
-    "egg": 50,
-    "duck_egg": 70,
-    "wool": 80,
-    "milk": 90,
-    "goat_milk": 130
-  },
+  "fish": {"carp": 30, "bluegill": 45, "sunfish": 50, "perch": 55, "bass": 95, "salmon": 120, "pike": 140, "catfish": 210, "sturgeon": 340, "rainbow_trout": 260, "crimson_bass": 1500, "glacier_pike": 1800, "the_legend": 2800, "void_eel": 2200, "phantom_carp": 2600, "unseeing_maw": 3200, "anchovy": 30, "sardine": 40, "herring": 40, "mackerel": 50, "tuna": 110, "cod": 115, "red_snapper": 130, "pufferfish": 220, "eel": 280, "halibut": 300, "swordfish": 360, "coelacanth": 2400, "golden_swordfish": 1700, "abyssal_tuna": 1900, "kraken_spawn": 2600, "maelstrom_ray": 3000, "the_leviathan": 4200},
+  "animal_produce": {"egg": 50, "duck_egg": 70, "wool": 80, "milk": 90, "goat_milk": 130},
   "machines": {
-    "machine_preserves_jar": {
-      "price": 450
-    },
-    "machine_keg": {
-      "price": 700
-    },
-    "machine_cheese_press": {
-      "price": 800
-    },
-    "machine_mayo_machine": {
-      "price": 600
-    },
-    "machine_bee_house": {
-      "price": 700
-    }
+    "machine_preserves_jar": {"price": 450},
+    "machine_keg": {"price": 700},
+    "machine_cheese_press": {"price": 800},
+    "machine_mayo_machine": {"price": 600},
+    "machine_bee_house": {"price": 700}
   },
   "supplies": {
-    "fertilizer": {
-      "price": 40
-    },
-    "quality_fertilizer": {
-      "price": 90
-    }
+    "fertilizer": {"price": 40},
+    "quality_fertilizer": {"price": 90}
   }
 }

@@ -347,4 +347,35 @@ def run(g, check, H):
     check("economy: crop balance -- corn and blueberry land in their bands",
           crop_balance)
 
+    def stand_ins_without_skills():
+        """Pricing must survive objects that are not full Players (NPC gifts,
+        story/restore paths) -- the skill multiplier defaults to 1.0."""
+        class Bare:
+            pass
+        for item_id in ("parsnip", "melon", "sardine", "stone"):
+            want = economy.price_of(item_id)
+            got = economy.unit_sell_value(Bare(), item_id)
+            if economy.is_hot(item_id):
+                got = int(want * economy.HOT_MULT)
+            assert got == want, (item_id, got, want)
+        assert economy.unit_sell_value(Bare(), "not_an_item") == 0
+        return "4 items priced correctly for a skills-less stand-in"
+    check("economy: unit_sell_value tolerates objects without skills",
+          stand_ins_without_skills)
+
+    def shipped_config_is_inert():
+        """The committed config must describe zero changes (it is a mirror)."""
+        from src import config_loader
+        saved_unknown = set(config_loader.LAST_UNKNOWN)
+        try:
+            changes = config_loader.check()
+            assert not changes, f"shipped config changes values: {changes[:5]}"
+            assert not config_loader.LAST_UNKNOWN, sorted(config_loader.LAST_UNKNOWN)
+        finally:
+            config_loader.LAST_UNKNOWN.clear()
+            config_loader.LAST_UNKNOWN.update(saved_unknown)
+        return "check() reports 0 overrides, 0 unresolved ids"
+    check("economy: config_loader.check() is clean on the shipped config",
+          shipped_config_is_inert)
+
     return "economy domain ok"

@@ -296,3 +296,93 @@ def apply_goods_all(force=False):
         pass
     _goods_done = True
     return out
+
+
+# ------------------------------------------------------------- self-check ----
+def check():
+    """Dry-run both config files against copies of the live tables.
+
+    Returns a list of ``"section item.field: old -> new"`` strings describing
+    every value the shipped files would change, plus nothing else. Nothing in
+    the running game is touched, so it is safe to call from a CLI:
+
+        python -m src.config_loader
+
+    Exit code is 1 when any id failed to resolve (see ``LAST_UNKNOWN``), which
+    makes it usable as a pre-commit / CI gate.
+    """
+    import copy
+    from . import animals, cooking, crops, loot
+    from .fishing import FISH, FISH_DATA
+
+    out = []
+
+    before = copy.deepcopy(crops.CROPS)
+    after = copy.deepcopy(crops.CROPS)
+    apply_crops(after)
+    for cid in sorted(after):
+        for key in _CROP_FIELDS:
+            if before[cid].get(key) != after[cid].get(key):
+                out.append(f"crops   {cid}.{key}: {before[cid].get(key)} -> "
+                           f"{after[cid].get(key)}")
+
+    for section, table in (("loot", loot.MATERIALS), ("cooking", cooking.FOODS)):
+        before, after = copy.deepcopy(table), copy.deepcopy(table)
+        apply_sell_dict(after, section)
+        for item_id in sorted(after):
+            if before[item_id].get("sell") != after[item_id].get("sell"):
+                out.append(f"{section:7} {item_id}.sell: "
+                           f"{before[item_id].get('sell')} -> {after[item_id].get('sell')}")
+
+    for section, table in (("animal_produce", animals.PRODUCE_SELL),
+                           ("fish", FISH)):
+        before, after = dict(table), dict(table)
+        if section == "fish":
+            rows = {k: tuple(v) for k, v in FISH_DATA.items()}
+            apply_fish(rows, after)
+        else:
+            apply_sell_flat(after, section)
+        for item_id in sorted(after):
+            if before[item_id] != after[item_id]:
+                out.append(f"{section:7} {item_id}.sell: {before[item_id]} -> "
+                           f"{after[item_id]}")
+
+    try:
+        from .systems import artisan_system as _art
+        for section, table in (("machines", _art.MACHINES),
+                               ("supplies", _art.SUPPLIES)):
+            before, after = copy.deepcopy(table), copy.deepcopy(table)
+            apply_prices(after, section)
+            for item_id in sorted(after):
+                old = before[item_id]["price"] if isinstance(before[item_id], dict) \
+                    else before[item_id][1]
+                new = after[item_id]["price"] if isinstance(after[item_id], dict) \
+                    else after[item_id][1]
+                if old != new:
+                    out.append(f"{section:7} {item_id}.price: {old} -> {new}")
+    except Exception:                      # pragma: no cover - defensive
+        pass
+    return out
+
+
+def main():
+    print(f"config dir: {CONFIG_DIR}")
+    changes = check()
+    if changes:
+        print(f"{len(changes)} override(s) would be applied:")
+        for line in changes:
+            print(f"  {line}")
+    else:
+        print("no overrides -- the config files match the code's numbers")
+    if LAST_UNKNOWN:
+        print(f"FAILED: {len(LAST_UNKNOWN)} unresolved id(s):")
+        for item in sorted(LAST_UNKNOWN):
+            print(f"  {item}")
+        return 1
+    print("OK: every id resolved")
+    return 0
+
+
+if __name__ == "__main__":                 # python -m src.config_loader
+    import sys as _sys
+    _sys.exit(main())

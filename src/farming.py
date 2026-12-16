@@ -77,11 +77,20 @@ def till(world, area, cells):
 
 # ------------------------------------------------------------- planting -----
 def can_plant(world, season, area_name, gx, gy, crop_name):
-    """Why a seed can (not) go into this tile: "ok" | "not_tilled" | "wrong_season"."""
+    """Why a seed can (not) go into this tile.
+
+    Status codes: ``"ok"`` | ``"not_tilled"`` (untilled *or* already occupied)
+    | ``"wrong_season"`` | ``"unknown_crop"``. The last one exists so a bogus
+    seed id (content bug, modded item, stale save) reports instead of raising
+    ``KeyError`` in the middle of an interaction.
+    """
+    data = CROPS.get(crop_name)
+    if data is None:
+        return "unknown_crop"
     key = (area_name, gx, gy)
     if key not in world.tilled or key in world.crops:
         return "not_tilled"
-    if CROPS[crop_name]["season"] != season:
+    if data["season"] != season:
         return "wrong_season"
     return "ok"
 
@@ -96,16 +105,25 @@ def plant(world, season, area_name, gx, gy, crop_name):
 
 
 # ------------------------------------------------------------- watering -----
+def _soak(world, key):
+    """Mark one tilled tile as watered for today, and its crop if it has one.
+
+    The single place that knows what "watered" means -- a watering can, rain and
+    a sprinkler must not be able to drift apart.
+    """
+    world.watered.add(key)
+    crop = world.crops.get(key)
+    if crop is not None:
+        crop.watered = True
+
+
 def water(world, cells, area_name):
     """Water every tilled tile in ``cells``. Returns the tiles watered now."""
     out = []
     for gx, gy in cells:
         key = (area_name, gx, gy)
         if key in world.tilled:
-            world.watered.add(key)
-            crop = world.crops.get(key)
-            if crop is not None:
-                crop.watered = True
+            _soak(world, key)
             out.append((gx, gy))
     return out
 
@@ -137,7 +155,7 @@ def harvest(world, inv, area_name, gx, gy, fortune=None, rng=None, on_harvest=No
         qty, note, flag = 2, " Bumper crop! (x2)", "lucky"
     elif fortune == "unlucky" and roll.random() < 0.25:
         qty, note, flag = 0, " ...but bad luck spoiled it!", "unlucky"
-    color = crop.data.get("color")
+    color = crop.data.get("color") or (255, 255, 255)
     if qty:
         inv.add(name, qty)
         if on_harvest is not None:
@@ -161,15 +179,9 @@ def advance_day(world, will_rain=False, sprinklers=None):
     world.watered.clear()
     if will_rain:
         for key in list(world.tilled):
-            world.watered.add(key)
-            crop = world.crops.get(key)
-            if crop is not None:
-                crop.watered = True
+            _soak(world, key)
     for (sx, sy), kind in (world.farm_objects if sprinklers is None else sprinklers).items():
         for dx, dy in SPRINKLER_AREA.get(kind, ()):
             key = (AREA_FARM, sx + dx, sy + dy)
             if key in world.tilled:
-                world.watered.add(key)
-                crop = world.crops.get(key)
-                if crop is not None:
-                    crop.watered = True
+                _soak(world, key)

@@ -93,10 +93,15 @@ def price_of(item_id):
 
 
 def unit_sell_value(player, item_id):
-    """What ONE unit pays ``player`` right now: crop skill bonus, then hot item."""
+    """What ONE unit pays ``player`` right now: crop skill bonus, then hot item.
+
+    The multiplier is read defensively (``getattr``) because NPC gifting and the
+    story/restore paths call in with lightweight stand-ins that have no skills.
+    """
     val = price_of(item_id)
     if val > 0 and item_id in CROPS:
-        val = int(val * player.skills.crop_value_mult)
+        mult = getattr(getattr(player, "skills", None), "crop_value_mult", 1.0)
+        val = int(val * mult)
     if val > 0 and item_id == HOT.get("item"):     # the ONE place the hot bonus applies
         val = int(val * HOT_MULT)
     return val
