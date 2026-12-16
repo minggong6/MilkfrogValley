@@ -529,7 +529,6 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         if self._text_input_enabled != enabled:
             (pygame.key.start_text_input if enabled else pygame.key.stop_text_input)()
             self._text_input_enabled = enabled
-            self._text_input = enabled
 
     def handle_events(self):
         from .farm_hud import MAP_BUTTON

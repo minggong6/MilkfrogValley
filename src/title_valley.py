@@ -6,7 +6,7 @@ import random
 
 import pygame as pg
 from .wood import panel, text, dim, button, font, bevel, CREAM, INK, LEAF
-from .naiwa_poses import large_pose
+from .naiwa_poses import large_pose, large_pixel_pose
 from .player_profiles import model_key, model_index, short_name
 from .title_motion import draw_mascot
 from . import assets, savegame, weather
@@ -112,7 +112,9 @@ def orchard_sign():
 def actor(s,side,name,t,x,floor,size):
     sh=assets.hud.soft_shadow(int(size*.68),int(size*.115),110)
     s.blit(sh,sh.get_rect(center=(x,floor-4)))
-    im=large_pose(side,name,t,size=size)
+    im=large_pixel_pose(side,name,t,size=size)
+    if im is None:                       # no title art yet: keep the old renderer working
+        im=large_pose(side,name,t,size=size)
     s.blit(im,(x-size//2,floor-round(size*184/192)))
 
 

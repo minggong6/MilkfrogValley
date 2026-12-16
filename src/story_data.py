@@ -12,7 +12,7 @@ registry categories:  @fish @crop @food @gem @ore @forage @flower @fruit @junk.
 from .settings import (AREA_TOWN, AREA_BEACH, AREA_FOREST, AREA_TEMPLE,
                        AREA_MEADOW)
 
-SEASON_NAMES = ["Spring", "Summer", "Fall", "Winter"]
+SEASON_NAMES = ["春", "夏", "秋", "冬"]
 
 # ---------------------------------------------------------------------------
 #  Villagers (old + new).  looks = (hair_style, hair_color_idx, skin_idx)
@@ -20,7 +20,7 @@ SEASON_NAMES = ["Spring", "Summer", "Fall", "Winter"]
 # ---------------------------------------------------------------------------
 VILLAGERS = {
     "Mira": {
-        "title": "Florist & Gossip",
+        "title": "花店老板兼八卦王",
         "birthday": (0, 5),
         "loves": ["blueberry", "melon", "fruit_salad", "crocus", "@flower",
                   "wildflower_honey"],
@@ -28,28 +28,28 @@ VILLAGERS = {
         "dislikes": ["slime_goo", "bone", "bat_wing", "@junk"],
     },
     "Tomas": {
-        "title": "Retired Sailor",
+        "title": "退休水手",
         "birthday": (1, 9),
         "loves": ["potato", "fish_dinner", "roast_meat", "steak_plate", "mead"],
         "likes": ["@fish", "@food", "meat", "@wine"],
         "dislikes": ["crocus", "slime_goo", "@flower"],
     },
     "Elya": {
-        "title": "Seed Merchant",
+        "title": "种子商人",
         "birthday": (2, 3),
         "loves": ["cauliflower", "veg_stew", "pumpkin", "corn_soup", "pickles_cauliflower"],
         "likes": ["@crop", "@forage", "@artisan"],
         "dislikes": ["bat_wing", "void_essence", "tainted_crystal"],
     },
     "Luang Por": {
-        "title": "Temple Abbot",
+        "title": "寺院住持",
         "birthday": (3, 20),
         "loves": ["lotus", "milk_tea", "fruit_salad", "egg_custard", "@flower"],
         "likes": ["@crop", "@forage", "@fruit", "honey", "wildflower_honey", "@artisan"],
         "dislikes": ["bone", "bat_wing", "void_essence", "tainted_crystal", "@wine"],
     },
     "Fah": {
-        "title": "Cafe Owner",
+        "title": "咖啡馆老板",
         "color": (246, 170, 120),
         "looks": ("ponytail", 5, 0),        # copper-red ponytail, fair skin
         "birthday": (0, 22),
@@ -59,7 +59,7 @@ VILLAGERS = {
         "dislikes": ["slime_goo", "bone", "bat_wing", "stone", "@junk"],
     },
     "Somchai": {
-        "title": "Old Fisherman",
+        "title": "老渔夫",
         "color": (92, 130, 150),
         "looks": ("cap", 4, 4),             # white hair under a cap, tanned
         "birthday": (1, 25),
@@ -69,7 +69,7 @@ VILLAGERS = {
         "dislikes": ["crocus", "@flower", "wire", "old_battery", "scrap_iron"],
     },
     "Kai": {
-        "title": "Blacksmith Apprentice",
+        "title": "铁匠学徒",
         "color": (196, 110, 64),
         "looks": ("spiky", 0, 2),           # black spiky hair
         "birthday": (2, 17),
@@ -79,7 +79,7 @@ VILLAGERS = {
         "dislikes": ["cauliflower", "eggplant", "@flower", "crocus"],
     },
     "Luna": {
-        "title": "Dreamy Painter",
+        "title": "梦幻画家",
         "color": (150, 128, 210),
         "looks": ("long", 6, 1),            # long violet hair
         "birthday": (3, 8),
@@ -414,211 +414,211 @@ def context_lines(name, season, weather, minutes, hearts_n, area_name, done=(),
 # ---------------------------------------------------------------------------
 HEART_EVENTS = {
     "Mira": {
-        2: {"title": "Pressed Petals", "bg": (236, 186, 206), "pages": [
-            (None, "Mira is kneeling by a flower box, carefully tucking petals into a book."),
-            ("Mira", "Oh! {p}! You caught me. I press one flower from every season."),
-            ("Mira", "This one's from the day you two arrived. I didn't want to forget it."),
-            ("Mira", "Here -- take a few seeds. Plant something to remember today by.")],
+        2: {"title": "压花", "bg": (236, 186, 206), "pages": [
+            (None, "Mira 跪在花箱旁，正小心地把花瓣夹进书里。"),
+            ("Mira", "噢！{p}！被你发现了。每个季节我都会压一朵花。"),
+            ("Mira", "这朵是你们俩来的那天摘的。我不想忘了那天。"),
+            ("Mira", "来——拿几颗种子。种点什么，好记住今天。")],
             "reward": {"gold": 0, "items": [("seed:cauliflower", 4), ("fruit_salad", 1)]}},
-        4: {"title": "The Secret Garden", "bg": (214, 196, 236), "pages": [
-            (None, "Mira leads you behind the shop to a tiny, hidden garden."),
-            ("Mira", "Nobody knows about this place. Well... now you do."),
-            ("Mira", "My grandmother planted it. I come here when I miss her."),
-            ("Mira", "Thank you for listening, {p}. Friends like you are rare.")],
+        4: {"title": "秘密花园", "bg": (214, 196, 236), "pages": [
+            (None, "Mira 带你们绕到店后，来到一座小小隐秘的花园。"),
+            ("Mira", "没人知道这个地方。嗯……现在你们知道了。"),
+            ("Mira", "这是我奶奶种的。想她的时候，我就来这儿。"),
+            ("Mira", "谢谢你听我说，{p}。像你这样的朋友可不多见。")],
             "reward": {"gold": 250, "items": [("seed:melon", 4)]}},
-        6: {"title": "Flower Crowns", "bg": (246, 206, 226), "pages": [
-            (None, "Mira is weaving two crowns out of daisies, humming to herself."),
-            ("Mira", "One for you, {p}, and one for {q}. Don't argue, I measured your heads!"),
-            (None, "She plops the crowns on. Somewhere, Luna gasps and grabs her sketchbook."),
-            ("Mira", "Perfect. Now you're officially the valley's royal couple of farming.")],
+        6: {"title": "花环", "bg": (246, 206, 226), "pages": [
+            (None, "Mira 用雏菊编着两个花环，嘴里轻轻哼着歌。"),
+            ("Mira", "一个给你，{p}，一个给 {q}。别争，我量过你们的头围！"),
+            (None, "她把花环往两人头上一扣。不知哪儿，Luna 倒吸一口气，抓起速写本。"),
+            ("Mira", "完美。现在你们正式成为奶娃谷的种田王室小两口了。")],
             "reward": {"gold": 400, "items": [("fruit_salad", 2), ("seed:blueberry", 5)]}},
-        8: {"title": "Grandmother's Seeds", "bg": (226, 214, 250), "pages": [
-            (None, "In the hidden garden, Mira holds out a tiny tin box."),
-            ("Mira", "These are the very last seeds my grandmother saved."),
-            ("Mira", "I want them to grow somewhere full of love. So... your farm."),
-            ("Mira", "Promise you'll plant them together? Okay. Now I'm crying. Go!")],
+        8: {"title": "奶奶的种子", "bg": (226, 214, 250), "pages": [
+            (None, "在秘密花园里，Mira 递出一个小小的铁皮盒。"),
+            ("Mira", "这是我奶奶留下的最后一批种子。"),
+            ("Mira", "我想让它们长在充满爱的地方。所以……你们的农场。"),
+            ("Mira", "答应我，你们俩要一起种？好。哎呀，我要哭了。快去吧！")],
             "reward": {"gold": 800, "items": [("seed:cauliflower", 8), ("seed:melon", 8)]}},
     },
     "Tomas": {
-        2: {"title": "Knots and Stories", "bg": (170, 196, 226), "pages": [
-            (None, "Tomas is tying rope knots on a crate, humming a sea shanty."),
-            ("Tomas", "Bowline, clove hitch, sheet bend... you never forget them."),
-            ("Tomas", "Here, {p}. My lucky lure. Caught a tuna the size of a door with it."),
-            ("Tomas", "Well. A small door. Don't tell Somchai.")],
+        2: {"title": "绳结与故事", "bg": (170, 196, 226), "pages": [
+            (None, "Tomas 正在木箱上打绳结，嘴里哼着船歌。"),
+            ("Tomas", "称人结、卷结、接索结……学了就忘不了。"),
+            ("Tomas", "拿着，{p}。我的幸运鱼饵。用它钓过一条门板那么大的金枪鱼。"),
+            ("Tomas", "嗯。一扇小门。别告诉 Somchai。")],
             "reward": {"gold": 150, "items": [("tuna", 1)]}},
-        4: {"title": "The Last Voyage", "bg": (120, 150, 196), "pages": [
-            (None, "Tomas stares out towards the sea, quieter than usual."),
-            ("Tomas", "My last voyage, a storm took our mast. We drifted nine days."),
-            ("Tomas", "What kept us alive was the crew. Looking out for each other."),
-            ("Tomas", "You two have that. Hold on to it. Here -- for your kitchen.")],
+        4: {"title": "最后的航行", "bg": (120, 150, 196), "pages": [
+            (None, "Tomas 望着大海，比平时沉默了许多。"),
+            ("Tomas", "我最后一次航行时，暴风雨打断了桅杆。我们在海上漂了九天。"),
+            ("Tomas", "让我们活下来的是船员。大家彼此照应。"),
+            ("Tomas", "你们俩也有这个。好好守着。来——这个给你们的厨房。")],
             "reward": {"gold": 200, "items": [("fish_dinner", 2)]}},
-        6: {"title": "The Bottle Letter", "bg": (150, 186, 220), "pages": [
-            (None, "Tomas turns a green glass bottle over and over in his hands."),
-            ("Tomas", "Found it on the beach. A letter inside, forty years old."),
-            ("Tomas", "It's from my first mate. 'If you find this, Tomas -- go home.'"),
-            ("Tomas", "Took me a long time. But I think this valley is home now. Thanks to you two.")],
+        6: {"title": "瓶中信", "bg": (150, 186, 220), "pages": [
+            (None, "Tomas 手里翻来覆去地转着一个绿玻璃瓶。"),
+            ("Tomas", "在海滩上捡到的。里面有一封信，四十年了。"),
+            ("Tomas", "是我大副写的。“Tomas，要是你看到这封信——就回家吧。”"),
+            ("Tomas", "花了我好长时间。不过我想，现在这个山谷就是我的家了。多亏了你们俩。")],
             "reward": {"gold": 450, "items": [("tuna", 2)]}},
-        8: {"title": "Ship in a Bottle", "bg": (190, 214, 240), "pages": [
-            (None, "Tomas presents a tiny ship in a bottle. Its sails say 'DUO'."),
-            ("Tomas", "Built her myself. Took all winter. My hands aren't what they were."),
-            ("Tomas", "A ship needs a crew that trusts each other. That's you two."),
-            ("Tomas", "Fair winds, farmers. You'll always have a sailor on your side.")],
+        8: {"title": "瓶中船", "bg": (190, 214, 240), "pages": [
+            (None, "Tomas 拿出一个装着小小帆船的玻璃瓶。船帆上写着“DUO”。"),
+            ("Tomas", "我自己造的。花了一整个冬天。这双手不比当年了。"),
+            ("Tomas", "一艘船得有一群彼此信任的船员。说的就是你们俩。"),
+            ("Tomas", "一路顺风，农夫们。你们身边永远有个水手。")],
             "reward": {"gold": 900, "items": [("fish_dinner", 3)]}},
     },
     "Elya": {
-        2: {"title": "Seed Library", "bg": (196, 226, 170), "pages": [
-            (None, "Elya is sorting tiny paper envelopes by colour."),
-            ("Elya", "It's a seed library! Borrow seeds, grow them, return twice as many."),
-            ("Elya", "You two are my first members. Take these, on the house!")],
+        2: {"title": "种子图书馆", "bg": (196, 226, 170), "pages": [
+            (None, "Elya 正按颜色整理小小的纸袋。"),
+            ("Elya", "这是种子图书馆！借走种子，种出来，再还回双倍的种子。"),
+            ("Elya", "你们俩是我的第一批会员。这些拿去，算我送的！")],
             "reward": {"gold": 0, "items": [("seed:potato", 5), ("seed:parsnip", 8)]}},
-        4: {"title": "The Giant Cauliflower", "bg": (226, 232, 196), "pages": [
-            (None, "Elya pulls out an old photo of an enormous cauliflower."),
-            ("Elya", "My father grew this. The whole valley came to see it!"),
-            ("Elya", "He said the secret was growing things WITH someone. Not alone."),
-            ("Elya", "I think you two could grow one. Take these -- his last seeds.")],
+        4: {"title": "巨大的花椰菜", "bg": (226, 232, 196), "pages": [
+            (None, "Elya 拿出一张旧照片，上面是一颗硕大无比的花椰菜。"),
+            ("Elya", "这是我父亲种出来的。整个奶娃谷的人都跑来看！"),
+            ("Elya", "他说秘诀是“和别人一起”种东西，而不是一个人。"),
+            ("Elya", "我觉得你们俩也能种出一颗。拿着，这是他的最后一批种子。")],
             "reward": {"gold": 150, "items": [("seed:cauliflower", 6), ("cauliflower", 2)]}},
-        6: {"title": "Rainy Day Ledger", "bg": (206, 222, 190), "pages": [
-            (None, "Rain drums on the shop roof. Elya is frowning at a thick ledger."),
-            ("Elya", "Numbers, numbers... I'm better with seeds than sums."),
-            (None, "{p} and {q} help her tally the columns. It balances on the first try."),
-            ("Elya", "You two could run this shop! ...Don't, though. I'd miss it. Take a discount!")],
+        6: {"title": "雨天账本", "bg": (206, 222, 190), "pages": [
+            (None, "雨点敲打着商店屋顶。Elya 对着一本厚厚的账本皱起了眉。"),
+            ("Elya", "数字，数字……我拿种子在行，算数可不在行。"),
+            (None, "{p} 和 {q} 帮她核算账目。第一次算，就平了。"),
+            ("Elya", "你们俩都能来管这家店了！……不过别真来啊，我会想它的。给你们打个折！")],
             "reward": {"gold": 500, "items": [("seed:pumpkin", 5)]}},
-        8: {"title": "The Valley Harvest", "bg": (240, 226, 170), "pages": [
-            (None, "Elya stands at the edge of your farm, looking over the rows."),
-            ("Elya", "When you arrived, this was all weeds and rocks."),
-            ("Elya", "Now it feeds half the valley. My father would have loved to see it."),
-            ("Elya", "Here -- his golden watering can charm. It belongs with you now.")],
+        8: {"title": "奶娃谷的丰收", "bg": (240, 226, 170), "pages": [
+            (None, "Elya 站在你们农场边，望着成排的作物。"),
+            ("Elya", "你们刚到的时候，这里到处都是杂草和石头。"),
+            ("Elya", "现在它能养活半个奶娃谷了。我父亲要是能看到就好了。"),
+            ("Elya", "给你——他的金色洒水壶挂坠。现在它该跟着你们了。")],
             "reward": {"gold": 900, "items": [("sprinkler2", 2)]}},
     },
     "Luang Por": {
-        2: {"title": "Morning Alms", "bg": (238, 200, 140), "pages": [
-            (None, "At dawn, Luang Por walks slowly with his alms bowl."),
-            ("Luang Por", "Giving is not about the size of the gift, {p}."),
-            ("Luang Por", "It is about the heart that offers it. Yours is warm."),
-            ("Luang Por", "Take this blessing. May your harvest be gentle and full.")],
+        2: {"title": "清晨布施", "bg": (238, 200, 140), "pages": [
+            (None, "天刚亮，Luang Por 托着钵缓缓走着。"),
+            ("Luang Por", "{p}，布施不在于礼物的多少。"),
+            ("Luang Por", "重要的是捧出礼物的那颗心。你的心是暖的。"),
+            ("Luang Por", "收下这份祝福。愿你的收成平顺丰足。")],
             "reward": {"gold": 200, "items": [("milk_tea", 2)]}},
-        4: {"title": "Two Candles", "bg": (250, 214, 150), "pages": [
-            (None, "Luang Por lights two candles from a single flame."),
-            ("Luang Por", "See? The first candle loses nothing by lighting the second."),
-            ("Luang Por", "So it is with you and {q}. Share your light freely."),
-            ("Luang Por", "Carry this merit home. Return whenever your minds are heavy.")],
+        4: {"title": "两支蜡烛", "bg": (250, 214, 150), "pages": [
+            (None, "Luang Por 用同一簇火苗点亮了两支蜡烛。"),
+            ("Luang Por", "你看，第一支蜡烛点亮第二支，自己一点也不会少。"),
+            ("Luang Por", "你和 {q} 也是这样。尽管把光分出去吧。"),
+            ("Luang Por", "把这份功德带回家吧。心里沉重的时候，随时回来。")],
             "reward": {"gold": 400, "items": []}},
-        6: {"title": "Walking Meditation", "bg": (236, 214, 170), "pages": [
-            (None, "Luang Por walks slowly around the temple hall. He waves you to follow."),
-            ("Luang Por", "Step. Breathe. Step. There is nowhere to hurry to."),
-            (None, "You walk three slow circles together. The world feels quieter."),
-            ("Luang Por", "Bring this calm to your fields. Crops grow better near a peaceful heart.")],
+        6: {"title": "行禅", "bg": (236, 214, 170), "pages": [
+            (None, "Luang Por 在寺院大殿里慢慢走着，招手示意你们跟上。"),
+            ("Luang Por", "迈步。呼吸。再迈步。没有什么地方需要赶。"),
+            (None, "你们一起慢绕了三圈。世界似乎安静了些。"),
+            ("Luang Por", "把这份平静带到田里去。心静了，庄稼也长得更好。")],
             "reward": {"gold": 500, "items": [("egg_custard", 2)]}},
-        8: {"title": "Blessing String", "bg": (255, 226, 170), "pages": [
-            (None, "Luang Por ties a white cotton string around {p}'s wrist, then {q}'s."),
-            ("Luang Por", "Sai sin. A thread of blessing. It joins your fortunes together."),
-            ("Luang Por", "When one of you stumbles, the other will feel the pull. Help each other up."),
-            ("Luang Por", "Go in peace, my children. This temple will always be your home too.")],
+        8: {"title": "祈福线", "bg": (255, 226, 170), "pages": [
+            (None, "Luang Por 在 {p} 的手腕上系了一根白棉线，接着是 {q}。"),
+            ("Luang Por", "Sai sin，一根祈福的线。它把你们的命运连在一起。"),
+            ("Luang Por", "你们中有一个绊倒时，另一个会感到那股牵动。要把彼此扶起来。"),
+            ("Luang Por", "平安地去吧，孩子们。这座寺院也永远是你们的家。")],
             "reward": {"gold": 1000, "items": [("milk_tea", 3)]}},
     },
     "Fah": {
-        2: {"title": "Taste Test", "bg": (250, 206, 176), "pages": [
-            (None, "Fah waves you over, holding a plate of wobbly pastries."),
-            ("Fah", "Okay okay okay. New recipe. Be honest. Brutally honest."),
-            (None, "You take a bite. It is... surprisingly amazing."),
-            ("Fah", "REALLY?! Eee! Take some home! Share with {q}!")],
+        2: {"title": "试吃", "bg": (250, 206, 176), "pages": [
+            (None, "Fah 端着一盘颤悠悠的点心，招手叫你们过去。"),
+            ("Fah", "好，好，好。新配方。说实话。要毫不留情地说实话。"),
+            (None, "你咬了一口。居然……出奇地好吃。"),
+            ("Fah", "真的吗？！呀！带点回家！分给 {q} 尝尝！")],
             "reward": {"gold": 0, "items": [("egg_custard", 2), ("milk_tea", 2)]}},
-        4: {"title": "The Burnt Cake", "bg": (236, 176, 150), "pages": [
-            (None, "Smoke drifts from the cafe window. Fah is fanning a charred cake."),
-            ("Fah", "It was for my mum's recipe contest! It's ruined!"),
-            (None, "Together you scrape off the burnt top and cover it in fruit."),
-            ("Fah", "...It actually looks better now. You two are geniuses!"),
-            ("Fah", "Here, the prize money. You earned half. No -- all of it!")],
+        4: {"title": "烤焦的蛋糕", "bg": (236, 176, 150), "pages": [
+            (None, "咖啡馆窗口飘出烟来。Fah 正扇着一个烤焦的蛋糕。"),
+            ("Fah", "这是为妈妈的食谱比赛准备的！全毁了！"),
+            (None, "你们俩一起刮掉烤焦的表层，再铺满水果。"),
+            ("Fah", "……这么一弄反而更好看了。你们俩真是天才！"),
+            ("Fah", "给，奖金。你们该拿一半。不——全拿去！")],
             "reward": {"gold": 350, "items": [("fruit_salad", 2)]}},
-        6: {"title": "Cafe After Dark", "bg": (190, 150, 190), "pages": [
-            (None, "The cafe is closed, chairs up on the tables. Fah pours two teas."),
-            ("Fah", "I almost sold this place last year. Nobody came in."),
-            ("Fah", "Then you two started showing up. Every day. Muddy boots and all."),
-            ("Fah", "So... thank you. Here's my secret recipe book page. Don't lose it!")],
+        6: {"title": "打烊后的咖啡馆", "bg": (190, 150, 190), "pages": [
+            (None, "咖啡馆打烊了，椅子倒扣在桌上。Fah 倒了两杯茶。"),
+            ("Fah", "去年我差点把这店卖了。根本没人进来。"),
+            ("Fah", "后来你们俩就开始来了。天天来。靴子上还带着泥巴。"),
+            ("Fah", "所以……谢谢你们。这是我秘方食谱里的一页。别弄丢了！")],
             "reward": {"gold": 300, "items": [("pumpkin_pie", 2)]}},
-        8: {"title": "Named on the Menu", "bg": (255, 222, 170), "pages": [
-            (None, "A new chalkboard hangs outside: 'THE DUO -- two layers, one heart.'"),
-            ("Fah", "Ta-daa! It's our bestseller already!"),
-            ("Fah", "You two taught me that the best recipes need two cooks."),
-            ("Fah", "Best friends forever, okay? Pinky swear. Both of you!")],
+        8: {"title": "菜单留名", "bg": (255, 222, 170), "pages": [
+            (None, "门外挂着一块新黑板：“THE DUO”——两层，一颗心。"),
+            ("Fah", "嗒哒！已经是我们的销冠了！"),
+            ("Fah", "你们俩教会了我，最好的配方需要两个厨师。"),
+            ("Fah", "永远是最好的朋友，好吗？拉钩。你们两个都要！")],
             "reward": {"gold": 800, "items": [("pumpkin_pie", 3), ("egg_custard", 3)]}},
     },
     "Somchai": {
-        2: {"title": "The Quiet Rule", "bg": (150, 186, 206), "pages": [
-            (None, "Grandpa Somchai doesn't look up from his line."),
-            ("Somchai", "Sit. Don't talk. Watch the float."),
-            (None, "You sit in silence. A gull lands nearby. The float bobs."),
-            ("Somchai", "...Hm. You can sit still. Rare, for young people. Take this.")],
+        2: {"title": "安静的规矩", "bg": (150, 186, 206), "pages": [
+            (None, "Grandpa Somchai 盯着鱼线，头也不抬。"),
+            ("Somchai", "坐下。别说话。盯着浮漂。"),
+            (None, "你们安静地坐着。一只海鸥落在旁边。浮漂轻轻起伏。"),
+            ("Somchai", "……嗯。能坐得住。年轻人里少见。拿着。")],
             "reward": {"gold": 120, "items": [("sardine", 3)]}},
-        4: {"title": "Malee's Hat", "bg": (206, 186, 150), "pages": [
-            (None, "Somchai is holding an old woven hat, frayed at the brim."),
-            ("Somchai", "My wife Malee wore this. She could out-fish me any day."),
-            ("Somchai", "She'd have liked you two. Always laughing together."),
-            ("Somchai", "Here. Her old tackle box. It should catch fish, not dust.")],
+        4: {"title": "Malee 的帽子", "bg": (206, 186, 150), "pages": [
+            (None, "Somchai 手里捧着一顶旧编织帽，帽檐已经磨出了毛边。"),
+            ("Somchai", "这顶帽子是我妻子 Malee 戴过的。论钓鱼，她哪天都能赢我。"),
+            ("Somchai", "她一定会喜欢你们俩的。总是一起笑个不停。"),
+            ("Somchai", "给。她以前的旧渔具箱。它该用来钓鱼，不该用来积灰。")],
             "reward": {"gold": 300, "items": [("halibut", 1)]}},
-        6: {"title": "The One That Got Away", "bg": (110, 140, 176), "pages": [
-            (None, "At the end of the pier, Somchai points at the dark water."),
-            ("Somchai", "Forty years I've chased one fish. A giant. Silver as the moon."),
-            ("Somchai", "Maybe I'm not meant to catch it. Maybe you are."),
-            ("Somchai", "If you ever do... let it see the sky. Then tell me about it.")],
+        6: {"title": "溜走的大鱼", "bg": (110, 140, 176), "pages": [
+            (None, "在码头尽头，Somchai 指着幽暗的水面。"),
+            ("Somchai", "一条鱼，我追了四十年。一条大鱼。银得像月亮。"),
+            ("Somchai", "也许这条鱼不该由我钓上来。也许该由你们。"),
+            ("Somchai", "要是你们真钓到了……让它看一眼天空。然后回来讲给我听。")],
             "reward": {"gold": 400, "items": [("swordfish", 1)]}},
-        8: {"title": "Grandpa", "bg": (236, 196, 150), "pages": [
-            (None, "Somchai hands you a small carved wooden fish."),
-            ("Somchai", "I carved two. One for each of you."),
-            ("Somchai", "I never had grandchildren. But these days... I feel like I do."),
-            ("Somchai", "Now go on. Don't make an old man cry on his own pier.")],
+        8: {"title": "爷爷", "bg": (236, 196, 150), "pages": [
+            (None, "Somchai 递给你们一条小小的木雕鱼。"),
+            ("Somchai", "我刻了两条。你们俩一人一条。"),
+            ("Somchai", "我这辈子没有孙辈。可如今……我觉得自己也有了。"),
+            ("Somchai", "去吧。别让一个老头子在自家码头上掉眼泪。")],
             "reward": {"gold": 900, "items": [("fish_dinner", 3)]}},
     },
     "Kai": {
-        2: {"title": "First Spark", "bg": (240, 176, 120), "pages": [
-            (None, "Kai is hammering a nail. Very, very hard. It is very bent."),
-            ("Kai", "It's supposed to be a horseshoe! ...For a very small horse."),
-            ("Kai", "Hey {p}, can you hold this? No wait, it's hot! Sorry!"),
-            ("Kai", "Here, have some ore! I found extra. Don't tell Master!")],
+        2: {"title": "第一簇火花", "bg": (240, 176, 120), "pages": [
+            (None, "Kai 正在敲一颗钉子。敲得特别、特别使劲。钉子已经歪得不成样子了。"),
+            ("Kai", "这本来要做成马蹄铁的！……给一匹特别小的马用的。"),
+            ("Kai", "嘿 {p}，能帮我拿一下这个吗？不对，等等，烫！抱歉！"),
+            ("Kai", "来，这些矿石给你！我多找到了些。别告诉师父！")],
             "reward": {"gold": 0, "items": [("copper", 8), ("iron", 3)]}},
-        4: {"title": "Lost in the Mine", "bg": (150, 130, 176), "pages": [
-            (None, "Kai looks pale, clutching a lantern."),
-            ("Kai", "I went down to floor five alone. The lantern went out."),
-            ("Kai", "I thought about you two. How you always go down together."),
-            ("Kai", "So I sang until I found the ladder. Haha... Please don't tell Master.")],
+        4: {"title": "迷失矿洞", "bg": (150, 130, 176), "pages": [
+            (None, "Kai 脸色苍白，紧抱着一盏提灯。"),
+            ("Kai", "我一个人下到了第五层。提灯灭了。"),
+            ("Kai", "我想到了你们俩。你们俩总是一起下矿。"),
+            ("Kai", "所以我就一直唱歌，直到找到梯子。哈哈……拜托别告诉师父。")],
             "reward": {"gold": 250, "items": [("gold_ore", 2)]}},
-        6: {"title": "The First Blade", "bg": (200, 200, 216), "pages": [
-            (None, "Kai proudly holds up a small, slightly wobbly knife."),
-            ("Kai", "My first REAL blade! Master said it's 'not terrible'!"),
-            ("Kai", "That's the nicest thing he's ever said! Ever!"),
-            ("Kai", "I made it with the ore you two gave me. So it's half yours!")],
+        6: {"title": "第一把刀", "bg": (200, 200, 216), "pages": [
+            (None, "Kai 自豪地举起一把小小的、有点歪的刀。"),
+            ("Kai", "我第一把真正的刀！师父说它“不算太差”！"),
+            ("Kai", "这是他夸过我最动听的话！有史以来！"),
+            ("Kai", "我是用你们俩给我的矿石做的。所以一半算你们的！")],
             "reward": {"gold": 400, "items": [("iron", 6), ("gold_ore", 2)]}},
-        8: {"title": "Apprentice No More", "bg": (255, 206, 120), "pages": [
-            (None, "The whole town gathers as Kai is handed his own hammer."),
-            ("Kai", "I'm a real smith now! Can you believe it?!"),
-            ("Kai", "You two believed in me before anyone. Even before me!"),
-            ("Kai", "This is my best work. It's for your farm. Forever and ever!")],
+        8: {"title": "正式出师", "bg": (255, 206, 120), "pages": [
+            (None, "全镇的人都聚在一起，看 Kai 接过属于自己的锤子。"),
+            ("Kai", "我现在是真正的铁匠了！你敢信吗？！"),
+            ("Kai", "你们俩比谁都更早相信我。比我自己都早！"),
+            ("Kai", "这是我最好的作品。送给你们的农场。永远永远！")],
             "reward": {"gold": 800, "items": [("iridium_ore", 2)]}},
     },
     "Luna": {
-        2: {"title": "Colour Study", "bg": (200, 186, 236), "pages": [
-            (None, "Luna's easel shows a blur of soft greens and a small golden dot."),
-            ("Luna", "That's you, {p}. The golden dot. You were laughing."),
-            ("Luna", "People are easier to paint when they're happy."),
-            ("Luna", "Here, some blueberries. For... inspiration. Mine, not yours.")],
+        2: {"title": "色彩习作", "bg": (200, 186, 236), "pages": [
+            (None, "Luna 的画架上是一片模糊的柔绿，还有一个小小的金点。"),
+            ("Luna", "那就是你，{p}。那个金点。你在笑。"),
+            ("Luna", "人开心的时候更好画。"),
+            ("Luna", "给，一些蓝莓。为了……找灵感。是给我自己找的，不是给你。")],
             "reward": {"gold": 100, "items": [("blueberry", 3)]}},
-        4: {"title": "Lost Paintings", "bg": (176, 170, 220), "pages": [
-            (None, "Luna sits among torn canvases, looking lost."),
-            ("Luna", "The wind took my whole sketchbook into the pond."),
-            ("Luna", "...But look. The water made the colours bleed. It's beautiful."),
-            ("Luna", "Maybe losing things just makes room for new colours. Thank you for staying.")],
+        4: {"title": "遗失的画", "bg": (176, 170, 220), "pages": [
+            (None, "Luna 坐在一堆撕破的画布中间，一脸茫然。"),
+            ("Luna", "风把我的整本速写本都吹进池塘了。"),
+            ("Luna", "……不过你看。水把颜色晕染开了。真美。"),
+            ("Luna", "也许弄丢一些东西，只是给新的颜色腾地方。谢谢你留下来。")],
             "reward": {"gold": 300, "items": [("seed:crocus", 5)]}},
-        6: {"title": "The Portrait", "bg": (236, 200, 220), "pages": [
-            (None, "Luna turns her easel around. It's a portrait of you and {q}."),
-            ("Luna", "I've been painting it in secret all season."),
-            ("Luna", "I wanted to capture how you look at each other. It's the hardest colour."),
-            ("Luna", "It's going in the town hall. Everyone will see it. Okay?")],
+        6: {"title": "肖像画", "bg": (236, 200, 220), "pages": [
+            (None, "Luna 把画架转过来。上面是你和 {q} 的画像。"),
+            ("Luna", "这一整季我都在偷偷画它。"),
+            ("Luna", "我想画下你们看向彼此的样子。那是最难调的颜色。"),
+            ("Luna", "它要挂到镇公所去。大家都会看到。可以吗？")],
             "reward": {"gold": 500, "items": [("fruit_salad", 2)]}},
-        8: {"title": "The Mural", "bg": (255, 214, 190), "pages": [
-            (None, "At sunrise, Luna unveils a mural of the whole valley."),
-            (None, "Every villager is in it. And in the middle, two farmers holding hands."),
-            ("Luna", "You two are the heart of the valley now. I just painted what's true."),
-            ("Luna", "Thank you for being my friends. My brightest colours.")],
+        8: {"title": "壁画", "bg": (255, 214, 190), "pages": [
+            (None, "日出时，Luna 为整座山谷的壁画揭幕。"),
+            (None, "画里有每一位镇民。正中间，是两位手牵手的农夫。"),
+            ("Luna", "你们俩现在是奶娃谷的心脏。我只是把真实画了出来。"),
+            ("Luna", "谢谢你们做我的朋友。我最明亮的颜色。")],
             "reward": {"gold": 900, "items": [("crocus", 3)]}},
     },
 }

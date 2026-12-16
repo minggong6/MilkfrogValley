@@ -21,6 +21,7 @@ def check(tmp):
     def key(*keys):
         for k in keys:
             pg.event.post(pg.event.Event(pg.KEYDOWN, key=k, unicode="", mod=0))
+            pg.event.post(pg.event.Event(pg.KEYUP, key=k, mod=0))
             g.handle_events()
 
     def click(rect):
@@ -78,7 +79,9 @@ def check(tmp):
         g.step(duration)
         assert not g.meme.active and g.time.minutes == before
         key(pg.K_RIGHT)
-    key(pg.K_ESCAPE, pg.K_TAB, pg.K_RETURN)
+    key(pg.K_ESCAPE, pg.K_TAB)
+    # Returning from F8 restores focus to the theatre button.
+    click(next(row["hit"] for row in g.menu.layout() if row.get("action") == "start"))
     assert g.state == "play" and g.skin() == 1
     g.fade = 0
     key(pg.K_TAB)

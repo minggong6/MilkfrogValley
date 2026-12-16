@@ -225,14 +225,14 @@ def main():
         ip.assert_called_once()
     small_layout()
     click(hit("editip"))
-    assert game._text_input
+    assert game._text_input_enabled
     for c in "127.0.0.1":
         key(ord(c), c)
     with patch.object(game, "start_client") as connect:
         key(pg.K_RETURN)
         connect.assert_called_once_with("127.0.0.1")
     assert menu.page == "main" and not menu.editing_ip
-    assert not game._text_input
+    assert not game._text_input_enabled
     from src.net import PORT
     with patch("src.net.transport.local_ip", return_value="127.0.0.1"):
         click(hit("online"))
@@ -266,14 +266,14 @@ def main():
         assert game.creator.looks[0]["name"].endswith("a")
         key(pg.K_RETURN)
         start.assert_called_once()
-    assert not game._text_input
+    assert not game._text_input_enabled
     game.begin_play()
     game._open_cat_card(0)
     game.cat_card.sel = game.cat_card.OPTS.index("rename")
     key(P1_KEYS["action"])
-    assert game._text_input
+    assert game._text_input_enabled
     key(pg.K_ESCAPE)
-    assert not game._text_input
+    assert not game._text_input_enabled
     key(pg.K_ESCAPE)
     assert game.state == "play"
     print("PASS  Shift shortcuts, focus recovery and text input only while editing")

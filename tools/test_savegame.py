@@ -230,7 +230,7 @@ class FarmSaveTests(unittest.TestCase):
     def test_migrate_farm_pair_independently_of_settings(self):
         with tempfile.TemporaryDirectory() as home:
             old, newer, dst = (Path(home, name) for name in
-                               ("NaiwaValley", "NaiwaValley-0.3", "NaiwaValley-0.4"))
+                               ("NaiwaValley", "NaiwaValley-0.4", "NaiwaValley-0.5"))
             for path in (old, newer, dst):
                 path.mkdir()
             main, bak, settings = dst / "savegame.json", dst / "savegame.bak", dst / "settings.json"

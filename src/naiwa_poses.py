@@ -1,6 +1,7 @@
 """Hero animation from the original transparent front, back and profile cutouts."""
 from functools import lru_cache
 import math
+from pathlib import Path
 import pygame as pg
 
 from .character_images import sprite, shadow
@@ -10,6 +11,8 @@ from .player_profiles import MODELS, model_index
 def _beat(t, tempo):
     # Accumulated dt can put the same beat just below an integer at one FPS.
     return int(round(t * tempo, 8))
+
+_TITLE_PIXEL_DIR = Path(__file__).resolve().parents[1] / "assets" / "characters" / "title"
 
 
 def _frame(side, name, t, facing, height):
@@ -118,6 +121,50 @@ def _panel(side, name, t, facing, size):
 
 def large_pose(side, name, t, facing="down", size=192):
     return _panel(side, name, t, facing, size)
+
+
+@lru_cache(maxsize=16)
+def _title_pixel(side, facing):
+    path = _TITLE_PIXEL_DIR / (MODELS[side] + "_" + facing + ".png")
+    try:
+        pic = pg.image.load(str(path)).convert_alpha()
+    except (OSError, pg.error):
+        return None
+    return pic if pg.mask.from_surface(pic).count() else None
+
+
+def large_pixel_pose(side, name, t, facing="down", size=192):
+    """Pixel-art title pose with the same facing changes and beats as large_pose."""
+    rate = math.tau * t
+    jump = 0.0
+    if name == "spin":
+        facing = ("down", "left", "up", "right")[int(t * 9) % 4]
+        jump = abs(math.sin(rate * 2)) * .1
+    elif name == "shock":
+        jump = max(0, math.sin(rate * 1.6)) * .15
+    elif name == "dance":
+        facing = ("left", "down", "right", "down")[int(t * 5) % 4]
+        jump = abs(math.sin(rate * 2.5)) * .1
+    elif name == "wave":
+        jump = max(0, math.sin(rate * 2)) * .075
+    elif name in ("belly", "heart"):
+        jump = abs(math.sin(rate * 2.5)) * .04
+    elif name == "dab":
+        facing = "right" if int(t * 3) % 2 else "left"
+        jump = abs(math.sin(rate * 2)) * .03
+    elif name == "idle":
+        jump = math.sin(rate * 4) * .02
+    elif name == "walk":
+        jump = abs(math.sin(rate * 2)) * .062
+    height = round(size * .81)
+    pic = _title_pixel(side, facing)
+    if pic is None:
+        return None
+    if pic.get_height() != height:
+        pic = pg.transform.scale(pic, (max(1, round(pic.width * height / pic.height)), height))
+    canvas = pg.Surface((size, size), pg.SRCALPHA)
+    canvas.blit(pic, pic.get_rect(midbottom=(size // 2, round(size * .96) - round(height * jump))))
+    return canvas
 
 
 def pose(side, name, t, facing="down"):

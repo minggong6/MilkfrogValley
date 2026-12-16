@@ -3,8 +3,8 @@ r"""JSON save/load for game progress and settings -- crash-safe and update-safe.
 WHERE SAVES LIVE
 ----------------
 Saves are stored in a stable per-user folder OUTSIDE the game directory:
-  Windows : %APPDATA%\NaiwaValley-0.4\
-  Linux   : ~/.local/share/NaiwaValley-0.4/   (or $XDG_DATA_HOME)
+  Windows : %APPDATA%\NaiwaValley-0.5\
+  Linux   : ~/.local/share/NaiwaValley-0.5/   (or $XDG_DATA_HOME)
 This is the important fix: updating or replacing the game folder can no longer
 wipe your progress, because the save isn't inside the game folder anymore.
 First launch imports a copy of the previous Naiwa Valley farm.
@@ -38,7 +38,7 @@ def _user_dir():
     if not base:
         base = os.environ.get("XDG_DATA_HOME") or \
             os.path.join(os.path.expanduser("~"), ".local", "share")
-    d = os.path.join(base, "NaiwaValley-0.4")
+    d = os.path.join(base, "NaiwaValley-0.5")
     try:
         os.makedirs(d, exist_ok=True)
     except OSError:
@@ -69,12 +69,14 @@ def _migrate_once():
     try:
         # Opening settings alone does not start a farm. Select their sources
         # independently, but never mix one farm's primary with another's backup.
-        for group in (_slot_paths(1)[:2], (SETTINGS_PATH,)):
+        groups = [_slot_paths(slot)[:2] for slot in SLOT_IDS]
+        groups.extend([(SETTINGS_PATH,), (os.path.join(_DIR, "last_slot.json"),)])
+        for group in groups:
             # A group's last file marks it complete. In particular, never
             # hide an existing backup-only farm with an older primary.
             if os.path.exists(group[-1]):
                 continue
-            for version in ("NaiwaValley-0.3", "NaiwaValley"):
+            for version in ("NaiwaValley-0.4", "NaiwaValley-0.3", "NaiwaValley"):
                 previous = [(os.path.join(base, version, os.path.basename(dst)), dst)
                             for dst in group]
                 if not any(os.path.isfile(old) for old, _ in previous):

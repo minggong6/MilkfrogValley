@@ -361,25 +361,68 @@ def _frog(pose, fl):
     if fl < 0:
         _WC[key] = pygame.transform.flip(_frog(pose, 1), True, False)
         return _WC[key]
-    g, gd, belly = (110, 186, 96), (60, 120, 60), (206, 232, 160)
-    s = pygame.Surface((18, 14), pygame.SRCALPHA)
+    s = pygame.Surface((32, 24), pygame.SRCALPHA)
+    outline, deep = (40, 80, 46), (56, 110, 58)
+    mid, light, hi = (96, 166, 78), (142, 200, 106), (208, 234, 152)
+    belly, belly_dk = (234, 232, 166), (188, 200, 124)
+    cream, pupil = (250, 250, 232), (22, 30, 24)
+
+    def eyes(x1, x2, y):
+        for ex in (x1, x2):
+            pygame.draw.circle(s, outline, (ex, y), 4)
+            pygame.draw.circle(s, cream, (ex, y), 3)
+            pygame.draw.circle(s, pupil, (ex + 1, y + 1), 2)
+            s.set_at((ex + 1, y), (255, 255, 248, 255))
+            s.set_at((ex, y - 1), (255, 255, 248, 255))
+
     if pose == "hop":
-        pygame.draw.line(s, gd, (4, 9), (0, 13), 2)                      # stretched legs
-        pygame.draw.line(s, gd, (6, 10), (2, 13), 2)
-        pygame.draw.ellipse(s, g, (3, 3, 12, 7))
-        pygame.draw.ellipse(s, gd, (3, 3, 12, 7), 1)
-        pygame.draw.line(s, gd, (13, 8), (16, 12), 2)
+        # stretched-back hind legs
+        for a, b, c in (((11, 15), (5, 17), (1, 22)),
+                        ((13, 18), (7, 21), (3, 23))):
+            pygame.draw.lines(s, outline, False, [a, b, c], 5)
+            pygame.draw.lines(s, deep, False, [a, b, c], 3)
+            pygame.draw.line(s, mid, b, c, 1)
+            pygame.draw.circle(s, outline, c, 3)
+            pygame.draw.circle(s, mid, c, 2)
+            pygame.draw.line(s, outline, (c[0], c[1]), (c[0] - 2, c[1] + 1), 1)
+        # body, back highlight and belly
+        pygame.draw.ellipse(s, outline, (5, 7, 25, 15))
+        pygame.draw.ellipse(s, mid, (6, 8, 23, 13))
+        pygame.draw.ellipse(s, light, (9, 8, 14, 6))
+        pygame.draw.ellipse(s, belly, (18, 14, 11, 6))
+        pygame.draw.ellipse(s, belly_dk, (20, 17, 8, 3))
+        for x, y, r in ((11, 13, 2), (15, 16, 1), (18, 12, 1), (8, 17, 1)):
+            pygame.draw.circle(s, deep, (x, y), r)
+        # reaching front legs
+        for a, b in (((26, 17), (30, 22)), ((22, 19), (27, 23))):
+            pygame.draw.line(s, outline, a, b, 4)
+            pygame.draw.line(s, deep, a, b, 2)
+        eyes(20, 27, 5)
+        pygame.draw.lines(s, outline, False, [(22, 11), (26, 13), (30, 12)], 1)
     else:
-        pygame.draw.ellipse(s, gd, (1, 8, 7, 5))                         # haunch
-        pygame.draw.ellipse(s, g, (3, 4, 12, 9))
-        pygame.draw.ellipse(s, belly, (8, 8, 6, 4))
-        pygame.draw.ellipse(s, gd, (3, 4, 12, 9), 1)
-        pygame.draw.line(s, gd, (12, 11), (14, 13), 2)
-    for ex in (10, 13):                                                  # eye bumps
-        pygame.draw.circle(s, g, (ex, 4), 2)
-        pygame.draw.circle(s, (250, 250, 240), (ex, 4), 1)
-    pygame.draw.circle(s, (20, 20, 20), (13, 4), 1)
-    s = _up(s, 1.45)
+        # folded haunch and rear foot
+        pygame.draw.ellipse(s, outline, (1, 11, 14, 12))
+        pygame.draw.ellipse(s, deep, (2, 12, 12, 10))
+        pygame.draw.ellipse(s, mid, (4, 13, 7, 5))
+        pygame.draw.line(s, outline, (5, 21), (13, 22), 4)
+        pygame.draw.line(s, deep, (5, 21), (13, 22), 2)
+        # rounded body and belly
+        pygame.draw.ellipse(s, outline, (5, 6, 25, 17))
+        pygame.draw.ellipse(s, mid, (6, 7, 23, 15))
+        pygame.draw.ellipse(s, light, (9, 8, 14, 6))
+        pygame.draw.ellipse(s, belly, (17, 14, 11, 9))
+        pygame.draw.ellipse(s, belly_dk, (19, 18, 8, 4))
+        for x, y, r in ((10, 12, 2), (14, 15, 1), (16, 10, 1), (8, 16, 1)):
+            pygame.draw.circle(s, deep, (x, y), r)
+        # front leg / webbed foot
+        pygame.draw.line(s, outline, (23, 18), (29, 21), 4)
+        pygame.draw.line(s, deep, (23, 18), (29, 21), 2)
+        pygame.draw.line(s, outline, (29, 21), (31, 22), 2)
+        pygame.draw.line(s, outline, (29, 21), (31, 20), 2)
+        eyes(18, 25, 5)
+        pygame.draw.lines(s, outline, False, [(21, 11), (25, 13), (29, 12)], 1)
+        s.set_at((27, 9), outline)
+        s.set_at((29, 9), outline)
     _WC[key] = s
     return s
 
@@ -389,13 +432,36 @@ def _jumpfish(ang, fl):
     key = ("jf", ang, fl)
     if key in _WC:
         return _WC[key]
-    s = pygame.Surface((14, 8), pygame.SRCALPHA)
-    col = (176, 200, 220)
-    pygame.draw.polygon(s, _dk(col, 0.8), [(3, 4), (0, 1), (0, 7)])
-    pygame.draw.ellipse(s, col, (2, 1, 11, 6))
-    pygame.draw.ellipse(s, (236, 244, 250), (4, 4, 8, 2))
-    pygame.draw.circle(s, (30, 30, 40), (10, 3), 1)
-    s = _up(s, 1.4)
+    s = pygame.Surface((28, 14), pygame.SRCALPHA)
+    outline, back = (28, 64, 84), (68, 126, 156)
+    mid, light, belly = (112, 170, 190), (166, 210, 222), (234, 244, 234)
+    fin, fin_dk = (238, 164, 104), (184, 112, 60)
+    cream, pupil = (250, 250, 236), (24, 30, 32)
+    # forked tail fin and dorsal fin
+    pygame.draw.polygon(s, outline, [(0, 0), (8, 6), (0, 14), (3, 7)])
+    pygame.draw.polygon(s, fin_dk, [(1, 2), (7, 6), (1, 12), (3, 7)])
+    pygame.draw.polygon(s, fin, [(2, 4), (5, 6), (2, 10), (3, 7)])
+    pygame.draw.polygon(s, outline, [(8, 4), (13, 0), (18, 4)])
+    pygame.draw.polygon(s, fin_dk, [(9, 4), (13, 1), (17, 4)])
+    pygame.draw.polygon(s, fin, [(10, 4), (13, 2), (16, 4)])
+    # plump body
+    pygame.draw.ellipse(s, outline, (5, 2, 22, 11))
+    pygame.draw.ellipse(s, mid, (6, 3, 20, 9))
+    pygame.draw.ellipse(s, back, (8, 3, 16, 4))
+    pygame.draw.ellipse(s, light, (9, 5, 13, 2))
+    pygame.draw.ellipse(s, belly, (10, 8, 15, 4))
+    # side fin and rows of scales
+    pygame.draw.polygon(s, outline, [(16, 8), (21, 7), (19, 12)])
+    pygame.draw.polygon(s, fin, [(17, 8), (20, 8), (19, 11)])
+    for x, y in ((11, 8), (13, 6), (15, 7), (18, 7)):
+        pygame.draw.arc(s, (206, 230, 236), (x, y, 3, 2), 3.6, 6.0, 1)
+    # eye, gill and mouth
+    pygame.draw.circle(s, outline, (23, 6), 3)
+    pygame.draw.circle(s, cream, (23, 6), 2)
+    pygame.draw.circle(s, pupil, (24, 6), 1)
+    s.set_at((24, 5), (255, 255, 248, 255))
+    pygame.draw.arc(s, outline, (20, 6, 7, 5), 3.4, 5.4, 1)
+    pygame.draw.line(s, outline, (25, 9), (27, 9), 1)
     if ang:
         s = pygame.transform.rotate(s, -35 * ang)
     if fl < 0:
@@ -413,34 +479,150 @@ def _duck(kind, pose, fl):
     if fl < 0:
         _WC[key] = pygame.transform.flip(_duck(kind, pose, 1), True, False)
         return _WC[key]
-    s = pygame.Surface((22, 16), pygame.SRCALPHA)
+    s = pygame.Surface((36, 24), pygame.SRCALPHA)
     if kind == "drake":
-        body, head, chest, bill = (196, 186, 170), (60, 138, 92), (136, 90, 70), (242, 196, 70)
+        C = dict(
+            outline=(40, 48, 48), body=(194, 194, 184), body_dk=(142, 146, 142),
+            body_lt=(226, 226, 214), chest=(126, 82, 62), chest_dk=(94, 60, 46),
+            chest_lt=(160, 108, 80), head=(52, 134, 96), head_dk=(32, 94, 68),
+            head_lt=(96, 176, 132), bill=(244, 188, 78), bill_dk=(194, 132, 42),
+            bill_lt=(255, 218, 132), wing=(160, 162, 154), wing_dk=(112, 118, 116),
+            wing_lt=(210, 212, 200), tail=(52, 56, 60), tail_lt=(98, 102, 100),
+            eye=(250, 248, 230), pupil=(28, 30, 32))
     elif kind == "hen":
-        body, head, chest, bill = (170, 128, 88), (150, 110, 76), (186, 144, 102), (226, 150, 70)
+        C = dict(
+            outline=(82, 56, 38), body=(164, 120, 82), body_dk=(120, 86, 56),
+            body_lt=(206, 164, 114), chest=(208, 168, 118), chest_dk=(168, 126, 88),
+            chest_lt=(232, 198, 148), head=(148, 104, 68), head_dk=(100, 70, 46),
+            head_lt=(192, 148, 102), bill=(232, 156, 72), bill_dk=(174, 108, 48),
+            bill_lt=(255, 204, 124), wing=(128, 90, 62), wing_dk=(92, 62, 42),
+            wing_lt=(178, 136, 94), tail=(108, 76, 52), tail_lt=(146, 106, 72),
+            eye=(250, 242, 220), pupil=(36, 28, 24))
     else:
-        body, head, chest, bill = (246, 222, 110), (250, 230, 120), (246, 214, 100), (236, 160, 60)
-    ol = _dk(body, 0.55)
+        C = dict(
+            outline=(146, 104, 42), body=(252, 224, 110), body_dk=(220, 184, 72),
+            body_lt=(255, 244, 172), chest=(252, 228, 120), chest_dk=(226, 196, 86),
+            chest_lt=(255, 248, 190), head=(252, 228, 120), head_dk=(224, 192, 82),
+            head_lt=(255, 248, 180), bill=(242, 164, 66), bill_dk=(194, 118, 38),
+            bill_lt=(255, 206, 122), wing=(228, 194, 82), wing_dk=(198, 160, 58),
+            wing_lt=(252, 232, 148), tail=(220, 184, 72), tail_lt=(248, 224, 144),
+            eye=(254, 250, 232), pupil=(38, 30, 24))
+    small = kind == "duckling"
+    # a soft shadow under the duck and a fine waterline
+    pygame.draw.ellipse(s, (30, 60, 86, 50), (3, 17, 30, 7))
     if pose == "dip":
-        pygame.draw.ellipse(s, body, (5, 7, 12, 7))
-        pygame.draw.ellipse(s, ol, (5, 7, 12, 7), 1)
-        pygame.draw.polygon(s, _dk(body, 0.8), [(6, 9), (3, 3), (9, 8)])      # tail up
-    else:
-        pygame.draw.polygon(s, _dk(body, 0.8), [(3, 9), (0, 6), (4, 11)])     # tail
-        pygame.draw.ellipse(s, body, (2, 6, 15, 8))
-        pygame.draw.ellipse(s, chest, (10, 7, 7, 6))
-        pygame.draw.ellipse(s, ol, (2, 6, 15, 8), 1)
-        pygame.draw.ellipse(s, _dk(body, 0.85), (5, 7, 7, 3))                  # folded wing
-        small = kind == "duckling"
-        hx, hy, hr = (15, 5, 3) if not small else (14, 6, 3)
-        pygame.draw.circle(s, head, (hx, hy), hr)
-        pygame.draw.circle(s, _dk(head, 0.6), (hx, hy), hr, 1)
+        # tail feathers and the duck's back with its head underwater
+        if small:
+            body_outer, body_inner = (8, 14, 20, 8), (9, 15, 18, 6)
+            feathers = [([(10, 16), (7, 7), (11, 9), (14, 15)],
+                         [(10, 15), (9, 10), (11, 11), (13, 14)]),
+                        ([(13, 16), (12, 7), (16, 10), (18, 15)],
+                         [(13, 15), (13, 10), (15, 11), (16, 14)])]
+        else:
+            body_outer, body_inner = (7, 13, 23, 9), (8, 14, 21, 7)
+            feathers = [([(9, 16), (5, 5), (11, 9), (15, 15)],
+                         [(10, 15), (7, 8), (10, 10), (13, 14)]),
+                        ([(12, 16), (11, 6), (16, 9), (18, 14)],
+                         [(13, 15), (12, 9), (14, 10), (16, 13)])]
+        for outer, inner in feathers:
+            pygame.draw.polygon(s, C["outline"], outer)
+            pygame.draw.polygon(s, C["tail"], inner)
+            if not small:
+                pygame.draw.line(s, C["tail_lt"], inner[1], inner[2], 1)
+        pygame.draw.ellipse(s, C["outline"], body_outer)
+        pygame.draw.ellipse(s, C["body"], body_inner)
+        bx, by, bw, bh = body_inner
+        pygame.draw.ellipse(s, C["body_lt"], (bx + 2, by + 1, max(4, bw - 8), 2))
+        pygame.draw.ellipse(s, C["body_dk"], (bx + 2, by + bh - 3, max(4, bw - 4), 2))
         if kind == "drake":
-            pygame.draw.line(s, (250, 250, 250), (hx - 2, hy + 3), (hx + 2, hy + 3), 1)   # white collar
-        pygame.draw.polygon(s, bill, [(hx + 2, hy), (hx + 6, hy + 1), (hx + 2, hy + 2)])
-        pygame.draw.circle(s, (24, 22, 26), (hx + 1, hy - 1), 1)
-    pygame.draw.line(s, (214, 238, 255, 170), (2, 13), (19, 13), 1)          # waterline
-    s = _up(s, 1.35)
+            pygame.draw.line(s, (248, 246, 236), (bx + 2, by + 1), (bx + 7, by + 2), 1)
+        # folded wing on the mostly submerged back
+        pygame.draw.ellipse(s, C["wing_dk"], (bx + 5, by + 2, max(4, bw - 12), 3))
+        pygame.draw.line(s, C["wing_lt"], (bx + 7, by + 2), (bx + 7 + max(2, bw - 14), by + 2), 1)
+        _WC[key] = s
+        return s
+
+    # tail (behind the body), with a dark upper feather and a light edge
+    tail_outer = [(2, 9), (8, 11), (10, 16), (6, 18), (2, 14)]
+    tail_inner = [(4, 11), (8, 12), (9, 15), (6, 16), (4, 14)]
+    pygame.draw.polygon(s, C["outline"], tail_outer)
+    pygame.draw.polygon(s, C["tail"], tail_inner)
+    pygame.draw.line(s, C["tail_lt"], (5, 12), (7, 15), 1)
+
+    # rounded body
+    if small:
+        body_outer, body_inner = (5, 11, 22, 11), (6, 12, 20, 9)
+        head_center, head_inner = (28, 10), 5
+    else:
+        body_outer, body_inner = (4, 10, 25, 11), (5, 11, 23, 9)
+        head_center, head_inner = (29, 8), 5
+    pygame.draw.ellipse(s, C["outline"], body_outer)
+    pygame.draw.ellipse(s, C["body"], body_inner)
+    bx, by, bw, bh = body_inner
+    pygame.draw.ellipse(s, C["body_lt"], (bx + 3, by + 1, max(4, bw - 8), 3))
+    pygame.draw.ellipse(s, C["body_dk"], (bx + 2, by + bh - 4, max(4, bw - 5), 3))
+    # breast
+    chest_w = 8 if not small else 7
+    pygame.draw.ellipse(s, C["chest"], (bx + bw - chest_w - 1, by + 1, chest_w, bh - 1))
+    pygame.draw.ellipse(s, C["chest_lt"], (bx + bw - chest_w, by + 2, max(2, chest_w - 4), 3))
+    if small:
+        for i in range(2):
+            pygame.draw.circle(s, C["chest_dk"], (bx + 5 + i * 6, by + 8), 1)
+
+    # folded wing with a feathered trailing edge
+    wing = (9, 12, 14, 6) if not small else (10, 13, 11, 5)
+    pygame.draw.ellipse(s, C["outline"], (wing[0] - 1, wing[1] - 1, wing[2] + 2, wing[3] + 2))
+    pygame.draw.ellipse(s, C["wing"], wing)
+    pygame.draw.ellipse(s, C["wing_dk"], (wing[0] + 1, wing[1] + wing[3] - 3, wing[2] - 3, 2))
+    pygame.draw.line(s, C["wing_lt"], (wing[0] + 3, wing[1] + 1), (wing[0] + wing[2] - 4, wing[1] + 1), 1)
+    if not small:
+        if kind == "drake":
+            pygame.draw.ellipse(s, (70, 126, 190), (10, 13, 5, 3))        # blue speculum
+            pygame.draw.line(s, (246, 246, 238), (11, 14), (14, 14), 1)
+        else:
+            pygame.draw.line(s, C["wing_lt"], (11, 14), (15, 14), 1)     # plain wing bar
+        pygame.draw.line(s, C["wing_dk"], (13, 16), (20, 16), 1)
+    else:
+        pygame.draw.line(s, C["wing_dk"], (13, 16), (18, 16), 1)
+
+    # neck and head
+    neck = pygame.Rect(25, 8, 8, 8) if not small else pygame.Rect(24, 10, 7, 8)
+    pygame.draw.rect(s, C["outline"], neck, border_radius=3)
+    pygame.draw.rect(s, C["head"], neck.inflate(-2, -2), border_radius=2)
+    hx, hy = head_center
+    pygame.draw.circle(s, C["outline"], (hx, hy), head_inner + 1)
+    pygame.draw.circle(s, C["head"], (hx, hy), head_inner)
+    pygame.draw.ellipse(s, C["head_lt"], (hx - 3, hy - 3, 5, 3))
+    if kind == "drake":
+        pygame.draw.arc(s, (204, 206, 196), (24, 8, 11, 8), 0.4, 2.5, 2)  # collar base
+        pygame.draw.arc(s, (250, 248, 238), (24, 7, 11, 8), 0.4, 2.5, 1)  # white collar
+    elif kind == "hen":
+        pygame.draw.line(s, C["head_dk"], (25, 8), (28, 10), 1)           # brow stripe
+        pygame.draw.line(s, C["head_dk"], (24, 12), (30, 12), 1)
+
+    # bill
+    x0 = hx + 3
+    if small:
+        bill = [(x0, hy), (34, hy + 2), (34, hy + 4), (x0, hy + 4)]
+        outline_bill = [(x0 - 1, hy - 1), (35, hy + 1), (35, hy + 5), (x0 - 1, hy + 5)]
+        bill_mid = hy + 3
+    else:
+        bill = [(x0, hy - 1), (35, hy + 1), (35, hy + 3), (x0, hy + 3)]
+        outline_bill = [(x0 - 1, hy - 2), (35, hy), (35, hy + 4), (x0 - 1, hy + 4)]
+        bill_mid = hy + 2
+    pygame.draw.polygon(s, C["outline"], outline_bill)
+    pygame.draw.polygon(s, C["bill"], bill)
+    pygame.draw.line(s, C["bill_dk"], (x0 + 1, bill_mid), (34, bill_mid), 1)
+    s.set_at((min(34, x0 + 2), bill_mid - 1), C["bill_lt"])
+
+    # eye
+    ex, ey = hx + 2, hy - 2
+    pygame.draw.circle(s, C["outline"], (ex, ey), 2)
+    pygame.draw.circle(s, C["eye"], (ex, ey), 1)
+    s.set_at((ex, ey), C["pupil"])
+    s.set_at((ex + 1, ey - 1), (255, 255, 250, 255))
+
+    # waterline highlights over the lower body
     _WC[key] = s
     return s
 
@@ -1127,7 +1309,7 @@ class Wildlife:
             if not (vx0 < x < vx1 and vy0 < y < vy1):
                 continue
             spr = _frog(pose, f["fl"])
-            out.append((y, _shadow(16), (x - 8 - cam.x, y - 3 - cam.y)))
+            out.append((y, _shadow(22), (x - 11 - cam.x, y - 3 - cam.y)))
             out.append((y + 0.1, spr, (x - spr.get_width() / 2 - cam.x,
                                        y - spr.get_height() - h - cam.y)))
         for r in self.rabbits:

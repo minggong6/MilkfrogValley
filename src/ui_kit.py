@@ -38,16 +38,12 @@ _FONTS = {}
 
 
 def font(size, bold=False):
-    """Cached consolas font (the game's UI face)."""
-    key = (size, bold)
-    f = _FONTS.get(key)
-    if f is None:
-        f = _FONTS[key] = pygame.font.SysFont("consolas", size, bold=bold)
-    return f
+    """Cached CJK-capable UI face shared with the farm/journal screens."""
+    return wood.font(size, bold)
 
 
 def fit_font(text, maxw, sizes=(20, 18, 16, 14, 13, 12, 11, 10), bold=False):
-    """Largest consolas size in ``sizes`` in which ``text`` fits ``maxw``."""
+    """Largest UI-font size in ``sizes`` in which ``text`` fits ``maxw``."""
     for s in sizes:
         f = font(s, bold)
         if f.size(text)[0] <= maxw:
@@ -146,6 +142,8 @@ def wrap(fnt, text, maxw):
     if maxw <= 0:
         return ["" for _ in str(text).split("\n")]
     out = []
+    no_line_start = set("，。！？；：、”’）】》」』…—")
+    no_line_end = set("（“‘《「『【")
     for para in str(text).split("\n"):
         cur = ""
         for word in para.split(" "):

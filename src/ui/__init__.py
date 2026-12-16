@@ -59,10 +59,12 @@ def _thai_font(size, bold=False):
 
 class UI:
     def __init__(self):
-        self.font = pygame.font.SysFont("consolas", 18)
-        self.big = pygame.font.SysFont("consolas", 30, bold=True)
-        self.small = pygame.font.SysFont("consolas", 14)
-        self.tiny = pygame.font.SysFont("consolas", 11, bold=True)
+        # CJK-capable faces: the story/data text is now Chinese and the old
+        # English-only Consolas face would render it as empty boxes.
+        self.font = _kit.font(18)
+        self.big = _kit.font(30, True)
+        self.small = _kit.font(14)
+        self.tiny = _kit.font(11, True)
         self.thai = _thai_font(19)    # only used for the cabana hint (Thai glyphs)
         self.messages = []        # (text, ttl)
         self._mm_cache = {}       # area name -> base minimap surface

@@ -30,6 +30,11 @@ from .story_restore import RestorationMixin, FestivalGamesMixin, speaker_tag
 ART.register_all()
 
 VILLAGER_ORDER = ["Mira", "Tomas", "Elya", "Luang Por", "Fah", "Somchai", "Kai", "Luna"]
+_STORY_AREA_NAMES = {
+    "farm": "农场", "town": "小镇", "forest": "森林", "temple": "寺院",
+    "beach": "海滩", "meadow": "花甸", "home": "小屋", "coop": "鸡舍",
+    "mine": "矿洞", "mistcity": "雾城",
+}
 
 
 def _wrap(font, text, width):
@@ -128,10 +133,10 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
                            color=(255, 196, 120), seconds=6.0)
         for name in VILLAGER_ORDER:
             if self._story_is_birthday(name):
-                self.toast(f"{SD.display(name)}'s birthday!",
-                           "A gift today means a lot (x4 friendship)",
+                self.toast(f"{SD.display(name)} 的生日到了！",
+                           "今天送礼物效果特别好（好感度 ×4）",
                            icon=None, color=(255, 170, 200), seconds=5.0)
-                self.ui.log(f"Today is {SD.display(name)}'s birthday!")
+                self.ui.log(f"今天是 {SD.display(name)} 的生日！")
 
     # ================================================================ helpers
     def _story_is_birthday(self, name):
@@ -198,10 +203,10 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
         """Human label of where a villager is right now (journal hint)."""
         if name in SD.SCHEDULES:
             w = self._story_where(name)
-            return w[0].replace("_", " ").title() if w else "Home (resting)"
+            return _STORY_AREA_NAMES.get(w[0], w[0]) if w else "在家休息"
         for a in self.world.areas.values():
             if any(n == name for n, *_ in getattr(a, "npc_spawns", ())):
-                return a.name.title()
+                return _STORY_AREA_NAMES.get(a.name, a.name)
         return "?"
 
     def _story_event_level(self, npc):
@@ -251,19 +256,19 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
         from ..ui import key_label
         jk = key_label(JOURNAL_KEY)
         if self.story_newcomers:
-            self.toast("New faces in the valley!",
-                       f"Fah, Grandpa Somchai, Kai and Luna have moved in. "
-                       f"See Journal ({jk}) > Friends", color=(255, 180, 200), seconds=6.0)
+            self.toast("奶娃谷来了新面孔！",
+                       f"Fah、Grandpa Somchai、Kai 和 Luna 搬进了奶娃谷。"
+                       f"去日志（{jk}）的“村民”页看看吧", color=(255, 180, 200), seconds=6.0)
         else:
-            self.toast("Meet the neighbours!",
-                       f"Say hi to everyone in town. New friends appear in "
-                       f"Journal ({jk}) > Friends", color=(255, 180, 200), seconds=6.0)
+            self.toast("去认识一下新邻居吧！",
+                       f"去小镇和大家打声招呼吧。新朋友会出现在"
+                       f"日志（{jk}）的“村民”页里", color=(255, 180, 200), seconds=6.0)
 
     def _story_board_hint(self):
         self.story_board_intro = True
         self._story_board_hint_t = None
-        self.toast("The Restoration Board is up!",
-                   "Bring goods to the board in the town square to restore the valley",
+        self.toast("山谷修复板开放了！",
+                   "把物资送到小镇广场的修复板，一起重建奶娃谷",
                    icon="twin_locket", color=(255, 214, 140), seconds=6.0)
 
     def _story_replan(self):
@@ -339,7 +344,7 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
                 n.event_ready = self._story_event_level(n) is not None
                 if n.event_ready and not was:
                     self.parts.heart_burst(n.x, n.y - 24, n=8)
-                    self.ui.log(f"{SD.display(n.name)} seems to want to tell you something...")
+                    self.ui.log(f"{SD.display(n.name)} 似乎有话想对你说……")
         if any(getattr(n, "gone", False) for n in self.npcs):
             for n in self.npcs:
                 if getattr(n, "gone", False):
@@ -613,16 +618,16 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
         self.gold += gold
         bits = ([f"+{gold}g"] if gold else []) + got
         first = next((it for it, _ in rw.get("items", []) if SD.item_exists(it)), None)
-        self.toast(f"{SD.display(he['name'])}: {he['title']}",
-                   ", ".join(bits) or "A cherished memory", icon=first,
+        self.toast(f"{SD.display(he['name'])}：{he['title']}",
+                   ", ".join(bits) or "一段珍贵的回忆", icon=first,
                    color=(255, 170, 200), seconds=4.5)
-        self.ui.log(f"Heart event with {SD.display(he['name'])} -- {', '.join(bits)}")
+        self.ui.log(f"与 {SD.display(he['name'])} 的心事件——{', '.join(bits)}")
         self.audio.play("achievement")
         for n in self.npcs:
             if n.name == he["name"]:
                 self.parts.heart_burst(n.x, n.y - 20, n=20)
-                self._popup(n.x, n.y - 30, f"{he['level']} hearts!", (255, 170, 200))
-        self._popup(p.x, p.y - 20, f"+{gold}g" if gold else "Memory!", (255, 220, 120))
+                self._popup(n.x, n.y - 30, f"好感 {he['level']} 心！", (255, 170, 200))
+        self._popup(p.x, p.y - 20, f"+{gold}g" if gold else "回忆！", (255, 220, 120))
         self._story_refresh_flags()
 
     def _story_is_action(self, key):
@@ -717,7 +722,7 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
         if ttl:
             K.blit_text(scr, K.font(16), ttl, K.INK_SOFT, (ccx, py + 90))
         lv = he["level"]
-        lab = f"{lv}-heart event"
+        lab = f"{lv} 心事件"
         lf = K.font(15, True)
         rw = lv * 20 - 4 + 10 + lf.size(lab)[0]
         hx = ccx - rw // 2
@@ -729,7 +734,7 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
         # recent ones that fit (older ones scroll off the top)
         top_y, limit = py + 154, scene_rect.bottom
         if he["i"] == 0:
-            K.blit_text(scr, K.font(15), "~ a new memory begins ~", K.INK_SOFT, (ccx, top_y + 12))
+            K.blit_text(scr, K.font(15), "～新的回忆开始了～", K.INK_SOFT, (ccx, top_y + 12))
         blocks = []
         for j in range(he["i"]):
             sp0, t0 = he["pages"][j]
@@ -766,7 +771,7 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
             pygame.draw.circle(scr, c, (box.x + 30 + i * 14, box.bottom - 17), 4)
         if he["chars"] >= len(txt):
             from ..ui import key_label
-            hint = f"{key_label(P1_KEYS['action'])} / {key_label(P2_KEYS['action'])}  -  continue"
+            hint = f"{key_label(P1_KEYS['action'])} / {key_label(P2_KEYS['action'])}  -  继续"
             K.continue_hint(scr, (box.right - 26 - K.font(15, True).size(hint)[0] // 2,
                                   box.bottom - 17), he["t"], text=hint)
 
@@ -816,29 +821,29 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
             tx = box.x + 78
             K.blit_text(surf, f, SD.display(name) if met else "???", K.INK,
                         (tx, box.y + 17), align="left")
-            K.blit_text(surf, f_t, title if met else "Not met yet", K.INK_SOFT,
+            K.blit_text(surf, f_t, title if met else "还没见过", K.INK_SOFT,
                         (tx, box.y + 36), align="left")
             hc = min(10, pts // HEART_PTS)
             for h in range(10):
                 surf.blit(ART.heart_icon(11, h < hc), (tx + h * 13, box.y + 46))
-            bd = f"Birthday: {SD.birthday_str(name)}"
+            bd = f"生日：{SD.birthday_str(name)}"
             if self._story_is_birthday(name):
-                bd += "  (TODAY!)"
+                bd += "  （今天！）"
             K.blit_text(surf, f_t, bd, K.GOLD_TXT, (tx, box.y + 68), align="left")
             now = self._story_now_where(name)
             if met:
                 gifted = any(f"{name}|{i}" in self.story_gifted_today for i in range(2))
-                txt = f"Now: {now}" + ("   gift given today" if gifted else "")
+                txt = f"现在：{now}" + ("   今天已送过礼物" if gifted else "")
                 K.blit_text(surf, f_t, txt, K.SPROUT, (box.right - 12, box.y + 68), align="right")
             elif now != "?":               # help a new farm find who to say hi to
-                K.blit_text(surf, f_t, f"Seen near: {now}", K.INK_SOFT,
+                K.blit_text(surf, f_t, f"出没地点：{now}", K.INK_SOFT,
                             (box.right - 12, box.y + 68), align="right")
             loves = sorted(k.split("|", 1)[1] for k in self.story_known_loves
                            if k.split("|", 1)[0] == name)
             ly = box.y + 80
             if ly + 22 <= box.bottom:
                 pygame.draw.line(surf, K.WELL_LINE, (box.x + 10, ly - 2), (box.right - 10, ly - 2), 1)
-                K.blit_text(surf, f_t, "Loves:", rose, (box.x + 12, ly + 12), align="left")
+                K.blit_text(surf, f_t, "喜欢：", rose, (box.x + 12, ly + 12), align="left")
                 if loves:
                     from .. import assets
                     for j, it in enumerate(loves[:8]):
@@ -849,17 +854,17 @@ class StoryMixin(RestorationMixin, FestivalGamesMixin):
                         except Exception:
                             pass
                 else:
-                    K.blit_text(surf, f_t, "? gift them to find out", K.INK_SOFT,
+                    K.blit_text(surf, f_t, "？送个礼物试试", K.INK_SOFT,
                                 (box.x + 60, ly + 12), align="left")
             mem = sum(1 for lv in SD.EVENT_LEVELS if f"{name}|{lv}" in self.story_seen_events)
             if mem and box.h > 100:
-                K.blit_text(surf, f_t, f"{mem} memor{'y' if mem == 1 else 'ies'}"
-                            + ("  - Action: replay" if i == sel else ""), rose,
+                K.blit_text(surf, f_t, f"回忆 {mem}"
+                            + ("  - 使用键回放" if i == sel else ""), rose,
                             (box.right - 12, box.y + 36), align="right")
             nxt = next((lv for lv in SD.EVENT_LEVELS if lv in SD.events_for(name)
                         and f"{name}|{lv}" not in self.story_seen_events), None)
             if nxt is not None and box.h > 100:
-                msg = (f"Heart event ready!" if hc >= nxt else f"Next event at {nxt} hearts")
+                msg = ("心事件已就绪！" if hc >= nxt else f"下个心事件：好感 {nxt} 心")
                 K.blit_text(surf, f_t, msg, rose if hc >= nxt else K.INK_SOFT,
                             (box.right - 12, box.y + 17), align="right")
 

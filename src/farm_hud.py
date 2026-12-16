@@ -442,8 +442,13 @@ def controls_card(g, s, rect):
     for i, cx in enumerate(cols):
         pg.draw.rect(s, TINT[i], (cx-42, head.centery-9, 84, 18), border_radius=4)
         prefix = f"P{i+1} · "
-        name = short_name(g.players[i], 78-font(14, True).size(prefix)[0], 14)
-        text(s, prefix+name, (cx, head.centery), 14, ACCENT[i], "center", True)
+        size = 14
+        name = short_name(g.players[i], 78-font(size, True).size(prefix)[0], size)
+        if name.endswith("…"):
+            compact = short_name(g.players[i], 78-font(13, True).size(prefix)[0], 13)
+            if not compact.endswith("…"):
+                size, name = 13, compact
+        text(s, prefix+name, (cx, head.centery), size, ACCENT[i], "center", True)
         # Inverted T: the same layout works after either player rebinds.
         _control_row(s, cx, y+45, i, ("up",), pressed)
     for row, (label, fields) in enumerate(_CONTROLS_ROWS):
@@ -473,10 +478,9 @@ def click_hotbar(g, pos):
                 _set_almanac_tab(g, index)
                 break
         return True
-    if pg.key.get_pressed()[pg.K_m]:
-        if _MINIMAP.collidepoint(pos):
-            return True
-    elif _STATUS.collidepoint(pos) or _RANK.collidepoint(pos):
+    if pg.key.get_pressed()[pg.K_m] and _MINIMAP.collidepoint(pos):
+        return True
+    if _STATUS.collidepoint(pos) or _RANK.collidepoint(pos):
         return True
     card = controls_rect(g)
     if card.collidepoint(pos):

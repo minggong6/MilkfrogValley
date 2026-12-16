@@ -7,7 +7,7 @@ import json
 import re
 
 try:
-    from PIL import Image, ImageChops, ImageDraw, ImageOps
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 except ImportError:
     Image = None
 
@@ -15,6 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = json.loads((ROOT / "data/character_sources.json").read_text(encoding="utf8"))
 SIZE = 68
 PORTRAIT = 128
+# "B" pixel style for world sprites: a 34-row grid doubled with nearest-neighbour
+# scaling, a small palette and a one-grid-cell outline. Dialogue portraits keep
+# the smooth originals so players can recognise every speaker.
+PIXEL_COLORS = 24
+PIXEL_OUTLINE = (54, 37, 30)
+PIXEL_SPRITE_SIZE = SIZE // 2
+TITLE_PIXEL_HEIGHT = 108
+TITLE_PIXEL_SCALE = 2
+TITLE_ACTORS = ("naiwa", "naifen")
+TITLE_FACINGS = ("down", "up", "right", "left")
 
 
 def raw_image(data, url):
@@ -114,6 +124,50 @@ def square_portrait(img):
     return out
 
 
+def _quantize(im, colors):
+    """Limit colours while keeping crisp, fully transparent or opaque pixels."""
+    art = im.convert("RGB").quantize(
+        colors=colors, method=Image.Quantize.MEDIANCUT,
+        dither=Image.Dither.NONE).convert("RGBA")
+    art.putalpha(im.getchannel("A"))
+    return art
+
+
+def _pixel_outline(art):
+    """Draw a one-pixel dark outline around the silhouette."""
+    solid = art.getchannel("A")
+    border = ImageChops.subtract(solid.filter(ImageFilter.MaxFilter(3)), solid)
+    line = Image.new("RGBA", art.size, PIXEL_OUTLINE + (0,))
+    line.putalpha(border)
+    canvas = Image.new("RGBA", art.size, (0, 0, 0, 0))
+    canvas.alpha_composite(line)
+    canvas.alpha_composite(art)
+    return canvas
+
+
+def _pixel_art(img, grid_height, scale):
+    inner_height = grid_height - 2
+    width = max(1, round(img.width * inner_height / img.height))
+    base = img.resize((width, inner_height), Image.Resampling.BOX)
+    base.putalpha(base.getchannel("A").point(lambda a: 255 if a >= 128 else 0))
+    base = _quantize(base, PIXEL_COLORS)
+    canvas = Image.new("RGBA", (width + 2, grid_height), (0, 0, 0, 0))
+    canvas.alpha_composite(base, (1, 1))
+    canvas = _pixel_outline(canvas)
+    return canvas.resize((canvas.width * scale, canvas.height * scale),
+                         Image.Resampling.NEAREST)
+
+
+def pixel_sprite(img):
+    """B-style sprite: 34-row grid (32 character rows + outline), 24 colours, 68 px output."""
+    return _pixel_art(img, PIXEL_SPRITE_SIZE, 2)
+
+
+def pixel_title(img):
+    """Title-screen pixel art: 108-row grid, 24 colours, 2x nearest, 216 px output."""
+    return _pixel_art(img, TITLE_PIXEL_HEIGHT, TITLE_PIXEL_SCALE)
+
+
 def png(im, path, put, force):
     buf = BytesIO()
     im.save(buf, "PNG")
@@ -150,10 +204,15 @@ def process(output, force, fetch, put):
         if actor + "_right" in sources:
             sources[actor + "_left"] = ImageOps.mirror(sources[actor + "_right"])
     for key, im in sources.items():
-        scaled = im.resize((max(1,round(im.width*SIZE/im.height)), SIZE), Image.Resampling.LANCZOS)
         avatar = cheek if key == "naiwa" and cheek else im
         png(im, output / (key + ".png"), put, force)
-        png(scaled, output / (key + "_sprite.png"), put, force)
+        png(pixel_sprite(im), output / (key + "_sprite.png"), put, force)
         png(square_portrait(avatar), output / (key + "_portrait.png"), put, force)
-    print(f"角色贴图就绪  {len(sources)} 组  ·  68 px 精灵和 128 × 128 头像")
+    for actor in TITLE_ACTORS:
+        for facing in TITLE_FACINGS:
+            key = actor + "_" + facing
+            if key in sources:
+                png(pixel_title(sources[key]), output / "title" / (key + ".png"), put, force)
+    print(f"角色贴图就绪  {len(sources)} 组  ·  68 px 像素精灵、128 × 128 清晰头像"
+          f"和 {len(TITLE_ACTORS) * len(TITLE_FACINGS)} 张标题像素大立绘")
     return failures

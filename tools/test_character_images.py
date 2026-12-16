@@ -1,4 +1,4 @@
-"""Verify that the in-game characters use the original PNGs, with no fallbacks."""
+"""Verify pixel world sprites and crisp dialogue portraits against the PNG pipeline."""
 import os
 import sys
 from pathlib import Path
@@ -10,13 +10,14 @@ from unittest.mock import patch
 def check():
     from PIL import Image, ImageOps, ImageDraw
     import pygame as pg
-    from scripts.character_assets import cutout, SOURCES, raw_image, square_portrait
+    from scripts.character_assets import (cutout, SOURCES, raw_image, square_portrait,
+                                          pixel_sprite, pixel_title)
     from src.booth import PhotoBooth
     from src.character_images import IMAGES, HEROES, REACTIONS, check_textures, sprite, portrait
     from src.dance import MOVES
     from src.entities import Player
     from src.settings import P1_KEYS
-    from src.naiwa_poses import _frame, large_pose
+    from src.naiwa_poses import _frame, large_pose, large_pixel_pose
     from src.showcase import CLIPS
     from src.npc import NPC_DATA, asset_key
     from src.village_art import RESIDENTS
@@ -46,10 +47,25 @@ def check():
         with Image.open(IMAGES / (key + ".png")) as full:
             assert full.size == img.size and full.tobytes() == img.tobytes(), key
         assert pixels(portrait(key)) == square_portrait(img).tobytes(), key
+        expected_sprite = pixel_sprite(img)
         with Image.open(IMAGES / (key + "_sprite.png")) as world:
             assert pixels(sprite(key)) == world.tobytes(), key
-            assert world.height == 68 and world.width == round(68*img.width/img.height)
-            assert img.resize(world.size, Image.Resampling.LANCZOS).tobytes() == world.tobytes(), key
+            assert world.size == expected_sprite.size, key
+            assert world.tobytes() == expected_sprite.tobytes(), key
+
+    # Title-screen heroes use a higher-density version of the same pixel style.
+    for actor in HEROES:
+        for direction in ("down", "up", "right", "left"):
+            key = f"{actor}_{direction}"
+            with Image.open(IMAGES / (key + ".png")) as source:
+                expected_title = pixel_title(source)
+            with Image.open(IMAGES / "title" / (key + ".png")) as title_pic:
+                assert title_pic.size == expected_title.size, key
+                assert title_pic.tobytes() == expected_title.tobytes(), key
+    for side in (0, 1):
+        for action in ("wave", "belly", "idle", "dance", "shock", "spin", "dab"):
+            pic = large_pixel_pose(side, action, .35, size=267)
+            assert pic is not None and pg.mask.from_surface(pic).count() > 0, action
 
     for side, actor in enumerate(HEROES):
         p = Player(actor, P1_KEYS, {"naiwa": side}, 2, 2)

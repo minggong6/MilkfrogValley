@@ -91,25 +91,25 @@ class TempleMixin:
         if idx not in self.temple_bells_today:
             self.temple_bells_today.add(idx)
             p.energy = min(270, p.energy + 20)
-            self._popup(p.x, p.y - 16, "+20 energy  (calm)", (200, 230, 255))
+            self._popup(p.x, p.y - 16, "+20 体力  （平静）", (200, 230, 255))
         other = 1 - idx
         t_other = self._bell_rung.get(other)
         if (len(self.players) > 1 and t_other is not None
                 and 0 <= now - t_other <= self.BELL_SYNC):
             for q in self.players:
                 if hasattr(q, "add_buff"):
-                    q.add_buff("regen", 90, 1.5, "Harmony")
+                    q.add_buff("regen", 90, 1.5, "和谐")
                 hb = getattr(self.parts, "heart_burst", None)
                 if hb:
                     hb(q.x, q.y - 20, n=8, color=(255, 214, 150))
             self._bell_rung = {}
             toast = getattr(self, "toast", None)
             if toast:
-                toast("Harmony", "The bells ring as one -- energy slowly returns",
+                toast("和谐", "双铃同响——体力缓缓恢复",
                       color=(255, 226, 150))
-            self.ui.log("The two bells ring together... Harmony!")
+            self.ui.log("两口铃同时响起……和谐！")
         else:
-            self.ui.log(f"{p.name} rings the temple bell. (Ring both together for Harmony!)")
+            self.ui.log(f"{p.name} 敲响了寺院的铃。（两人一起敲可以触发和谐！）")
         return True
 
     def _draw_world_temple_bells(self):
@@ -141,11 +141,11 @@ class TempleMixin:
         odds of your next reading, and lets you seek a fresh reading today."""
         cost = self.DONATION_COST
         if self.merit.get(idx, 0) >= 3:
-            return ("The alms box is heavy with your merit today (3/3). "
-                    "Go and let Luang Por read your fortune.")
+            return ("今天的功德箱已经装满了（3/3）。"
+                    "去找 Luang Por 看看今天的运势吧。")
         if self.gold < cost:
-            return (f"The alms box asks for {cost}g, but your purse is short. "
-                    "Earn a little more, then return to make merit.")
+            return (f"功德箱需要 {cost} 金，但你的钱不够。"
+                    "多赚一点再回来积功德吧。")
         self.gold -= cost
         self.merit[idx] = min(3, self.merit.get(idx, 0) + 1)
         self.fortune_read.discard(idx)        # may seek a fresh reading after donating
@@ -153,9 +153,9 @@ class TempleMixin:
         self.parts.sparkle(db[0] * TILE + TILE / 2, db[1] * TILE + TILE / 2,
                            n=16, color=(255, 224, 150))
         self.audio.play("levelup")
-        self._popup(p.x, p.y - 10, f"-{cost}g  +merit", (255, 220, 140))
-        return (f"You offer {cost}g to the temple. Merit rises ({self.merit[idx]}/3). "
-                "Luang Por will look kindly on your next reading -- go and ask again.")
+        self._popup(p.x, p.y - 10, f"-{cost} 金  +功德", (255, 220, 140))
+        return (f"你向寺院捐了 {cost} 金，功德提升（{self.merit[idx]}/3）。"
+                "Luang Por 会保佑你下一次看运势——去找他吧。")
 
     def _monk_fortune(self, idx, p):
         """Luang Por reads the player's fortune once per day: 2/3 lucky buff,
@@ -163,10 +163,10 @@ class TempleMixin:
         import random as _r
         if idx in self.fortune_read:
             cur = self.fortune.get(idx)
-            mood = {"lucky": "Fortune still smiles on you today.",
-                    "unlucky": "The shadow over you has not yet passed.",
-                    None: "You are at peace today."}[cur]
-            return f"Luang Por: You have already received your reading. {mood}"
+            mood = {"lucky": "今天好运依然眷顾着你。",
+                    "unlucky": "笼罩你的阴影还没散去。",
+                    None: "你今天心平气和。"}[cur]
+            return f"Luang Por：你今天已经看过运势了。{mood}"
         self.fortune_read.add(idx)
         # base 2/3 lucky, raised by today's alms-box merit (up to ~0.92)
         lucky_p = min(0.92, 2 / 3 + 0.08 * self.merit.get(idx, 0))
@@ -174,23 +174,23 @@ class TempleMixin:
             self.fortune[idx] = "lucky"
             self.parts.sparkle(p.x, p.y - 8, n=18, color=(255, 222, 120))
             self.audio.play("catch")
-            self._popup(p.x, p.y - 12, "LUCKY!", (255, 224, 120))
+            self._popup(p.x, p.y - 12, "好运！", (255, 224, 120))
             # a visible "Blessed" luck buff (buff HUD) -- stronger with merit
             if hasattr(p, "add_buff"):
-                p.add_buff("luck", 150, 0.15 + 0.05 * self.merit.get(idx, 0), "Blessed")
+                p.add_buff("luck", 150, 0.15 + 0.05 * self.merit.get(idx, 0), "祝福")
             hb = getattr(self.parts, "heart_burst", None)
             if hb:
                 hb(p.x, p.y - 16, n=10, color=(255, 222, 120))
             toast = getattr(self, "toast", None)
             if toast:
-                toast(f"{p.name}: Blessed!", "Lucky until dusk -- finer loot, maybe double",
+                toast(f"{p.name}：获得祝福！", "好运持续到黄昏——战利品更好，甚至可能翻倍",
                       color=(255, 222, 120))
-            return ("Luang Por blesses you: A bright star shines on your path! "
-                    "Until dusk your hunts yield finer loot -- and may even double. "
-                    "Go forth with merit, " + p.name + ".")
+            return ("Luang Por 为你赐福：一颗明亮的星照亮了你的前路！"
+                    "直到黄昏，你的狩猎会收获更好的战利品——甚至可能翻倍。"
+                    "带着功德出发吧，" + p.name + "。")
         self.fortune[idx] = "unlucky"
         self.parts.sparkle(p.x, p.y - 8, n=10, color=(120, 90, 150))
-        self._popup(p.x, p.y - 12, "UNLUCKY...", (170, 120, 200))
-        return ("Luang Por frowns: Dark clouds gather over you today. "
-                "Until dusk, beasts may swallow part of what they drop. "
-                "Stay mindful, " + p.name + ".")
+        self._popup(p.x, p.y - 12, "霉运……", (170, 120, 200))
+        return ("Luang Por 皱起眉头：今天乌云笼罩着你。"
+                "直到黄昏，怪物可能会吞掉一部分掉落物。"
+                "多加小心，" + p.name + "。")

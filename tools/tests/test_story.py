@@ -620,21 +620,21 @@ def run(g, check, H):
             set_time(0, 1, 10)
             g.story_intro = g.story_board_intro = g.story_newcomers = False
             got = enter_town()
-            assert "Meet the neighbours!" in got, got
-            sub = got["Meet the neighbours!"]
-            assert "moved in" not in sub and "--" not in sub, sub
-            assert not any("Restoration Board" in t for t in got), got
+            assert "去认识一下新邻居吧！" in got, got
+            sub = got["去认识一下新邻居吧！"]
+            assert "搬进了" not in sub and "--" not in sub, sub
+            assert not any("修复板" in t for t in got), got
             assert g._story_board_hint_t and g._story_board_hint_t > 4.0
             tick()
             assert not g.story_board_intro and g._story_board_hint_t > 4.0
             g._story_board_hint_t = 0.02                    # fast-forward the wait
             tick()
             assert g.story_board_intro and g._story_board_hint_t is None
-            assert any("Restoration Board" in t[0] for t in g.toasts), g.toasts
+            assert any("修复板" in t[0] for t in g.toasts), g.toasts
             # leaving town before the hint shows re-arms it on the next visit
             g.story_board_intro = False
             got = enter_town()
-            assert not ({"Meet the neighbours!", "New faces in the valley!"}
+            assert not ({"去认识一下新邻居吧！", "奶娃谷来了新面孔！"}
                         & set(got)), got                    # intro is one-shot
             assert g._story_board_hint_t is not None
             g.warp(AREA_FARM, sp[AREA_FARM])
@@ -658,9 +658,9 @@ def run(g, check, H):
             d3 = json.loads(json.dumps(g._collect_save()))
             assert {k: v for k, v in d3.items() if k.startswith("story_")} ==                 {k: v for k, v in d2.items() if k.startswith("story_")}
             got = enter_town()
-            assert "New faces in the valley!" in got, got
-            assert "moved in" in got["New faces in the valley!"]
-            assert "--" not in got["New faces in the valley!"]
+            assert "奶娃谷来了新面孔！" in got, got
+            assert "搬进了奶娃谷" in got["奶娃谷来了新面孔！"]
+            assert "--" not in got["奶娃谷来了新面孔！"]
             g.draw()
             H.shot(g, "story_town_intro")
             # a save from before the board hint existed saw both at once

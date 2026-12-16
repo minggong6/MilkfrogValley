@@ -47,7 +47,14 @@ def _pose(side, t, expiry):
 def _cutout(key, size):
     # A premultiplied source keeps the cutout's soft outline clean when sampled.
     # Cache only one source per model, never an ever-growing list of frames.
-    art = sprite(key, height=round(size*.81)*2)
+    from .naiwa_poses import _title_pixel
+    from .player_profiles import MODELS
+    art = _title_pixel(MODELS.index(key), "down") if key in MODELS else None
+    height = round(size*.81)*2
+    if art is None:
+        art = sprite(key, height=height)
+    else:
+        art = pg.transform.scale(art, (round(art.width * height / art.height), height))
     image = Image.frombytes("RGBA", art.get_size(), pg.image.tobytes(art, "RGBA"))
     scale = max(2., image.width / (size*.82))
     return image.convert("RGBa"), scale

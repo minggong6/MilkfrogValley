@@ -11,6 +11,9 @@ LEAF = "#365c35"
 RED = "#9d3c23"
 GOLD = "#ffcb64"
 
+_BUNDLED_FONT = (Path(__file__).resolve().parent.parent / "assets" / "fonts"
+                 / "fusion-pixel-12px-proportional-zh_hans.ttf")
+
 
 _CJK_PROBE = "奶娃谷物语背包存档铜钱"
 _MISSING_GLYPH = "\u0378"
@@ -19,6 +22,7 @@ _MISSING_GLYPH = "\u0378"
 def _font_candidates():
     windows = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
     for path in (
+        _BUNDLED_FONT,
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/STHeiti Medium.ttc",
         windows / "msyh.ttc",
