@@ -98,7 +98,11 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             pass
         self.fullscreen = False
         self.screen = None
-        self._apply_display()
+        try:
+            self._apply_display()
+        except pygame.error:
+            self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+            self.fullscreen = pygame.display.is_fullscreen()
         self.clock = pygame.time.Clock()
         self.running = True
         self.movement = MovementInput()
@@ -134,20 +138,38 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 pass
         self.audio.start_music()
 
-    def _apply_display(self):
-        flags = pygame.SCALED
-        if self.fullscreen:
-            flags |= pygame.FULLSCREEN
-        try:
-            self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), flags)
-        except Exception:
-            self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+    def _apply_display(self, fullscreen=False):
+        # SCALED keeps the logical canvas and mouse coordinates at 1280×720.
+        # SDL requests desktop fullscreen (not a monitor mode change) and
+        # restores the previous window position when we return to windowed.
+        flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
+        self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), flags)
+        self.fullscreen = pygame.display.is_fullscreen()
+        if self.fullscreen != fullscreen:
+            raise pygame.error("Display mode did not change")
 
-    def toggle_fullscreen(self):
-        self.fullscreen = not self.fullscreen
-        self._apply_display()
-        if getattr(self, "audio", None):
-            self.save_settings()
+    def toggle_fullscreen(self, *, persist=True):
+        previous = pygame.display.is_fullscreen()
+        try:
+            self._apply_display(not previous)
+        except pygame.error:
+            # Never claim success or persist a mode the driver rejected.
+            try:
+                self._apply_display(previous)
+            except pygame.error:
+                self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+                self.fullscreen = pygame.display.is_fullscreen()
+            self._display_notice("无法切换全屏，请使用当前显示模式。")
+            return False
+        if persist and self.save_settings() is False:
+            self._display_notice("显示模式已切换，但未能保存设置。")
+        return True
+
+    def _display_notice(self, message):
+        if self.state == "menu":
+            self.menu._notice(message)
+        else:
+            self.ui.log(message)
 
     def begin_play(self):
         self.started = True

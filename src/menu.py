@@ -446,7 +446,8 @@ class Menu:
 
     def _activate(self, row):
         if row["kind"] == "toggle":
-            self.g.toggle_fullscreen(); self.g.audio.play("ui_toggle"); return
+            self._toggle_display()
+            return
         if row["kind"] == "slider":
             return
         if row["kind"] == "rebind":
@@ -454,6 +455,9 @@ class Menu:
             self.g.audio.play("ui_select")
             return
         act = row["action"]
+        if act == "fullscreen":
+            self._toggle_display()
+            return
         self.g.audio.play("ui_select")
         if act == "online":
             from .net.transport import local_ip
@@ -522,6 +526,10 @@ class Menu:
             self.sel = 0
         elif act == "quit":
             self.g.running = False
+
+    def _toggle_display(self):
+        result = self.g.toggle_fullscreen()
+        self.g.audio.play("error" if result is False else "ui_toggle")
 
     # ---------- draw ----------
     def draw(self, surf):

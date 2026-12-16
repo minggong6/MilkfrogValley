@@ -59,6 +59,42 @@ def main():
     assert game.skin(0) == 0
     print("PASS  title, both character reactions, swaps and controls guide")
 
+    canvas = game.screen.get_size()
+    window = pg.display.get_window_size()
+    mode = pg.display.set_mode
+    click(hit("fullscreen"))
+    assert game.fullscreen and pg.display.is_fullscreen()
+    assert game.screen.get_size() == canvas and pg.display.get_window_size() in pg.display.get_desktop_sizes()
+    assert savegame.load_settings()["fullscreen"] is True
+    small_layout()
+    key(pg.K_F11)
+    assert not game.fullscreen and not pg.display.is_fullscreen()
+    assert pg.display.get_window_size() == window and game.screen.get_size() == canvas
+    assert savegame.load_settings()["fullscreen"] is False
+
+    def reject_fullscreen(size, flags=0):
+        if flags & pg.FULLSCREEN:
+            raise pg.error("simulated display driver rejection")
+        return mode(size, flags)
+
+    with patch.object(pg.display, "set_mode", side_effect=reject_fullscreen):
+        click(hit("fullscreen"))
+    assert not game.fullscreen and "无法切换全屏" in menu.notice
+    assert savegame.load_settings()["fullscreen"] is False
+
+    # Startup must not replace saved rebinding data while restoring the mode.
+    saved = savegame.load_settings()
+    saved["fullscreen"] = True
+    saved["keys"]["p1"]["up"] = pg.K_z
+    assert savegame.save_settings(saved)
+    game._apply_settings(saved)
+    assert game.fullscreen and P1_KEYS["up"] == pg.K_z
+    assert savegame.load_settings() == saved
+    P1_KEYS.update(DEFAULT_P1_KEYS)
+    click(hit("fullscreen"))
+    assert not game.fullscreen
+    print("PASS  fullscreen button, F11, window restoration, driver failure and saved controls")
+
     # Pygame CE repeats physical KEYDOWNs without a repeat flag. Holding
     # Enter across the transition must not toggle the first settings row.
     send(pg.MOUSEMOTION, pos=hit("settings"))

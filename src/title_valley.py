@@ -161,6 +161,7 @@ def title_rows(menu):
                  ("settings", "设置"), ("quit", "退出"))
     for idx, (action, label) in enumerate(shortcuts):
         add(action, label, 291 + 141 * idx, 584, 134, 58)
+    add("fullscreen", "F11  退出全屏" if g.fullscreen else "F11  全屏", 1073, 24, 174, 47)
     return rows
 
 
@@ -221,7 +222,10 @@ def draw_title(menu, s):
         action = row["action"]
         r = row["hit"].move(0, -round(4 * menu.focus.get(action, 0)))
         active = menu.sel == i
-        if action not in icons:
+        if action == "fullscreen":
+            panel(s, r, "active" if active else "green")
+            text(s, row["label"], r.center, 18, INK if active else CREAM, "center", True)
+        elif action not in icons:
             button(s, r, row["label"], active, 31 if not i else 21)
         else:
             panel(s, r, "active" if active else "wood")
@@ -241,10 +245,10 @@ def draw_title(menu, s):
             text(s, ("这块地，转让！", "我才是正经粉。")[g.skin(side)],
                  bubble.center, 19, INK, "center")
     note = "方向键选择     回车确认     Tab 换主角     点击两只大肚子试试"
-    if g.net_mode:
-        note = "联机仍在进行     Esc 返回农场     本地存读档暂不可用"
-    elif menu.notice_until > t:
+    if menu.notice_until > t:
         note = menu.notice
+    elif g.net_mode:
+        note = "联机仍在进行     Esc 返回农场     本地存读档暂不可用"
     elif getattr(g, "save_error", ""):
         note = g.save_error
     elif getattr(g, "save_recovered", False):
@@ -346,6 +350,8 @@ def draw_options(menu,s,box):
     note="方向键选择和调整     Enter 确认     Esc 返回"
     if menu.settings_error and menu.page in ("settings", "controls"):
         note = "本次设置未能保存到文件，仅在本次游戏生效。"
+    if menu.page == "settings" and menu.notice_until > menu.t:
+        note = menu.notice
     if menu.binding:
         note = menu.bind_msg if menu.bind_msg_t > 0 else "请按下新的按键     Esc 取消"
     if menu.editing_ip:

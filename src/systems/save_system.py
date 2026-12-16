@@ -33,7 +33,7 @@ class SaveMixin:
         self.audio.set_sfx(s.get("sfx", self.audio.sfx_vol))
         self.audio.set_music(s.get("music", self.audio.music_vol))
         if s.get("fullscreen") and not self.fullscreen:
-            self.toggle_fullscreen()
+            self.toggle_fullscreen(persist=False)
         keys = s.get("keys", {})
         from ..settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS
         from ..menu import _reserved_keys
