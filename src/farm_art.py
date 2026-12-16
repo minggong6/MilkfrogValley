@@ -4,7 +4,7 @@ import math
 import random
 import pygame as pg
 
-from .settings import TILE
+from .settings import AREA_FARM, TILE
 from .world import GRASS, GRASS2, COBBLE, PATH, FARM_FENCE
 from .wood import text
 
@@ -90,7 +90,7 @@ def carpet(surf,area,season):
                 if rng.random() < (.05 if field else .22):
                     for j in range(rng.randint(1,3)):
                         blossom(s,x+rng.randint(2,13),y+rng.randint(2,13),rng.choice(flowers))
-            elif kind in (PATH,COBBLE) and season!="Winter":
+            elif kind in (PATH,COBBLE) and season!="Winter" and area.name == AREA_FARM:
                 d.rect(s,"#dfa555",(x,y,res,res))
                 for k in range(4):
                     for j in range(2):
@@ -117,9 +117,12 @@ def carpet(surf,area,season):
                         d.rect(s,palette[rng.randint(0,2)],(px,py,rng.randint(1,3),rng.randint(1,3)))
                         if rng.random()<.4:
                             d.rect(s,palette[5],(px-1,py-1,2,1))
-            if (gx,gy) in FARM_FENCE and rng.random()<.42:
+            if area.name == AREA_FARM and (gx,gy) in FARM_FENCE and rng.random()<.42:
                 d.ellipse(s,palette[0],(x-2,y+8,19,7))
                 foliage(s,x+8,y+5,6,rng,FOLIAGE[season],season=="Spring")
+    if area.name != AREA_FARM:
+        surf.blit(pg.transform.scale_by(s,scale),(0,0))
+        return
     # Banks of wildflowers around the two lanes & borders. The real game
     # soil is drawn above this layer, so every tile can still be worked.
     for x,y in ((2,7),(4,7),(8,8),(12,8),(17,8),(23,8),(26,8),(8,12),(3,15),
@@ -259,7 +262,9 @@ def flourishes(game):
     t=game.anim_t
     s=game.screen
     cx,cy=math.floor(game.cam.x),math.floor(game.cam.y)
-    for gx,gy in ((3,12),(38,4)):
+    for kind,gx,gy in game.world.area.props:
+        if kind != "windmill":
+            continue
         if any(("farm",xx,yy) in game.world.tilled or (xx,yy) in game.world.farm_objects
                for xx in range(gx-2,gx+3) for yy in range(gy-3,gy+2)):
             continue

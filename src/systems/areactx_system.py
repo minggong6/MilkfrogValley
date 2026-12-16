@@ -338,10 +338,16 @@ class AreaCtxMixin:
     def _regroup_p2(self):
         """Bring Player 2 next to Player 1 (local co-op / after hosting)."""
         p1, p2 = self.players
-        p2.x, p2.y = p1.x + TILE, p1.y
         area = self.world.area
-        if area.is_solid(int(p2.x // TILE), int(p2.y // TILE)):
-            p2.x = p1.x
+        exits = {(w["gx"], w["gy"]) for w in area.warps}
+        gx, gy = int(p1.x // TILE), int(p1.y // TILE)
+        p2.sitting = None
+        p2.x, p2.y = p1.x, p1.y
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            x, y = gx + dx, gy + dy
+            if not area.is_solid(x, y) and (x, y) not in exits:
+                p2.x, p2.y = (x + 0.5) * TILE, (y + 0.5) * TILE
+                break
         self.p_area = [self.world.current, self.world.current]
         self._ctx_store = {}
 

@@ -1,6 +1,7 @@
 """Tile world: every area (farm, town, mine, meadow ...) with collision, warps and objects."""
 import math
 import random
+from .tiled_map import load_area
 from .settings import (TILE, AREA_FARM, AREA_TOWN, AREA_MINE, AREA_HOME, AREA_FOREST,
                        AREA_TEMPLE, AREA_COOP, AREA_BEACH, AREA_MEADOW,
                        COL_GRASS, COL_GRASS2, COL_PATH, COL_WATER, COL_WATER2,
@@ -109,150 +110,16 @@ def _rows(grid):
 
 
 def build_farm():
-    w, h = 42, 30
-    g = _blank(w, h)
-    # border of trees handled as objects; add a pond
-    for y in range(4, 9):
-        for x in range(30, 37):
-            g[y][x] = WATER
-    # path from house down to town warp
-    for y in range(6, h):
-        g[y][6] = PATH
-        g[y][7] = PATH
-    # sandy trail off the right edge leading down to the beach
-    for x in range(w - 4, w):
-        g[22][x] = PATH
-        g[23][x] = PATH
-    area = Area(AREA_FARM, _rows(g))
-    # farmhouse building (top-left, width 5 -> door centred on x5, above the
-    # house-door warps at (5,6)/(6,6) -- consistent with the coop entrance)
-    area.buildings.append((3, 2, 5, 4, COL_WALL, (150, 70, 60), "Home"))
-    # animal coop (right side) + the spot animals gather / you buy & collect
-    area.buildings.append((32, 11, 5, 4, (200, 168, 132), (150, 96, 70), "Coop"))
-    area.coop = (34, 16)
-    # the bed now lives inside the house interior (enter via the door)
-    area.shop = (10, 5)
-    # shipping bin + farm decor (the livestock collector now lives inside the coop)
-    area.props = [
-        ("bin", 10, 5),
-        ("windmill", 38, 4),
-        ("scarecrow", 12, 25), ("scarecrow", 27, 11),
-        ("flowerbed", 2, 7), ("flowerbed", 9, 8), ("flowerbed", 3, 9),
-    ]
-    decor_tiles = {(38, 4), (12, 25), (27, 11), (2, 7), (9, 8), (3, 9)}
-    beach_trail = {(x, 22) for x in range(w - 4, w)} | {(x, 23) for x in range(w - 4, w)}
-    beauty = _beautify_farm(area, g, w, h)       # 2026-09: paths, pond, orchard, lamps...
-    area.grid = _rows(g)                          # cobble path tiles were painted into g
-    protected = ({(10, 5), (10, 6), (5, 6), (6, 6)} | decor_tiles
-                 | {(34, 15), (35, 15)} | beach_trail | beauty)
-    # scatter trees around edges
-    random.seed(7)
-    for _ in range(40):
-        x = random.randint(1, w - 2); y = random.randint(1, h - 2)
-        if 12 <= x <= 28 and 10 <= y <= 26:
-            continue            # keep central field clear for farming
-        if 30 <= x <= 37 and 10 <= y <= 20:
-            continue            # keep the coop yard clear for animals
-        if area.tile(x, y) == GRASS and (x, y) not in protected:
-            area.trees.add((x, y))
-    # door to the house interior (just below the front door)
-    # entrance directly below the farmhouse door (door is centred on tile x=6)
-    area.warps.append({"gx": 5, "gy": 6, "to": AREA_HOME, "spawn": (6, 7)})
-    area.warps.append({"gx": 6, "gy": 6, "to": AREA_HOME, "spawn": (7, 7)})
-    # warp to town at bottom of path
-    area.warps.append({"gx": 6, "gy": h - 1, "to": AREA_TOWN, "spawn": (20, 2)})
-    area.warps.append({"gx": 7, "gy": h - 1, "to": AREA_TOWN, "spawn": (21, 2)})
-    # door into the coop interior (tiles just below the coop building)
-    area.warps.append({"gx": 34, "gy": 15, "to": AREA_COOP, "spawn": (7, 8)})
-    area.warps.append({"gx": 35, "gy": 15, "to": AREA_COOP, "spawn": (8, 8)})
-    # sandy trail off the right edge down to the beach
-    area.warps.append({"gx": w - 1, "gy": 22, "to": AREA_BEACH, "spawn": (3, 4)})
-    area.warps.append({"gx": w - 1, "gy": 23, "to": AREA_BEACH, "spawn": (3, 5)})
-    # north gate up the cobbled lane to the Flower Meadow (2026-09)
-    area.warps.append({"gx": 20, "gy": 0, "to": AREA_MEADOW, "spawn": (20, 27)})
-    area.warps.append({"gx": 21, "gy": 0, "to": AREA_MEADOW, "spawn": (21, 27)})
-    return area
+    return load_area(AREA_FARM)
 
 
-# ---------------------------------------------------------------- farm beautification
-# Everything sits OFF the central field (12..28 x 10..26) except the low, walk-over
-# fence rail that frames it (drawn by WorldMixin, skipped on tilled tiles).  Solid
-# features only go on edge tiles; WorldMixin._world_unblock_tilled() also frees any
-# of them that an old save had already tilled, so no crop is ever walled in.
+# Low walk-over rails and the name sign are drawn by the farm renderer.
 FARM_FENCE = ([(x, 10) for x in range(11, 30) if not 18 <= x <= 22]
               + [(x, 27) for x in range(11, 30) if not 18 <= x <= 21]
               + [(11, y) for y in range(11, 27) if y not in (17, 18)]
               + [(29, y) for y in range(11, 27) if y not in (15, 16)])
-FARM_LAMPS = [(9, 10), (15, 8), (19, 7), (22, 7), (27, 8), (30, 17), (36, 20)]
+FARM_LAMPS = build_farm().lamps
 FARM_NAME_SIGN = (8, 7)      # "<A> & <B>'s Farm" welcome sign (drawn by WorldMixin)
-
-
-def _farm_path_cells():
-    cells = []
-    cells += [(x, y) for y in range(1, 9) for x in (20, 21)]          # north lane
-    cells += [(x, 9) for x in range(8, 32)]                             # main walk
-    cells += [(10, y) for y in range(6, 9)]                             # bin spur
-    cells += [(31, y) for y in range(10, 17)]                           # coop lane
-    cells += [(x, 16) for x in range(32, 37)]
-    cells += [(37, y) for y in range(16, 24)]                           # beach spur
-    return cells
-
-
-def _beautify_farm(area, g, w, h):
-    """Paths, pond dressing, orchard, flowers, edge stumps/boulders, lamp posts and
-    a picnic spot.  Paints COBBLE into ``g``; returns the tiles to keep tree-free."""
-    used = set()
-    paths = _farm_path_cells()
-    for (x, y) in paths:
-        g[y][x] = COBBLE
-        area.props.append((("cobble", "cobble2", "cobble3")[(x * 7 + y * 3) % 3], x, y))
-    used.update(paths)
-    # softer pond: round off the four corners, dress it with lilies and reeds
-    for (x, y) in ((30, 4), (36, 4), (30, 8), (36, 8)):
-        g[y][x] = GRASS
-    area.props += [("lily_pad", 31, 5), ("lily_flower", 33, 5), ("lily_pad", 35, 6),
-                   ("lily_flower", 31, 7), ("reeds", 30, 4), ("reeds", 36, 8),
-                   ("reeds", 29, 6), ("reeds", 37, 5)]
-    # a little fishing dock from the main walk out over the water (walkable planks)
-    for y in (7, 8):
-        g[y][33] = PIER if y % 2 == 0 else PIER2
-        area.props.append(("dock", 33, y))
-    used.update({(30, 4), (36, 8), (29, 6), (37, 5), (30, 8), (36, 4)})
-    # picnic spot on the knoll between the lane and the pond
-    area.props += [("picnic_bench", 24, 2), ("picnic_blanket", 24, 4),
-                   ("fruit_tree", 27, 3)]
-    area.solid_extra |= {(24, 2), (25, 2), (27, 3)}
-    used |= {(24, 2), (25, 2), (24, 4), (25, 4), (27, 3), (24, 3), (25, 3), (26, 3)}
-    # orchard row along the bottom edge (fruit shows in summer & fall)
-    orchard = [(10, 28), (13, 28), (16, 28), (23, 28), (26, 28), (29, 28)]
-    for (x, y) in orchard:
-        area.props.append(("fruit_tree", x, y))
-        area.solid_extra.add((x, y))
-    used.update(orchard)
-    # wildflower patches around the homestead and the pond
-    for i, (x, y) in enumerate([(1, 11), (4, 11), (9, 12), (2, 14), (28, 2), (32, 2),
-                                (38, 8), (35, 2), (15, 2), (4, 26), (39, 13), (17, 4)]):
-        area.props.append(("wildflowers" if i % 2 == 0 else "wildflowers2", x, y))
-        used.add((x, y))
-    # stumps + boulders at the edges (solid, well away from the field)
-    for kind, x, y in (("stump", 15, 1), ("boulder", 40, 10), ("stump", 39, 2),
-                       ("boulder", 1, 27), ("stump", 40, 27), ("boulder", 26, 1),
-                       ("boulder", 1, 18)):
-        area.props.append((kind, x, y))
-        area.solid_extra.add((x, y))
-        used.add((x, y))
-    # lamp posts along the walk (glow at night via WorldMixin._lights_world_*)
-    for (x, y) in FARM_LAMPS:
-        area.props.append(("lamp_post", x, y))
-        area.solid_extra.add((x, y))
-        used.add((x, y))
-    area.lamps = list(FARM_LAMPS)
-    # the fence frame is walk-over decor; keep trees off it and its gaps
-    used.update(FARM_FENCE)
-    used |= {(x, y) for x in range(18, 23) for y in (10, 27)}
-    used |= {(11, 17), (11, 18), (29, 15), (29, 16), (20, 1), (21, 1), (20, 0), (21, 0)}
-    used.add(FARM_NAME_SIGN)
-    return used
 
 
 def build_meadow():
@@ -269,11 +136,13 @@ def build_meadow():
             cx = 20
         for x in (cx, cx + 1):
             path.add((x, y))
+    # Join the winding trail to the straight gate approach without a diagonal gap.
+    path.update(((21, h - 4), (22, h - 3)))
     for y in range(9, 11):                             # small clearing under the tree
         for x in range(17, 25):
             path.add((x, y))
     # branch path east + north to the lookout on the hill
-    for x in range(23, 35):
+    for x in range(21, 35):
         path.add((x, 14))
     for y in range(4, 14):
         path.add((34, y))
@@ -372,95 +241,11 @@ def build_home():
 
 
 def build_town():
-    w, h = 42, 30
-    g = _blank(w, h, PATH)
-    # grassy borders
-    for y in range(h):
-        for x in range(w):
-            if x < 2 or x >= w - 2 or y < 2 or y >= h - 2:
-                g[y][x] = GRASS
-    # town pond for fishing (right side)
-    for y in range(18, 26):
-        for x in range(30, 39):
-            g[y][x] = WATER
-    area = Area(AREA_TOWN, _rows(g))
-    # shop building (width 7 -> door centred on tile x9, with the stall below it)
-    area.buildings.append((6, 6, 7, 4, (120, 110, 150), (90, 80, 130), "Shop"))
-    area.shop = (9, 10)
-    area.props = [("stall", 9, 10)]
-    # quest hall -- its "QUESTS" sign sits over the quest board in the doorway
-    # (width 5 -> door centred on tile x24, exactly above the board)
-    area.buildings.append((22, 5, 5, 4, (150, 130, 110), (120, 90, 70), "Quests"))
-    area.quest_board = (24, 9)
-    # festival reward stall (single source of truth per docs/TASK_no_hardcode.md --
-    # actions_system + render_system read this attr instead of a hard-coded (20,12))
-    area.festival_stall = (20, 12)
-    # Buddhist temple gate (top-right, width 5 -> door centred on x34, above the
-    # gate prop & entrance warp -- mirrors the coop layout)
-    area.buildings.append((32, 3, 5, 5, (184, 72, 60), (214, 150, 64), "Temple"))
-    area.props = area.props + [("temple_gate", 34, 8)]
-    # Valley Restoration board (World <-> Story contract): an open, visible spot on
-    # the plaza between the shop and the quest hall.  Story registers the prop
-    # painter and handles the interaction via its own _interact_early_* hook.
-    area.restoration_board = (17, 8)
-    area.props = area.props + [("restoration_board", 17, 8)]
-    area.solid_extra.add((17, 8))
-    # NPC spawns
-    area.npc_spawns = [
-        ("Mira", 16, 14),
-        ("Tomas", 25, 18),
-        ("Elya", 12, 20),
-    ]
-    # warp back to farm (top) and to mine (bottom-left)
-    area.warps.append({"gx": 20, "gy": 1, "to": AREA_FARM, "spawn": (6, 28)})
-    area.warps.append({"gx": 21, "gy": 1, "to": AREA_FARM, "spawn": (7, 28)})
-    area.warps.append({"gx": 3, "gy": h - 2, "to": AREA_MINE, "spawn": (5, 3)})
-    area.warps.append({"gx": 4, "gy": h - 2, "to": AREA_MINE, "spawn": (6, 3)})
-    # forest entrance on the right edge
-    area.warps.append({"gx": w - 1, "gy": 14, "to": AREA_FOREST, "spawn": (18, 2)})
-    area.warps.append({"gx": w - 1, "gy": 15, "to": AREA_FOREST, "spawn": (19, 2)})
-    # temple entrance (door tiles just below the temple gate)
-    area.warps.append({"gx": 34, "gy": 8, "to": AREA_TEMPLE, "spawn": (10, 14)})
-    area.warps.append({"gx": 35, "gy": 8, "to": AREA_TEMPLE, "spawn": (11, 14)})
-    return area
+    return load_area(AREA_TOWN)
 
 
 def build_forest():
-    w, h = 38, 28
-    g = _blank(w, h, GRASS)
-    # a quiet pond in the lower-right
-    for y in range(20, 25):
-        for x in range(28, 34):
-            g[y][x] = WATER
-    area = Area(AREA_FOREST, _rows(g))
-    random.seed(11)
-    for _ in range(110):                          # dense woodland
-        x = random.randint(1, w - 2)
-        y = random.randint(3, h - 2)
-        if 13 <= x <= 25 and 9 <= y <= 18:        # central hunting clearing
-            continue
-        if area.tile(x, y) == GRASS and (x, y) not in {(18, 2), (19, 2)}:
-            area.trees.add((x, y))
-    # where wildlife gathers
-    area.animal_spawns = [(random.randint(15, 24), random.randint(10, 17)) for _ in range(7)]
-    # ---- the ruined warp gate to Mist City (docs/TASK_mist_city.md) ----
-    # Tucked in the deep bottom-left corner, far from the town entrance.  NOTE:
-    # Mist City is a side-scroller STATE ("mistcity"), not a tile area, so this is
-    # deliberately NOT an area.warps entry (stepping on a warp to a non-area would
-    # crash).  Like donation_box/collector, Core's actions_system reads
-    # `area.mist_gate` to trigger self._mist_enter() (guarded), and MistMixin
-    # respawns the players at `area.mist_return` when the run ends.
-    gate = (3, 24)
-    for cell in (gate, (2, 24), (4, 24), (3, 23), (2, 25), (3, 25), (4, 25), (3, 26)):
-        area.trees.discard(cell)              # keep the gate and its approach clear
-    area.props.append(("mist_gate", *gate))
-    area.solid_extra.add(gate)                # the arch itself blocks movement
-    area.mist_gate = gate                     # interaction anchor (Core seam)
-    area.mist_return = (3, 25)                # players reappear here after a run
-    # warp back to town (top)
-    area.warps.append({"gx": 18, "gy": 0, "to": AREA_TOWN, "spawn": (39, 14)})
-    area.warps.append({"gx": 19, "gy": 0, "to": AREA_TOWN, "spawn": (39, 15)})
-    return area
+    return load_area(AREA_FOREST)
 
 
 def build_temple():

@@ -508,18 +508,15 @@ def parasol_sprite():
     pygame.draw.line(s, (220, 220, 228), (cx, 14), (cx + 4, h - 4), 3)   # pole
     pygame.draw.line(s, (150, 150, 160), (cx, 14), (cx + 4, h - 4), 1)
     red, white = (228, 86, 84), (244, 244, 248)
-    # canopy: alternating wedges of a shallow dome
-    cyx, cyy, rad = cx, 16, TILE // 2 + 4
-    wedges = 8
-    for i in range(wedges):
-        a0 = math.pi + i * math.pi / wedges
-        a1 = math.pi + (i + 1) * math.pi / wedges
+    # Each stripe runs from the crown to a scalloped hem.
+    for i in range(6):
+        x = i * 8
         col = red if i % 2 == 0 else white
-        p0 = (cyx + rad * math.cos(a0), cyy + rad * math.sin(a0) * 0.55 + rad * 0.0)
-        p1 = (cyx + rad * math.cos(a1), cyy + rad * math.sin(a1) * 0.55)
-        pygame.draw.polygon(s, col, [(cyx, cyy), (p0[0], cyy - 2 - (rad - abs(cyx - p0[0])) * 0.2), (p1[0], cyy - 2 - (rad - abs(cyx - p1[0])) * 0.2)])
-    pygame.draw.arc(s, (170, 60, 60), (cyx - rad, cyy - rad, rad * 2, rad), math.pi, 2 * math.pi, 2)
-    pygame.draw.circle(s, (250, 230, 140), (cyx, cyy), 3)               # finial
+        pygame.draw.polygon(s, col, [(cx, 4), (x//2+12, 8), (x, 23),
+                                      (x+8, 23), (x//2+16, 8)])
+        pygame.draw.rect(s, col, (x, 22, 8, 6), border_radius=3)
+        pygame.draw.line(s, (170, 60, 60), (x, 22), (x+7, 22))
+    pygame.draw.circle(s, (250, 210, 90), (cx, 4), 3)
     _cache["parasol"] = s
     return s
 

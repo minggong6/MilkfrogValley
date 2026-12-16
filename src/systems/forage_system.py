@@ -33,7 +33,7 @@ from .. import fishing
 from .. import critters
 from .. import ui_kit as K
 from ..settings import TILE, SCREEN_W, SCREEN_H, WHITE, GOLD, MAX_ENERGY
-from ..world import (PATH, WATER, STONE, WALL, FLOOR, DIRT, TFLOOR, TMAT, TWALL,
+from ..world import (PATH, COBBLE, WATER, STONE, WALL, FLOOR, DIRT, TFLOOR, TMAT, TWALL,
                      SAND, SAND2, PIER, PIER2, ICE, LAVA, CRYSTAL)
 
 # ---- register the forage icons with the shared item-icon registry ----------
@@ -46,7 +46,7 @@ except Exception:                       # art must never stop the game booting
 
 # tiles forageables never sit on (land spawns); anything else walkable is fair
 # game -- so World's new meadow tiles (flowers, tall grass...) just work.
-_NOT_LAND = {PATH, WATER, STONE, WALL, FLOOR, DIRT, TFLOOR, TMAT, TWALL,
+_NOT_LAND = {PATH, COBBLE, WATER, STONE, WALL, FLOOR, DIRT, TFLOOR, TMAT, TWALL,
              SAND, SAND2, PIER, PIER2, ICE, LAVA, CRYSTAL}
 _POP_T = 0.6                            # pickup bob-and-pop duration (s)
 _MILESTONES = ((25, 250), (50, 600), (75, 1200), (100, 3000))   # collection % -> gold

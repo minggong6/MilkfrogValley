@@ -66,7 +66,7 @@ _T_RUINS = getattr(_wm, "RUINS", "u")
 from .. import assets, festival, weather, lighting, homeiso
 from .. import world as _world_mod
 from .. import furniture as F
-from .. import fishing, farm_art
+from .. import fishing, farm_art, paving, town_art
 
 
 class RenderMixin:
@@ -626,8 +626,10 @@ class RenderMixin:
                         pygame.draw.rect(surf, dark, (rx + TILE - 4, ry, 4, TILE))
                     if is_water(gx - 1, gy) and gx > 0:
                         pygame.draw.rect(surf, dark, (rx, ry, 4, TILE))
-        if area.name == AREA_FARM:
+        if area.name in (AREA_FARM, AREA_FOREST, AREA_TOWN, AREA_MEADOW):
             farm_art.carpet(surf, area, season)
+        if area.name in (AREA_FOREST, AREA_TOWN, AREA_MEADOW, AREA_BEACH):
+            paving.surface_details(surf, area, season)
         try:
             surf = surf.convert()
         except Exception:
@@ -692,9 +694,18 @@ class RenderMixin:
         # under the actors, like ground detail.
         occ = self._occ = []
         # buildings (baseline = the sprite's bottom tile row)
+        temple_doors = set()
         for (bx, by, bw, bh, wall, roof, label) in area.buildings:
             if area.name == AREA_FARM and (bw,bh) == (5,4):
                 spr = farm_art.cottage(label == "Coop", self.time.season == "Winter")
+            elif area.name == AREA_TOWN and label in town_art.NAMES:
+                if label == "Temple":
+                    temple_doors.update((x, by+bh) for x in range(bx, bx+bw))
+                spr = town_art.facade(label, self.time.season == "Winter")
+                if spr.get_size() != (bw*TILE, bh*TILE):
+                    spr = pygame.transform.scale(spr, (bw*TILE, bh*TILE))
+                scr.blit(assets.hud.soft_shadow(bw*TILE, 22, 68),
+                         (bx*TILE-fx, (by+bh)*TILE-fy-12))
             else:
                 spr = assets.building_sprite(bw * TILE, bh * TILE, wall, roof, label)
             occ.append(((by + bh) * TILE, spr,
@@ -703,7 +714,14 @@ class RenderMixin:
         for (kind, gx, gy) in getattr(area, "props", []):
             if area.name == AREA_FARM and (kind.startswith("cobble") or kind == "windmill"):
                 continue
-            spr = assets.prop_sprite(kind)
+            if kind == "temple_gate" and (gx, gy) in temple_doors:
+                continue
+            if area.name == AREA_TOWN and kind == "lamp_post":
+                spr = town_art.lamp(self.time.season == "Winter")
+            elif area.name == AREA_TOWN and kind == "stall":
+                spr = town_art.market_counter()
+            else:
+                spr = assets.prop_sprite(kind)
             oy = spr.get_height() - TILE
             pos = (gx * TILE - cam.x, gy * TILE - cam.y - oy)
             if spr.get_height() > TILE:
@@ -849,6 +867,8 @@ class RenderMixin:
         for wp in area.warps:
             seen_sign.setdefault(wp["to"], (wp["gx"], wp["gy"]))
         for to, (gx, gy) in seen_sign.items():
+            if area.name == AREA_TOWN and to == AREA_TEMPLE and (gx, gy) in temple_doors:
+                continue  # the entrance already has its own plaque
             sx, sy = gx, gy
             if gy <= 0:
                 sy = gy + 1
@@ -918,7 +938,7 @@ class RenderMixin:
                 scr.blit(tshadow, (gx * TILE - cam.x + 1, gy * TILE - cam.y + TILE - 10))
             ti = int(self.anim_t * 2 + gx * 0.5 + gy * 0.3) % len(tframes)
             spr = (farm_art.tree(self.time.season, (gx+gy)%5)
-                   if area.name == AREA_FARM else tframes[ti])
+                   if area.name in (AREA_FARM, AREA_FOREST, AREA_TOWN, AREA_MEADOW) else tframes[ti])
             occ.append(((gy + 1) * TILE, spr,
                         (gx * TILE - cam.x + (TILE - spr.get_width()) // 2,
                          (gy + 1) * TILE - cam.y - spr.get_height())))

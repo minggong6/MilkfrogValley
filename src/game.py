@@ -199,6 +199,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.world = World()
         self.time = TimeSystem()
         self.cam = Camera()
+        self.leash_hint = 0.0
         self.ui = UI()
         self.gold = 200
         self.slept_in_bed = False
@@ -316,9 +317,11 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         """Home is fixed & centred in the clear zone; other areas follow the players.
         ``focus`` pins the camera to one player (a partner's own area)."""
         if area.name == AREA_HOME:
+            self.cam.area = area
             self.cam.x = -((SCREEN_W - area.w * TILE) // 2)
             self.cam.y = self.HOME_CAM_Y
         elif area.name == AREA_COOP:
+            self.cam.area = area
             # small barn room: centre it on screen, just below the HUD
             self.cam.x = -((SCREEN_W - area.w * TILE) // 2)
             self.cam.y = -((SCREEN_H - area.h * TILE) // 2)
@@ -344,6 +347,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     self._view_arrived()           # (at rest warp_player already did)
             return
         self.p_area = [target, target]
+        self.leash_hint = 0.0
         if getattr(self, "audio", None):
             self.audio.stop_song()                  # end the anniversary song on leaving
         self.world.current = target
@@ -728,6 +732,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     self.parts.footstep(p.x, p.y + 6)
                 self.audio.play("step")
         if not self.independent():
+            self.leash_hint = max(0.0, self.leash_hint - dt)
             self._leash(area, prev)             # one shared screen: nobody walks off it
 
         # warps: online each farmer takes their own door; local co-op moves together
@@ -848,6 +853,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             d_new = abs(getattr(a, axis) - getattr(b, axis))
             d_old = abs(prev[0][k] - prev[1][k])
             if d_new > lim and d_new > d_old:
+                self.leash_hint = 2.0
                 setattr(a, axis, prev[0][k])
                 setattr(b, axis, prev[1][k])
 

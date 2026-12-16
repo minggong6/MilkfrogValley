@@ -243,6 +243,11 @@ def hotbar(g, s, side):
 def field_tip(g):
     if g.net_mode:
         return f"I 背包      {binding(JOURNAL_KEY)} 日志      Esc 菜单"
+    if g.leash_hint > 0:
+        hint = "两人已到同屏边界，请靠近一些"
+        if all(pg.K_F7 not in keys.values() for keys in _KEYS):
+            hint += "    F7 让二号玩家集合到一号身边"
+        return hint
     if g.world.current==AREA_FARM:
         for i,p in enumerate(g.players):
             crop=g.world.crops.get((AREA_FARM,*p.target_tile()))

@@ -21,7 +21,7 @@ import math
 import random
 import time
 import pygame
-from ..settings import (TILE, SCREEN_W, SCREEN_H, AREA_FARM, AREA_MEADOW, AREA_MINE,
+from ..settings import (TILE, SCREEN_W, SCREEN_H, AREA_FARM, AREA_MEADOW, AREA_MINE, AREA_TOWN,
                         P1_KEYS, P2_KEYS, MAX_ENERGY, BUILD_KEY)
 from ..ui import key_label
 from .. import world as W
@@ -706,6 +706,11 @@ class WorldMixin:
             return out
         for (gx, gy) in getattr(area, "lamps", ()):
             add(gx * TILE + TILE / 2, gy * TILE - TILE * 0.2, 112, (255, 214, 140))
+        if name == AREA_TOWN:
+            for x, y, w, h, _, _, label in area.buildings:
+                fractions = (.10, .90) if label == "Temple" else (.22, .78)
+                for u in fractions:
+                    add((x+w*u)*TILE, (y+h*.73)*TILE, 98, (255, 185, 92))
         if name == AREA_FARM:
             for (gx, gy), kind in self.world.farm_objects.items():
                 if kind == "decor_lamp_post":
