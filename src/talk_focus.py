@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import pygame as pg
 
-from .settings import AREA_FARM, TILE
+from .settings import AREA_COOP, AREA_FARM, TILE
 from .wood import CREAM, INK, bevel, font, panel, text
 
 # Walking over a tile boundary should not make a conversation disappear.
@@ -92,6 +92,14 @@ def _keys(g, idx, target):
     action = p.keys["action"]
     quick = (pg.K_e,) if idx == 0 and quick_key_free(g) else ()
     tile = p.target_tile()
+    if g.world.area.name == AREA_COOP:
+        # Reserve the action key for collecting and petting. E still talks.
+        collector = getattr(g.world.area, "collector", None)
+        near_collector = collector and max(abs(p.x // TILE - collector[0]),
+                                           abs(p.y // TILE - collector[1])) <= 1
+        if near_collector or any(max(abs(a.x-p.x), abs(a.y-p.y)) < TILE*1.1
+                                 for a in g.animals):
+            return quick
     if p.inv and p.inv.selected_entry() == ("tool", "fishing_rod"):
         line = g.fishing.get(idx)
         if (line and line.state != "idle") or g.world.area.is_water(*tile):
@@ -110,7 +118,7 @@ def target_for(g, idx, kind, *, shortcut=False):
     return None
 
 
-def prompts(g):
+def prompts(g, *, by_tile=False):
     """Each avatar shows only keys that currently resolve to this speaker."""
     from .farmbook import keyname
 
@@ -124,7 +132,8 @@ def prompts(g):
             keys = _keys(g, idx, target)
             if keys:
                 caption = " / ".join(keyname(k) for k in keys)
-                labels.setdefault((target.kind, target.key), []).append((idx, f"P{idx+1}  {caption}"))
+                label_id = target if by_tile else (target.kind, target.key)
+                labels.setdefault(label_id, []).append((idx, f"P{idx+1}  {caption}"))
     return {k: tuple(parts) for k, parts in labels.items()}
 
 
@@ -154,8 +163,10 @@ def _plate(name, bindings, encore):
     return s
 
 
-def draw_plate(s, name, anchor, bindings, encore=False):
+def draw_plate(s, name, anchor, bindings, encore=False, *, avoid=None):
     plate = _plate(name, bindings, encore)
     rect = plate.get_rect(midbottom=anchor).clamp(s.get_rect())
+    if avoid and rect.colliderect(avoid):
+        rect.right = avoid.left - 5
     s.blit(plate, rect)
     return rect

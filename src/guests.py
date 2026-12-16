@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pygame as pg
 
-from .character_images import sprite, portrait, reaction, shadow
+from .character_images import sprite, portrait, reaction, shadow, draw_swimmer
 from .settings import MAX_ENERGY, TILE
 from .ui.conversation import CHOICES as BUTTONS, CLOSE, NEXT as OK, postcard
 from .talk_focus import draw_plate, prompts, target_for
@@ -59,6 +59,13 @@ class GuestMixin:
             if a.name != guest["area"]:
                 continue
             x, y = guest["pos"]
+            if guest["idle"] == "float":
+                if a.is_water(x, y):
+                    yield key, x, y
+                continue
+            for cx, cy in guest.get("companions", ()):
+                if not a.is_solid(cx, cy):
+                    yield key, cx, cy
             for dx, dy in ((0,0),(-1,0),(1,0),(0,1),(0,-1),(-2,0),(2,0)):
                 gx, gy = x+dx, y+dy
                 if a.is_solid(gx,gy) or (a.name,gx,gy) in self.world.tilled:
@@ -254,7 +261,7 @@ class GuestMixin:
                 self._answer_guest()
 
     def _draw_world_guests(self):
-        labels = prompts(self)
+        labels = prompts(self, by_tile=True)
         for key,gx,gy in self._guest_positions():
             x = round((gx+.5)*TILE-self.cam.x)
             y = round((gy+.8)*TILE-self.cam.y)
@@ -263,15 +270,22 @@ class GuestMixin:
             g = GUESTS[key]
             t = self.anim_t + gx*.21
             idle = "still" if key=="naidan" and self._guest_night() else g["idle"]
-            image = sprite(g["asset"], t, height=68, motion=idle)
+            talk = labels.get(("guest", key, (gx, gy)))
+            if idle == "float":
+                from .farm_hud import controls_rect
+                draw_swimmer(self.screen, g["asset"], t, x, y)
+                if self.state == "play":
+                    draw_plate(self.screen, g["name"], (x, y-60), talk, avoid=controls_rect(self))
+                continue
+            direction = "right" if key == "naidan" and gx == g["pos"][0] else "down"
+            image = sprite(g["asset"], t, height=54 if key == "naidan" else 68, facing=direction, motion=idle)
             shadow(self.screen, x, y)
             if idle == "hop":
                 y -= round(abs(math.sin(t * 4)) * 12)
             elif idle == "tremble":
                 x += round(math.sin(t * 24) * 2)
             self.screen.blit(image,image.get_rect(midbottom=(x,y)))
-            if self.state == "play":
-                talk = labels.get(("guest", key))
+            if self.state == "play" and (key != "naidan" or talk or [gx,gy] == g["pos"]):
                 anchor = round((gx+.5)*TILE-self.cam.x), round((gy+.8)*TILE-self.cam.y)-80
                 draw_plate(self.screen, g["name"], anchor, talk)
 

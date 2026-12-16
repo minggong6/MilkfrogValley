@@ -62,6 +62,35 @@ def check():
         expected = 0 if g._guest_phase == "thinking" else 1
         assert len(calls) == before + expected, (name, option, calls[before:])
 
+    from src.talk_focus import _available, prompts
+    from collections import Counter
+    for area in g.world.areas:
+        g.world.current = area
+        targets = _available(g)
+        counts = Counter(t.key for t in targets)
+        assert counts["egg"] == (4 if area == "coop" else 0)
+        assert counts["naidan"] == (3 if area == "coop" else 0)
+        for k in ("whale", "capybara", "melon"):
+            assert counts[k] == int(area == "farm")
+        for t in targets:
+            if t.key not in ("egg", "naidan", "whale", "capybara", "melon"):
+                continue
+            x, y = t.tile
+            a = g.world.area
+            assert a.is_water(x, y) == (area == "farm")
+            for dx, dy in ((1,0), (-1,0), (0,1), (0,-1)):
+                if not a.is_solid(x-dx, y-dy):
+                    break
+            else:
+                raise AssertionError(("unreachable", t))
+            p.x, p.y = (x-dx+.5)*TILE, (y-dy+.5)*TILE
+            p.fx, p.fy = dx, dy
+            assert t in prompts(g, by_tile=True)
+            g.player_action(0)
+            assert g.state == t.kind, (t, g.state)
+            close = g._state_event_guest if t.kind == "guest" else g._state_event_village
+            close(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE))
+            assert g.state == "play"
     for area in ("town", "farm", "forest"):
         g.world.current = area
         expected = {k for k,v in GUESTS.items() if v["area"] == area}

@@ -42,7 +42,7 @@ NPC_DATA = {
 # key serves map views, friend cards, the gallery and the dialogue portrait.
 _IMAGES = {
     "Mira": "naitu", "Tomas": "naixiong", "Elya": "naidou_big", "Luang Por": "naishen",
-    "Fah": "naicha", "Somchai": "naiyu", "Kai": "naixiang", "Luna": "naitu_paint",
+    "Fah": "naicha", "Somchai": "naixiong", "Kai": "naixiang", "Luna": "naitu_paint",
 }
 GIFT_POINTS = {"love": 60, "like": 35, "neutral": 15, "dislike": -20}
 

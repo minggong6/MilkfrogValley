@@ -13,7 +13,7 @@ from .wood import text, panel, button, bevel, dim, LEAF, INK, CREAM, RED
 from .core.content import QUESTS
 RANKS = QUESTS["titles"]
 TABS = ("上手指南", "蛙谷商店", "村民委托", "村民图鉴", "休息过夜")
-AREAS = {"farm":"农场", "town":"小镇", "forest":"森林", "meadow":"花甸", "beach":"海滩"}
+AREAS = {"coop":"鸡舍", "farm":"农场", "town":"小镇", "forest":"森林", "meadow":"花甸", "beach":"海滩"}
 TAB_RECTS=[pg.Rect(171+i*189,114,181,54) for i in range(5)]
 SWAP=pg.Rect(792,49,154,50)
 CLOSE=pg.Rect(1090,43,50,50)

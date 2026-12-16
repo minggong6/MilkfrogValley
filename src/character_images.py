@@ -142,3 +142,28 @@ def shadow(s, x, feet_y, width=50):
     from .assets.hud import soft_shadow
     image = soft_shadow(round(width), max(5,round(width*.26)), 105)
     s.blit(image, image.get_rect(center=(round(x), round(feet_y)-1)))
+
+
+@lru_cache(maxsize=32)
+def _ripples(phase):
+    layer = pg.Surface((76, 25), pg.SRCALPHA)
+    radius = 23 + phase
+    pg.draw.ellipse(layer, (198, 251, 255, 175 - phase*12),
+                    (38-radius, 5-phase//3, radius*2, 12+phase//2), 2)
+    pg.draw.ellipse(layer, (24, 106, 145, 110), (18, 7, 40, 10))
+    return layer
+
+
+def draw_swimmer(s, key, t, x, y):
+    """Keep the waterline in place while the floating cutout bobs through it."""
+    water = y - 9
+    s.blit(_ripples(int(t*7) % 12), (x-38, water-11))
+    pic = sprite(key, t, height=62, motion="bob", facing="right" if key == "naiyu" else "down")
+    submerged = 14 + round(3 * math.sin(t*2.8))
+    visible = pic.height - submerged
+    left = x - pic.width//2 + round(2 * math.sin(t*1.5))
+    s.blit(pic, (left, water-visible), (0, 0, pic.width, visible))
+    tail = pic.subsurface((0, visible, pic.width, submerged)).copy()
+    tail.set_alpha(88)
+    s.blit(tail, (left, water))
+    pg.draw.arc(s, "#b5f4ff", (x-24, water-5, 48, 11), math.pi+.25, math.tau-.25, 2)

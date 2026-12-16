@@ -5,8 +5,8 @@ import math
 import pygame as pg
 
 from .crops import VALLEY
-from .settings import AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH, AREA_MEADOW, TILE
-from .character_images import sprite, reaction, shadow
+from .settings import AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH, AREA_MEADOW, AREA_COOP, TILE
+from .character_images import sprite, reaction, shadow, draw_swimmer
 from .village_art import asset_key, portrait
 from .ui.conversation import CHOICES as _CHOICES, CLOSE, NEXT as _NEXT, postcard
 from .wood import INK
@@ -36,7 +36,7 @@ VILLAGERS = (
         ("老板说，今天的珍珠得我自己种。", "种出来了？", "种出一排葡萄，明天改卖果茶。", "那你怎么躺着？", "我在当茶底。"),
         ("今天限定，喝完这一杯，体重不变！", "秘诀呢？", "先称体重，喝完别称。", "真有这好事？", "当然。你点单，我帮你喝。"),
     )),
-    Resident("egg", "奶鸡", "早餐研究员", AREA_FARM, 23, 12, "shock", "sunflower", (
+    Resident("egg", "奶鸡", "早餐研究员", AREA_COOP, 3, 5, "shock", "sunflower", (
         ("鸡和蛋到底谁先到？", "鸡！", "错。外卖员到了，在村口找门牌。", "蛋！", "我先到的。蛋还在睡美容觉。"),
         ("我想练个马甲线。", "一起深蹲", "等一下，我刚蹲出了明天的早餐。", "先吃点蛋白", "你再说一遍，你要吃谁？"),
     )),
@@ -80,7 +80,7 @@ VILLAGERS = (
         ("路考又挂了。教练让我直行。", "你怎么走的？", "我把教练转了九十度。", "再试一次", "后来我改考平行停车，满分。"),
         ("想学我的招牌舞步吗？", "来！", "左左右右，再左左。好了，已经到隔壁村了。", "脚跟不上", "没事，我借你两双。"),
     )),
-    Resident("melon", "奶鱼记者", "一线吃瓜记者", AREA_BEACH, 18, 15, "belly", "sunflower", (
+    Resident("melon", "奶鱼记者", "湖上吃瓜记者", AREA_FARM, 32, 4, "belly", "sunflower", (
         ("我手上有个保熟的大瓜。", "说来听听", "你低头看看，我手上托着的就是我自己。", "甜不甜？", "采访到此结束，放下勺子。"),
         ("这个村子，只有我知道夏天的秘密。", "什么秘密？", "昨天戴草帽来卖瓜的，是我爸。", "你脸红了", "里面更红，我先声明。"),
     )),
@@ -95,7 +95,7 @@ VILLAGERS = (
 )
 
 _BY_KEY = {v.key: v for v in VILLAGERS}
-_FARM_STANDBY = {"mushroom": (11,9), "egg": (23,9), "pea": (18,9)}
+_FARM_STANDBY = {"mushroom": (11,9), "pea": (18,9)}
 _HECKLES = {
     "mushroom": "别晃，豆奶洒了！", "fish": "别卷了，快躺。", "egg": "蛋都摇匀了！",
     "pea": "这舞，牛！", "frog": "你跳，我呱！", "cat": "尾巴没跟上！",
@@ -133,6 +133,17 @@ class VillagerMixin:
         occupied = set()
         for v in VILLAGERS:
             if v.area != area.name:
+                continue
+            if v.key == "melon":
+                if area.is_water(v.gx, v.gy):
+                    yield v, v.gx, v.gy
+                continue
+            if v.key == "egg":
+                # One resident identity keeps dialogue progress and gifts shared.
+                for pos in ((v.gx, v.gy), (5, 3), (9, 6), (12, 4)):
+                    if not area.is_solid(*pos):
+                        occupied.add(pos)
+                        yield v, *pos
                 continue
             # A visitor steps aside when you put a garden or furniture on their spot.
             sites = [(v.gx,v.gy)]
@@ -243,7 +254,7 @@ class VillagerMixin:
     def _draw_world_village(self):
         s = self.screen
         visible = list(self._locals())
-        labels = prompts(self) if visible else {}
+        labels = prompts(self, by_tile=True) if visible else {}
         audience = set()
         for player in self.players:
             if not getattr(player, "meme_name", "") or not visible:
@@ -259,8 +270,19 @@ class VillagerMixin:
                 continue
             tick = self.anim_t + gx*0.43 + gy
             encore = v.key in audience or (v.key == self._encore and self.anim_t < self._encore_end)
-            motion = "hop" if encore else "bob" if v.key in ("acorn", "cloud") else "still"
-            image = sprite(asset_key(v.key), tick, height=68, motion=motion)
+            talk = labels.get(("village", v.key, (gx, gy)))
+            if v.key == "melon":
+                draw_swimmer(s, asset_key(v.key), tick, x, y)
+                if self.state == "play":
+                    draw_plate(s, v.name, (x, y-60), talk)
+                continue
+            motion = "hop" if encore else "bob" if v.key in ("acorn", "cloud", "egg") else "still"
+            direction = "down"
+            if v.key == "egg":
+                direction = "left" if gx < 8 else "right"
+                if not encore and math.sin(tick * 2.1) > .65:
+                    motion = "squat"
+            image = sprite(asset_key(v.key), tick, height=68, facing=direction, motion=motion)
             shadow(s, x, y)
             if encore:
                 y -= round(abs(math.sin(tick * 9)) * 16)
@@ -270,9 +292,10 @@ class VillagerMixin:
             top = y - max(68, image.get_height())
             if self.state != "play":
                 continue
-            talk = labels.get(("village", v.key))
+            if v.key == "egg" and not talk and (gx, gy) != (v.gx, v.gy):
+                continue
             nearby = any(math.hypot(p.x-(gx+.5)*TILE,p.y-(gy+.5)*TILE)<TILE*2.6 for p in self.players)
-            if talk or nearby or encore or v.area == AREA_FARM:
+            if talk or nearby or encore or v.area in (AREA_FARM, AREA_COOP):
                 name = _HECKLES[v.key] if encore and not talk else v.name
                 anchor = x, int((gy+.78)*TILE - self.cam.y) - 80
                 draw_plate(s, name, anchor, talk, encore)

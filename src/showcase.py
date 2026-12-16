@@ -21,7 +21,7 @@ PAGE_COUNT = (len(CLIPS) + PAGE_SIZE - 1) // PAGE_SIZE
 PREV_PAGE = pg.Rect(175, 587, 158, 50)
 NEXT_PAGE = pg.Rect(945, 587, 158, 50)
 END_DEMO = pg.Rect(711, 612, 202, 34)
-AREA_NAMES = {"town": "村庄", "forest": "森林", "farm": "农场", "meadow": "花甸", "beach": "海滩"}
+AREA_NAMES = {"coop":"鸡舍", "town": "村庄", "forest": "森林", "farm": "农场", "meadow": "花甸", "beach": "海滩"}
 GUEST_TAB = pg.Rect(350, 113, 277, 54)
 GIF_TAB = pg.Rect(653, 113, 277, 54)
 TOGGLE = pg.Rect(942, 114, 149, 51)
@@ -328,7 +328,7 @@ class ShowcaseMixin:
                 pic = sprite(key, 82, t, night=night)
                 s.blit(pic, pic.get_rect(center=(r.x+52, r.centery)))
                 text(s, data["name"], (r.x+98, r.y+46), 18, INK, "midleft", True)
-                text(s, AREA_NAMES.get(data["area"], "村口"), (r.x+98, r.y+77), 16, LEAF, "midleft")
+                text(s, "农场湖" if data["idle"] == "float" else AREA_NAMES.get(data["area"], "村口"), (r.x+98, r.y+77), 16, LEAF, "midleft")
         if self.movies:
             button(s, PREV_PAGE, "上一页", size=19)
             button(s, NEXT_PAGE, "下一页", size=19)

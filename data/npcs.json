@@ -16,7 +16,7 @@
     ]
   },
   "naidan": {
-    "asset":"naidan", "name":"奶蛋", "title":"村庄广场 · 盲盒批发商", "area":"town", "pos":[15,11], "idle":"hop",
+    "asset":"naidan", "name":"奶蛋", "title":"鸡舍 · 盲盒批发商", "area":"coop", "pos":[5,6], "companions":[[8,3],[11,6]], "idle":"hop",
     "line":"一颗种子，一个梦想。三成是奶娃果种子，七成是会自己长的那种草。",
     "choices":[
       {"label":"来个盲盒  20 G", "action":"draw", "cost":20, "chance":0.3, "amount":1, "reply":"哇！奶娃果种子！长成的果子值 150 G 呢。", "miss":"恭喜获得一棵自由生长的杂草。", "item":"weed", "gif":"stare_to_laugh.gif", "caption":"这位客人，你要的草还挺新鲜。"},
@@ -69,7 +69,7 @@
     ]
   },
   "whale": {
-    "asset":"naiyu", "name":"奶鱼", "title":"水边 · 空碗运算中心", "area":"farm", "pos":[29,7], "idle":"bob",
+    "asset":"naiyu", "name":"奶鱼", "title":"农场湖 · 空碗运算中心", "area":"farm", "pos":[30,6], "idle":"float",
     "line":"查询种田攻略需要消耗一颗番茄。服务器饿了，连接不太稳定。",
     "choices":[
       {"label":"喂她 1 个番茄求攻略", "action":"fake_thinking", "thinking":"深度思考中（已耗时 99s）…正在思考《新三国》", "reply":"活干完了，我去吃饭，测完告诉我～", "gif":"show_foot.gif", "caption":"服务器繁忙，请稍后再试（吃饱溜了）"},
@@ -85,7 +85,7 @@
     ]
   },
   "capybara": {
-    "asset":"naitun", "name":"佛系奶豚", "title":"水边草地 · 情绪稳定教主", "area":"farm", "pos":[34,9], "idle":"still",
+    "asset":"naitun", "name":"佛系奶豚", "title":"农场湖 · 情绪稳定教主", "area":"farm", "pos":[34,8], "idle":"float",
     "line":"无所谓，太阳照常升起，地不种也不会跑。",
     "choices":[
       {"label":"摸摸卡皮巴拉", "action":"calm", "reply":"无所谓，太阳照常升起，地不种也不会跑。"},
