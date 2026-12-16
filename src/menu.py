@@ -314,7 +314,10 @@ class Menu:
                 return
             for i,x in enumerate((308,972)):
                 if pygame.Rect(x-105,305,210,264).collidepoint(e.pos):
-                    self.greet[i]=self.t+2.4
+                    from .title_motion import GREETING_SECONDS
+                    if self.greet[i] > self.t:
+                        return
+                    self.greet[i] = self.t + GREETING_SECONDS
                     self.g.audio.play("emote")
                     return
         # capturing a new key binding takes priority over everything else

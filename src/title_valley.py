@@ -7,6 +7,8 @@ import random
 import pygame as pg
 from .wood import panel, text, dim, button, font, bevel, CREAM, INK, LEAF
 from .naiwa_poses import large_pose
+from .character_images import HEROES
+from .title_motion import draw_mascot
 from . import assets
 
 
@@ -207,11 +209,7 @@ def draw_title(menu, s):
         s.blit(orchard_sign(), (230, 7 + lift))
 
     for side, x in enumerate((308, 972)):
-        actions = (("wave", "belly", "idle", "dance"), ("belly", "idle", "wave", "shock"))[side]
-        name = actions[int(t / 3.6) % 4]
-        if menu.greet[side] > t:
-            name = ("spin", "dab")[side]
-        actor(s, g.skin(side), name, t * .84, x, 523, 245)
+        draw_mascot(s, side, HEROES[g.skin(side)], t, x, 523, 245, menu.greet[side])
         tag = pg.Rect(x - 77, 528, 154, 41)
         panel(s, tag, "paper")
         text(s, f"P{side+1}    {NAMES[g.skin(side)]}", tag.center, 18, INK, "center", True)

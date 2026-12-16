@@ -9,6 +9,7 @@ few shared helpers (``_grant_xp``, ``_popup``, ``add_shake``). See
 ``docs/ARCHITECTURE.md`` for the ownership map.
 """
 import math
+import os
 import random
 import pygame
 from .settings import (TILE, SCREEN_W, SCREEN_H, FPS, TITLE, MAX_ENERGY,
@@ -98,6 +99,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             pass
         self.fullscreen = False
         self.screen = None
+        self._display_window = None
         try:
             self._apply_display()
         except pygame.error:
@@ -140,10 +142,31 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
 
     def _apply_display(self, fullscreen=False):
         # SCALED keeps the logical canvas and mouse coordinates at 1280×720.
-        # SDL requests desktop fullscreen (not a monitor mode change) and
-        # restores the previous window position when we return to windowed.
-        flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
-        self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), flags)
+        # RESIZABLE also enables the native maximize/restore caption button.
+        size = (SCREEN_W, SCREEN_H)
+        if self._display_window is not None:
+            # On Windows another set_mode resets the client size even while
+            # maximized. Switch the existing SDL window in place instead.
+            if fullscreen:
+                self._display_window.set_fullscreen(desktop=True)
+            else:
+                self._display_window.set_windowed()
+        elif (not fullscreen and pygame.display.get_driver() == "windows"
+              and hasattr(pygame.Window, "from_display_module")):
+            # pygame-ce uses this hint for fractional rather than integer
+            # scaling. Keep the canvas and the mouse hit areas in lockstep.
+            os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
+            flags = pygame.SCALED | pygame.RESIZABLE | pygame.HIDDEN
+            self.screen = pygame.display.set_mode(size, flags)
+            window = pygame.Window.from_display_module()
+            window.minimum_size = (SCREEN_W // 2, SCREEN_H // 2)
+            window.size = tuple(min(a, b) for a, b in zip(size, window.size))
+            window.position = pygame.WINDOWPOS_CENTERED
+            window.show()
+            self._display_window = window
+        else:
+            flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
+            self.screen = pygame.display.set_mode(size, flags)
         self.fullscreen = pygame.display.is_fullscreen()
         if self.fullscreen != fullscreen:
             raise pygame.error("Display mode did not change")
@@ -157,6 +180,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             try:
                 self._apply_display(previous)
             except pygame.error:
+                self._display_window = None
                 self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
                 self.fullscreen = pygame.display.is_fullscreen()
             self._display_notice("无法切换全屏，请使用当前显示模式。")

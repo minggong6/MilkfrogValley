@@ -32,16 +32,18 @@ CONTROLS_KEY = pg.K_F1
 _CONTROLS_TOP = 170
 _CONTROLS_HEAD = 34
 _CONTROLS_ROWS = (
-    ("移动", ("up", "left", "down", "right")),
+    ("移动", ("left", "down", "right")),
     ("使用", ("action",)),
     ("换物品", ("prev", "next")),
     ("表情", ("emote",)),
 )
 _KEYCAP_LABELS = {
     "UP": "↑", "LEFT": "←", "DOWN": "↓", "RIGHT": "→", "TAB": "Tab",
-    "LEFT SHIFT": "L⇧", "RIGHT SHIFT": "R⇧",
-    "LEFT CTRL": "L Ctrl", "RIGHT CTRL": "R Ctrl",
-    "LEFT ALT": "L Alt", "RIGHT ALT": "R Alt",
+    "LEFT SHIFT": "LShift", "RIGHT SHIFT": "RShift",
+    ",": "逗号", ".": "句号", "ENTER": "小回车", "CAPS LOCK": "Caps",
+    "PRINT SCREEN": "PrtSc", "SCROLL LOCK": "ScrLk", "NUMLOCK": "Num",
+    "LEFT CTRL": "LCtrl", "RIGHT CTRL": "RCtrl",
+    "LEFT ALT": "LAlt", "RIGHT ALT": "RAlt",
     "BACKSPACE": "退格", "DELETE": "Del", "PAGE UP": "PgUp", "PAGE DOWN": "PgDn",
 }
 LOCATIONS = {"farm": "奶娃农场", "town": "小镇", "forest": "森林", "beach": "海滩",
@@ -221,19 +223,58 @@ def controls_rect(g):
     return pg.Rect(SCREEN_W - 13 - w, _CONTROLS_TOP, w, h)
 
 
-def _control_caps(s, cx, y, codes, tint):
-    labels = [_KEYCAP_LABELS.get(label, label) for label in map(binding, codes)]
-    max_width = (102 - 3*(len(labels)-1)) // len(labels)
-    widths = [min(max_width, max(20, font(13, True).size(label)[0]+10)) for label in labels]
-    x = cx - (sum(widths) + 3*(len(labels)-1)) // 2
-    for label, width in zip(labels, widths):
-        size = 13 if font(13, True).size(label)[0] <= width-4 else 11
-        r = pg.Rect(x, y-8, width, 16)
-        pg.draw.rect(s, "#c58c56", r.move(0, 2), border_radius=4)
-        pg.draw.rect(s, tint, r, border_radius=4)
-        pg.draw.rect(s, "#b57442", r, 1, border_radius=4)
-        text(s, ellipsize(font(size, True), label, width-4), r.center, size, INK, "center", True)
-        x += width + 3
+@lru_cache(128)
+def _keycap(code, side, down, width):
+    """Cache individual keycaps, never whole combinations of held keys."""
+    label = binding(code)
+    label = _KEYCAP_LABELS.get(label, label) or "?"
+    size = 14 if len(label) == 1 else 13
+    while size > 11 and font(size, True).size(label)[0] > width-4:
+        size -= 1
+    cap = pg.Surface((width, 18), pg.SRCALPHA)
+    rim, face, shine = (("#b76d31", "#ffdfa2", "#fff1cd"),
+                        ("#b35b69", "#ffced4", "#fff1e6"))[side]
+    r = pg.Rect(0, 2 if down else 0, width, 16)
+    if not down:
+        pg.draw.rect(cap, rim, r.move(0, 2), border_radius=4)
+    pg.draw.rect(cap, ACCENT[side] if down else face, r, border_radius=4)
+    pg.draw.rect(cap, ACCENT[side] if down else rim, r, 1, border_radius=4)
+    if not down:
+        pg.draw.line(cap, shine, (3, 1), (width-4, 1))
+    # Never truncate a key name: PgUp and PgDn must stay distinguishable.
+    glyphs = font(size, True).render(label, True, PALE if down else INK)
+    if glyphs.get_width() > width-4:
+        glyphs = pg.transform.smoothscale(glyphs, (width-4, glyphs.get_height()))
+    cap.blit(glyphs, glyphs.get_rect(center=r.center))
+    return cap
+
+
+def _control_row(s, cx, cy, side, fields, pressed):
+    width = {"action": 62, "prev": 42, "emote": 42}.get(fields[0], 30)
+    x = cx - (len(fields) * (width+3) - 3) // 2
+    for field in fields:
+        code = _KEYS[side][field]
+        s.blit(_keycap(code, side, pressed[code], width), (x, cy-9))
+        x += width+3
+
+
+@lru_cache(2)
+def _shared_controls(width, demo):
+    """Space the four shared shortcuts by their actual typeset widths."""
+    s = pg.Surface((width, 20), pg.SRCALPHA)
+    pairs = ((pg.K_i, "背包"), (pg.K_m, "地图"),
+             (pg.K_ESCAPE, "退出演示" if demo else "暂停"), (pg.K_F11, "全屏"))
+    items = [(binding(code), caption) for code, caption in pairs]
+    widths = [max(18, font(12, True).size(key)[0]+8) for key, _ in items]
+    space = width-sum(widths)-sum(4+font(13).size(c)[0] for _, c in items)
+    x, cy = 0, 10
+    for i, ((key, caption), width) in enumerate(zip(items, widths)):
+        r = pg.Rect(x, cy-8, width, 16)
+        pg.draw.rect(s, "#805331", r, border_radius=4)
+        text(s, key, r.center, 12, PALE, "center", True)
+        end = text(s, caption, (r.right+4, cy), 13, INK, "midleft")
+        x = end.right+(space+i)//3
+    return s
 
 
 def controls_card(g, s, rect):
@@ -242,42 +283,41 @@ def controls_card(g, s, rect):
     x, y, w, _ = rect
     is_open = _controls_open(g)
     panel(s, rect)
-    head = pg.Rect(x+9, y+6, w-18, 22)
-    hover = head.collidepoint(pg.mouse.get_pos())
-    pg.draw.rect(s, "#755633" if hover else "#674227", head, border_radius=4)
-    # Keyboard pictogram and disclosure arrow stay crisp at UI scale.
-    kx, ky = head.left+9, head.centery-6
+    head = pg.Rect(x+10, y+9 if is_open else y+6, w-20, 24 if is_open else 22)
+    pointer = pg.mouse.get_pos()
+    hover = rect.collidepoint(pointer) and pointer[1] < y+_CONTROLS_HEAD
+    pg.draw.rect(s, "#835333" if hover else "#613b27", head, border_radius=4)
+    # The player headings line up with the two physical key clusters below.
+    kx, ky = head.left+8, head.centery-6
     pg.draw.rect(s, PALE, (kx, ky, 19, 12), 1, border_radius=2)
     for dx in (4, 8, 12, 15):
         pg.draw.line(s, PALE, (kx+dx, ky+4), (kx+dx+1, ky+4))
     pg.draw.line(s, PALE, (kx+5, ky+8), (kx+14, ky+8))
-    text(s, "操作按键", (kx+27, head.centery), 15, PALE, "midleft", True)
+    text(s, "按键" if is_open else "操作按键", (kx+24, head.centery), 15, PALE, "midleft", True)
     if _controls_key_free():
-        text(s, binding(CONTROLS_KEY), (head.right-25, head.centery), 12, "#ffe099", "midright")
-    ax, ay = head.right-13, head.centery
+        text(s, binding(CONTROLS_KEY), (head.right-21, head.centery), 12, "#ffe099", "midright", True)
+    ax, ay = head.right-11, head.centery
     direction = -1 if is_open else 1
     pg.draw.lines(s, PALE, False, ((ax-4, ay-direction*2), (ax, ay+direction*2),
                                   (ax+4, ay-direction*2)), 2)
     if not is_open:
         return
 
-    cols = (x+143, x+247)
+    cols = (x+123, x+227)
+    pressed = g.movement.sample()
     for i, cx in enumerate(cols):
-        pg.draw.rect(s, TINT[i], (cx-48, y+34, 96, 19), border_radius=4)
-        text(s, f"P{i+1} · {NAMES[g.skin(i)]}", (cx, y+44), 14, ACCENT[i], "center", True)
+        pg.draw.rect(s, TINT[i], (cx-42, head.centery-9, 84, 18), border_radius=4)
+        text(s, f"P{i+1} · {NAMES[g.skin(i)]}", (cx, head.centery), 14, ACCENT[i], "center", True)
+        # Inverted T: the same layout works after either player rebinds.
+        _control_row(s, cx, y+45, i, ("up",), pressed)
     for row, (label, fields) in enumerate(_CONTROLS_ROWS):
-        cy = y+66+row*21
-        text(s, label, (x+22, cy-4 if row == 0 else cy), 14, INK, "midleft", True)
-        if row == 0:
-            text(s, "上 左 下 右", (x+22, cy+8), 10, "#815337", "midleft")
+        cy = y+65+row*20
+        text(s, label, (x+45, cy-10 if row == 0 else cy), 14, INK, "center", True)
         for i, cx in enumerate(cols):
-            _control_caps(s, cx, cy, [_KEYS[i][field] for field in fields], TINT[i])
-    pg.draw.line(s, "#d89f63", (x+18, y+141), (rect.right-18, y+141))
-    back = "退出演示" if getattr(g, "demo", False) else "暂停"
-    shared = ("背包", "地图", back, "全屏")
-    keys = pg.K_i, pg.K_m, pg.K_ESCAPE, pg.K_F11
-    line = "    ".join(f"{binding(code)} {caption}" for code, caption in zip(keys, shared))
-    text(s, line, (rect.centerx, y+151), 13, "#734a2e", "center")
+            _control_row(s, cx, cy, i, fields, pressed)
+    pg.draw.line(s, "#d89f63", (x+18, y+136), (rect.right-18, y+136))
+    footer = _shared_controls(w-36, getattr(g, "demo", False))
+    s.blit(footer, (x+18, rect.bottom-32))
 
 
 def click_hotbar(g, pos):

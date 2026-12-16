@@ -209,10 +209,10 @@ def run(g, check, H):
                 H.shot(g, "farm_controls_open")
                 with patch.dict(P1_KEYS, {"action": pg.K_z}), \
                         patch.dict(P2_KEYS, {"up": pg.K_p}), \
-                        patch.object(hud, "text", wraps=hud.text) as drawn:
+                        patch.object(hud, "_keycap", wraps=hud._keycap) as drawn:
                     hud.controls_card(g, g.screen, open_rect)
-                    texts = [call.args[1] for call in drawn.call_args_list]
-                    assert "Z" in texts and "P" in texts and "空格" not in texts
+                    codes = [call.args[0] for call in drawn.call_args_list]
+                    assert pg.K_z in codes and pg.K_p in codes and pg.K_SPACE not in codes
                 with patch.object(g, "player_action") as action:
                     def click_world(pos):
                         pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=pos))
@@ -244,6 +244,33 @@ def run(g, check, H):
             finally:
                 g._controls_expanded = old
 
+    def live_controls():
+        from src.input_state import MovementInput
+        with fresh(), patch.object(g, "_controls_expanded", True, create=True), \
+                patch.object(g, "movement", MovementInput()):
+            card = hud.controls_rect(g)
+            assert card.bottom <= 339 and card.right <= g.screen.get_width()
+            canvas = pg.Surface(card.size)
+            local = canvas.get_rect()
+
+            def draw():
+                canvas.fill("black")
+                hud.controls_card(g, canvas, local)
+                return pg.image.tobytes(canvas, "RGB")
+
+            with patch("pygame.key.get_pressed", return_value=H.Keys()):
+                idle = draw()
+                key = P1_KEYS["up"]
+                g.movement.handle(pg.event.Event(pg.KEYDOWN, key=key), True, (P1_KEYS, P2_KEYS))
+                held = draw()
+                assert held != idle
+                with patch("pygame.key.get_pressed", return_value=H.Keys([P2_KEYS["right"]])):
+                    assert draw() not in (held, idle)
+                    g.movement.handle(pg.event.Event(pg.WINDOWFOCUSLOST), True, (P1_KEYS, P2_KEYS))
+                    assert draw() == idle
+            assert pg.image.tobytes(hud._keycap(pg.K_PAGEUP, 0, False, 30), "RGB") != \
+                pg.image.tobytes(hud._keycap(pg.K_PAGEDOWN, 0, False, 30), "RGB")
+
     check("hotbar consumes tray clicks only during local play", trays)
     check("number keys cycle every stack despite a full hotbar", full_bar_cycle)
     check("last-row navigation and hover preview preserve co-op selections", keyboard_and_preview)
@@ -252,3 +279,4 @@ def run(g, check, H):
     check("scroll, swap and reopen after the backpack shrinks", scroll)
     check("late clock, large stack and exact shared balance", gold)
     check("control card tracks rebindings, collapses and consumes only UI clicks", controls)
+    check("control card shows simultaneous input and clears pressed keys on focus loss", live_controls)
