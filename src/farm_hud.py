@@ -28,6 +28,22 @@ _BAR_Y = SCREEN_H - 82
 _SLOT = 44
 _STEP = 47
 _BAR_X = (17, SCREEN_W - 17 - _BAR_WIDTH)
+CONTROLS_KEY = pg.K_F1
+_CONTROLS_TOP = 170
+_CONTROLS_HEAD = 34
+_CONTROLS_ROWS = (
+    ("移动", ("up", "left", "down", "right")),
+    ("使用", ("action",)),
+    ("换物品", ("prev", "next")),
+    ("表情", ("emote",)),
+)
+_KEYCAP_LABELS = {
+    "UP": "↑", "LEFT": "←", "DOWN": "↓", "RIGHT": "→", "TAB": "Tab",
+    "LEFT SHIFT": "L⇧", "RIGHT SHIFT": "R⇧",
+    "LEFT CTRL": "L Ctrl", "RIGHT CTRL": "R Ctrl",
+    "LEFT ALT": "L Alt", "RIGHT ALT": "R Alt",
+    "BACKSPACE": "退格", "DELETE": "Del", "PAGE UP": "PgUp", "PAGE DOWN": "PgDn",
+}
 LOCATIONS = {"farm": "奶娃农场", "town": "小镇", "forest": "森林", "beach": "海滩",
              "temple": "寺院", "home": "小屋", "coop": "鸡舍", "meadow": "花甸",
              "mine": "矿洞", "mistcity": "雾城"}
@@ -176,14 +192,107 @@ def slot_rect(side, index, selected):
                    _SLOT, _SLOT)
 
 
-def click_hotbar(g, pos):
-    """Return True for the whole wooden tray, including gaps and empty slots.
+def _controls_open(g):
+    return getattr(g, "_controls_expanded", True)
 
-    Selecting an item must not also trigger a world action for player one.
+
+def _controls_available(g):
+    return g.state == "play" and not g.net_mode
+
+
+def _controls_key_free():
+    return all(CONTROLS_KEY not in keys.values() for keys in _KEYS)
+
+
+def _toggle_controls(g):
+    g._controls_expanded = not _controls_open(g)
+    g.audio.play("ui_move")
+
+
+def controls_key(g, key):
+    if key == CONTROLS_KEY and _controls_available(g) and _controls_key_free():
+        _toggle_controls(g)
+        return True
+    return False
+
+
+def controls_rect(g):
+    w, h = (322, 169) if _controls_open(g) else (169, _CONTROLS_HEAD)
+    return pg.Rect(SCREEN_W - 13 - w, _CONTROLS_TOP, w, h)
+
+
+def _control_caps(s, cx, y, codes, tint):
+    labels = [_KEYCAP_LABELS.get(label, label) for label in map(binding, codes)]
+    max_width = (102 - 3*(len(labels)-1)) // len(labels)
+    widths = [min(max_width, max(20, font(13, True).size(label)[0]+10)) for label in labels]
+    x = cx - (sum(widths) + 3*(len(labels)-1)) // 2
+    for label, width in zip(labels, widths):
+        size = 13 if font(13, True).size(label)[0] <= width-4 else 11
+        r = pg.Rect(x, y-8, width, 16)
+        pg.draw.rect(s, "#c58c56", r.move(0, 2), border_radius=4)
+        pg.draw.rect(s, tint, r, border_radius=4)
+        pg.draw.rect(s, "#b57442", r, 1, border_radius=4)
+        text(s, ellipsize(font(size, True), label, width-4), r.center, size, INK, "center", True)
+        x += width + 3
+
+
+def controls_card(g, s, rect):
+    from .farmbook import NAMES
+
+    x, y, w, _ = rect
+    is_open = _controls_open(g)
+    panel(s, rect)
+    head = pg.Rect(x+9, y+6, w-18, 22)
+    hover = head.collidepoint(pg.mouse.get_pos())
+    pg.draw.rect(s, "#755633" if hover else "#674227", head, border_radius=4)
+    # Keyboard pictogram and disclosure arrow stay crisp at UI scale.
+    kx, ky = head.left+9, head.centery-6
+    pg.draw.rect(s, PALE, (kx, ky, 19, 12), 1, border_radius=2)
+    for dx in (4, 8, 12, 15):
+        pg.draw.line(s, PALE, (kx+dx, ky+4), (kx+dx+1, ky+4))
+    pg.draw.line(s, PALE, (kx+5, ky+8), (kx+14, ky+8))
+    text(s, "操作按键", (kx+27, head.centery), 15, PALE, "midleft", True)
+    if _controls_key_free():
+        text(s, binding(CONTROLS_KEY), (head.right-25, head.centery), 12, "#ffe099", "midright")
+    ax, ay = head.right-13, head.centery
+    direction = -1 if is_open else 1
+    pg.draw.lines(s, PALE, False, ((ax-4, ay-direction*2), (ax, ay+direction*2),
+                                  (ax+4, ay-direction*2)), 2)
+    if not is_open:
+        return
+
+    cols = (x+143, x+247)
+    for i, cx in enumerate(cols):
+        pg.draw.rect(s, TINT[i], (cx-48, y+34, 96, 19), border_radius=4)
+        text(s, f"P{i+1} · {NAMES[g.skin(i)]}", (cx, y+44), 14, ACCENT[i], "center", True)
+    for row, (label, fields) in enumerate(_CONTROLS_ROWS):
+        cy = y+66+row*21
+        text(s, label, (x+22, cy-4 if row == 0 else cy), 14, INK, "midleft", True)
+        if row == 0:
+            text(s, "上 左 下 右", (x+22, cy+8), 10, "#815337", "midleft")
+        for i, cx in enumerate(cols):
+            _control_caps(s, cx, cy, [_KEYS[i][field] for field in fields], TINT[i])
+    pg.draw.line(s, "#d89f63", (x+18, y+141), (rect.right-18, y+141))
+    back = "退出演示" if getattr(g, "demo", False) else "暂停"
+    shared = ("背包", "地图", back, "全屏")
+    keys = pg.K_i, pg.K_m, pg.K_ESCAPE, pg.K_F11
+    line = "    ".join(f"{binding(code)} {caption}" for code, caption in zip(keys, shared))
+    text(s, line, (rect.centerx, y+151), 13, "#734a2e", "center")
+
+
+def click_hotbar(g, pos):
+    """Consume clicks over the controls card or either whole wooden tray.
+
+    HUD clicks must not also trigger a world action for player one.
     Network control stays with the existing input dispatcher.
     """
-    if g.state != "play" or g.net_mode:
+    if not _controls_available(g):
         return False
+    card = controls_rect(g)
+    if card.collidepoint(pos):
+        if pos[1] < card.top+_CONTROLS_HEAD:
+            _toggle_controls(g)
+        return True
     for side, player in enumerate(g.players):
         inv = player.inv
         # The animated pointer protrudes above the tray. A click there is
@@ -343,6 +452,9 @@ def draw(g):
     else:
         show((0,0,245,190), lambda s:status(g,s))
     show((1030,0,250,165), lambda s:clock(g,s))
+    if _controls_available(g):
+        card = controls_rect(g)
+        show(card, lambda s:controls_card(g,s,card))
     for i in range(2):
         show((i*640,620,640,100),lambda s:hotbar(g,s,i))
     if g.state=="play":

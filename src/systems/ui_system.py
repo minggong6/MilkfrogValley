@@ -553,6 +553,10 @@ class UIMixin:
         return (list(self.__dict__.get("_hud_res", ())) +
                 list(self.__dict__.get("_hud_res_cur", ())))
 
+    def _on_keydown_ui_controls(self, key):
+        from ..farm_hud import controls_key
+        return controls_key(self, key)
+
     def _ui_player_rects(self):
         """Screen rects of the farmers (none in the iso home)."""
         if self.world.current == "home":

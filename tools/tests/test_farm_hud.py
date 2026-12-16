@@ -198,6 +198,52 @@ def run(g, check, H):
             g.draw()
             assert g.ui._gold_disp == 219
 
+    def controls():
+        with fresh():
+            old = g.__dict__.get("_controls_expanded", True)
+            try:
+                g._controls_expanded = True
+                open_rect = hud.controls_rect(g)
+                g.draw()
+                assert open_rect in g.hud_reserved()
+                H.shot(g, "farm_controls_open")
+                with patch.dict(P1_KEYS, {"action": pg.K_z}), \
+                        patch.dict(P2_KEYS, {"up": pg.K_p}), \
+                        patch.object(hud, "text", wraps=hud.text) as drawn:
+                    hud.controls_card(g, g.screen, open_rect)
+                    texts = [call.args[1] for call in drawn.call_args_list]
+                    assert "Z" in texts and "P" in texts and "空格" not in texts
+                with patch.object(g, "player_action") as action:
+                    def click_world(pos):
+                        pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=pos))
+                        g.handle_events()
+
+                    # The card consumes clicks but only the header toggles it.
+                    click_world(open_rect.center)
+                    assert g._controls_expanded
+                    click_world((open_rect.centerx, open_rect.top+17))
+                    assert not g._controls_expanded
+                    action.assert_not_called()
+                    g.draw()
+                    H.shot(g, "farm_controls_closed")
+                    click_world(open_rect.center)
+                    action.assert_called_once_with(0)
+
+                    g.on_keydown(hud.CONTROLS_KEY)
+                    assert g._controls_expanded
+                    action.reset_mock()
+                    with patch.dict(P1_KEYS, {"action": hud.CONTROLS_KEY}):
+                        g.on_keydown(hud.CONTROLS_KEY)
+                        action.assert_called_once_with(0)
+                        assert g._controls_expanded
+
+                for mode in ("host", "client"):
+                    g.net_mode = mode
+                    assert not hud.controls_key(g, hud.CONTROLS_KEY)
+                    assert not hud.click_hotbar(g, open_rect.center)
+            finally:
+                g._controls_expanded = old
+
     check("hotbar consumes tray clicks only during local play", trays)
     check("number keys cycle every stack despite a full hotbar", full_bar_cycle)
     check("last-row navigation and hover preview preserve co-op selections", keyboard_and_preview)
@@ -205,3 +251,4 @@ def run(g, check, H):
     check("rebinding and per-pane cancel before closing", cancel)
     check("scroll, swap and reopen after the backpack shrinks", scroll)
     check("late clock, large stack and exact shared balance", gold)
+    check("control card tracks rebindings, collapses and consumes only UI clicks", controls)
