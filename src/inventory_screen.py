@@ -17,7 +17,8 @@ from .farm_hud import ACCENT, TINT, SEASONS, binding, draw_balance, inset, quant
 from .inventory import HOTBAR_SIZE as HOT, Inventory
 from .settings import P1_KEYS, P2_KEYS, SCREEN_W
 from .systems.shop_system import unit_sell_value
-from .valley import item_name
+from .inventory_locator import ALL, CATEGORIES, category, positions
+from .local_text import item_name
 
 CELL = 46
 STRIDE = 53
@@ -50,6 +51,7 @@ class _Pane:
         self.cursor = ("hot", 0)
         self.held = None
         self.bp_top = 0
+        self.find = ALL
         self.pointer_preview = False
         self.x = 32 + pi * 618
         self.y0 = 95
@@ -90,6 +92,28 @@ class _Pane:
             self.held = None
         self.g.audio.play("ui_select")
 
+    def finder_rect(self, index):
+        """Category tags and the adjacent next-match button, per player."""
+        if index == len(CATEGORIES):
+            return pygame.Rect(self.x+477, self.y0+408, 84, 27)
+        return pygame.Rect(self.x+37+index*55, self.y0+408, 50, 27)
+
+    def _locate(self, kind, groups):
+        """Focus a real grid cell, never equip, swap or take anything."""
+        hits = groups[kind]
+        if not hits:
+            return
+        advance = self.find == kind
+        self.find = kind
+        self.pointer_preview = False
+        if advance or kind != ALL:
+            i = hits.index(self.cursor) + 1 if advance and self.cursor in hits else 0
+            self.cursor = hits[i % len(hits)]
+            if self.cursor[0] == "bp":
+                row = self.cursor[1] // HOT
+                self.bp_top = min(row, max(self.bp_top, row - ROWS + 1))
+        self.g.audio.play("ui_move")
+
     def handle_key(self, key):
         if key == self.keys["action"]:
             self.pointer_preview = False
@@ -98,6 +122,15 @@ class _Pane:
         if key in (self.keys["left"], self.keys["right"], self.keys["up"], self.keys["down"]):
             self.pointer_preview = False
             self._move_cursor(key)
+            return True
+        if key in (self.keys["prev"], self.keys["next"], self.keys["emote"]):
+            groups = positions(self.inv.hotbar(), self.inv.backpack())
+            available = [name for name in CATEGORIES if groups[name]]
+            kind = self.find if self.find in available else ALL
+            if key != self.keys["emote"] and available:
+                step = 1 if key == self.keys["next"] else -1
+                kind = available[(available.index(kind) + step) % len(available)]
+            self._locate(kind, groups)
             return True
         return False
 
@@ -118,7 +151,14 @@ class _Pane:
         return None
 
     def click(self, pos):
-        target = self._slot_at(pos, self.inv.hotbar(), self.inv.backpack())
+        if not self.bounds.collidepoint(pos):
+            return False
+        hot, bp = self.inv.hotbar(), self.inv.backpack()
+        for i, kind in enumerate((*CATEGORIES, self.find)):
+            if self.finder_rect(i).collidepoint(pos):
+                self._locate(kind, positions(hot, bp))
+                return True
+        target = self._slot_at(pos, hot, bp)
         if not target:
             return False
         self.cursor = target
@@ -180,7 +220,7 @@ class _Pane:
             return label, TOOL_TIPS.get(key, "工具")
         count = self.inv.count(key)
         price = unit_sell_value(self.player, key)
-        detail = f"x{count:,}"
+        detail = f"× {count:,}"
         if key.startswith("seed:") and key[5:] in CROPS:
             detail += f"     浇水 {CROPS[key[5:]]['grow']} 天后成熟"
         elif price > 0:
@@ -211,6 +251,12 @@ class _Pane:
         surf.blit(icon, icon.get_rect(center=r.center).move(0, -2-lift if held else 0))
         if entry[0] == "item":
             quantity(surf, self.inv.count(entry[1]), r)
+        if self.find != ALL and category(entry) == self.find:
+            # A little leaf marks hits, including those outside the active row.
+            x, y = r.right - 9, r.top + 8
+            pygame.draw.circle(surf, wood.LEAF, (x, y), 6)
+            pygame.draw.polygon(surf, "#efffaa", [(x-3, y+2), (x-2, y-2), (x+3, y-3),
+                                                  (x+2, y+1), (x-1, y+3)])
         if position == ("hot", self.inv.selected):
             wood.bevel(surf, (r.x + 6, r.bottom - 6, 15, 4), accent, 1)
         if chosen:
@@ -218,7 +264,27 @@ class _Pane:
             pygame.draw.polygon(surf, wood.INK, [(x-8, y-11), (x+8, y-11), (x, y-2)])
             pygame.draw.polygon(surf, "#ffcc41", [(x-5, y-10), (x+5, y-10), (x, y-5)])
 
-    def _selection(self, surf, x, y, hover):
+    def _finder(self, surf, groups, pointer):
+        """Grey out empty categories, but leave all physical slots usable."""
+        for i, name in enumerate((*CATEGORIES, "下一件")):
+            r = self.finder_rect(i)
+            active = name == self.find
+            enabled = bool(groups.get(name, groups[self.find]))
+            hovered = enabled and r.collidepoint(pointer)
+            rim = wood.LEAF if active else "#9f5a28" if enabled else "#e3bc80"
+            if active:
+                face = "#588445" if hovered else "#48713e"
+            else:
+                face = "#fff6d4" if hovered else "#ffdb90" if enabled else "#f6d99e"
+            wood.bevel(surf, r, rim, 4)
+            wood.bevel(surf, r.inflate(-4, -4), face, 2)
+            color = wood.CREAM if active else wood.INK if enabled else "#9c7a52"
+            wood.text(surf, name, r.center, 15, color, "center", active or hovered)
+            if name == "下一件":
+                x, y = r.right - 12, r.centery
+                pygame.draw.polygon(surf, color, [(x-2, y-4), (x+2, y), (x-2, y+4)])
+
+    def _selection(self, surf, x, y, hover, hits):
         entry = self._entry(hover or self.cursor)
         if not entry:
             return
@@ -231,10 +297,25 @@ class _Pane:
         inset(surf, (x, y, 536, 72), wood.CREAM, "#b67438")
         inset(surf, (x+12, y+10, 52, 52), TINT[self.pi])
         surf.blit(_icon(entry, 42), (x+17, y+15))
-        wood.text(surf, K.ellipsize(wood.font(19, True), label, 438),
-                  (x+77, y+21), 19, wood.INK, "midleft", True)
-        wood.text(surf, K.ellipsize(wood.font(16), detail, 438),
-                  (x+77, y+48), 16, "#71472c", "midleft")
+        # If a large total won't fit, keep both amounts on separate lines
+        # rather than cutting the most significant part out of the sale.
+        wrapped = wood.font(16).size(detail)[0] > 438 and "     " in detail
+        title_y = y + (15 if wrapped else 21)
+        width = 438
+        if self.find != ALL:
+            target = hover or self.cursor
+            total = len(hits)
+            rank = f"{hits.index(target)+1} / {total}" if target in hits else f"共 {total} 格"
+            stamp = wood.text(surf, f"定位 · {self.find}  {rank}", (x+516, title_y), 15,
+                              wood.LEAF, "midright", True)
+            width -= stamp.width + 12
+        wood.text(surf, K.ellipsize(wood.font(19, True), label, width),
+                  (x+77, title_y), 19, wood.INK, "midleft", True)
+        lines = detail.rsplit("     ", 1) if wrapped else [detail]
+        for i, line in enumerate(lines):
+            size = 15 if wrapped else 16
+            wood.text(surf, K.ellipsize(wood.font(size), line, 438),
+                      (x+77, y+(36+i*18 if wrapped else 48)), size, "#71472c", "midleft")
 
     def _header(self, surf, lift):
         x, y = self.x, self.y0
@@ -250,7 +331,10 @@ class _Pane:
         labels = [binding(self.keys[a]) for a in ("up", "left", "down", "right")]
         moves = "方向键" if labels == ["UP", "LEFT", "DOWN", "RIGHT"] else " ".join(labels)
         action = binding(self.keys["action"])
-        hint = f"{moves} 移动     {action} {'交换' if self.held else '拿起'}"
+        prev, nxt, jump = (binding(self.keys[a]) for a in ("prev", "next", "emote"))
+        cycle = "逗号/句号" if (prev, nxt) == (",", ".") else f"{prev}/{nxt}"
+        jump = "斜杠" if jump == "/" else jump
+        hint = f"{moves} 移动   {action} {'交换' if self.held else '拿起'}   {cycle} 分类   {jump} 下一件"
         wood.text(surf, K.ellipsize(wood.font(16), hint, 425),
                   (x+126, y+76), 16, "#734023", "midleft")
         entry = self._entry(self.held) if self.held else self.inv.selected_entry()
@@ -269,6 +353,11 @@ class _Pane:
         self._clamp(hot, bp)
         hover = self._slot_at(pointer, hot, bp) if self.pointer_preview else None
         lift = round(1.5 * (1 + math.sin(3 * elapsed + self.pi * math.pi)))
+        if getattr(self.g, "reduce_motion", False):
+            lift = 0
+        groups = positions(hot, bp)
+        if not groups[self.find]:
+            self.find = ALL
         wood.panel(surf, self.bounds)
         self._header(surf, lift)
         rows = math.ceil(len(bp) / HOT)
@@ -286,14 +375,8 @@ class _Pane:
             self._slot(surf, hot[i] if i < len(hot) else None, ("hot", i), hover, lift)
         for i in range(self.bp_top * HOT, (self.bp_top + ROWS) * HOT):
             self._slot(surf, bp[i] if i < len(bp) else None, ("bp", i), hover, lift)
-        if self.held:
-            msg = "选择另一格交换位置，或点回原格取消。"
-        elif bp:
-            msg = "悬停查看详情，换到快捷栏即可使用。彩色短线标出当前装备。"
-        else:
-            msg = "快捷栏装满后，新物品会自动收到这里。"
-        wood.text(surf, msg, (x+37, y+421), 16, wood.LEAF if self.held else "#844422", "midleft")
-        self._selection(surf, x+31, y+440, hover)
+        self._finder(surf, groups, pointer)
+        self._selection(surf, x+31, y+440, hover, groups[self.find])
 
 
 class InventoryScreen:
@@ -346,6 +429,7 @@ class InventoryScreen:
         self._bg = None
         for pane in self.panes:
             pane.pointer_preview = False
+            pane.find = ALL
         if self.on_close:
             self.on_close()
         else:
@@ -378,7 +462,7 @@ class InventoryScreen:
         for pane in self.panes:
             pane.draw(surf, self.elapsed, pointer)
         wood.panel(surf, (32, 650, 985, 49), "dark")
-        note = "点击物品拿起或交换      右键取消拿起      滚轮翻看背包      I / Esc 返回"
+        note = "点分类定位 · 再点找下一件      点击物品拿起或交换      右键取消      滚轮翻页      I / Esc 返回"
         wood.text(surf, note, (524, 673), 17, wood.CREAM, "center")
         title = "放回物品" if any(p.held for p in self.panes) else "返回游戏"
         wood.button(surf, CLOSE, title, CLOSE.collidepoint(pointer), 19)

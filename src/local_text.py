@@ -32,6 +32,16 @@ _ITEMS = {
     "swordfish": "旗鱼", "coelacanth": "腔棘鱼", "golden_swordfish": "金色旗鱼",
     "abyssal_tuna": "深渊金枪鱼", "kraken_spawn": "海怪幼体",
     "maelstrom_ray": "漩涡鳐", "the_leviathan": "利维坦",
+    "bat_wing": "蝙蝠翅", "bone": "骨头", "scrap_iron": "废铁",
+    "wire": "金属线", "old_coin": "旧硬币", "gear_scrap": "废齿轮",
+    "old_battery": "旧电池", "mutant_herb": "变异草药", "tainted_crystal": "受污晶石",
+    "amethyst": "紫水晶", "ruby": "红宝石", "emerald": "绿宝石", "diamond": "钻石",
+    "spice_berry": "香浆果", "wild_grape": "野葡萄", "wild_plum": "野李子",
+    "crystal_fruit": "水晶果", "wild_leek": "野韭", "morel": "羊肚菌",
+    "chanterelle": "鸡油菌", "snow_mushroom": "雪菇", "apple": "苹果", "persimmon": "柿子",
+    "cheese_wheel": "圆奶酪", "goat_cheese_wheel": "圆羊奶酪",
+    "mayonnaise": "蛋黄酱", "duck_mayonnaise": "鸭蛋蛋黄酱",
+    "honey": "蜂蜜", "wildflower_honey": "野花蜜", "mead": "蜂蜜酒",
 }
 
 
@@ -39,8 +49,19 @@ def uses_cjk(text):
     return any("\u3000" <= c <= "\u303f" or "\u3400" <= c <= "\u9fff" for c in str(text))
 
 
+_ARTISAN_LABELS = {
+    "jam": "{name}果酱", "wine": "{name}酒",
+    "pickles": "腌{name}", "juice": "{name}汁",
+}
+
+
 def item_name(item_id, fallback=None):
     from .valley import item_name as valley_item_name
+    form, sep, source = item_id.partition("_")
+    if sep and form in _ARTISAN_LABELS:
+        name = valley_item_name(source, _ITEMS.get(source))
+        if name:
+            return _ARTISAN_LABELS[form].format(name=name)
     return valley_item_name(item_id, _ITEMS.get(item_id, fallback or item_id.replace("_", " ").title()))
 
 
