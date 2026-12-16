@@ -49,10 +49,12 @@ for key, spec in CROP_DATA.items():
                       grow=spec["grow"], sell=spec["sell"], seed=spec["seed"],
                       regrow=0, color=tuple(spec["color"]))
 
-# config/crops.json -- the farming/economy balance table. Runs *after* the block
-# above so a number has exactly one owner: anything the local table left unsaid
-# (notably ``regrow``, which data/crops.json does not carry) can still be set
-# here. A missing or unreadable file leaves the values exactly as written above.
+# config/crops.json -- the farming/economy balance table for the crops *above*.
+# It runs after the local table so the numbers in one file win over another, and
+# it deliberately does not repeat the ids owned by data/crops.json: those five
+# (carrot / sunflower / naiwa_fruit, plus the retuned tomato / strawberry) are
+# priced by their own table and only appear here if we need to say something the
+# local table has no field for. A missing file leaves everything as written above.
 from . import config_loader as _cfg      # noqa: E402  (imports nothing back)
 _cfg.apply_crops(CROPS)
 
