@@ -61,11 +61,6 @@ SUPPLIES = {   # other Farm Supplies items: id -> (label, price)
     "fertilizer": ("Fertilizer (grow faster)", 40),
     "quality_fertilizer": ("Quality Fertilizer (x2)", 90),
 }
-# config/goods.json -> "machines" / "supplies" may retune these prices
-from .. import config_loader as _cfg      # noqa: E402
-_cfg.apply_prices(MACHINES, "machines")
-_cfg.apply_prices(SUPPLIES, "supplies")
-
 BEE_DAYS = 2
 FLOWER_RADIUS = 4
 TOGETHER_CHANCE = 0.35     # collecting while both players are "In Sync" (Core) -> +1

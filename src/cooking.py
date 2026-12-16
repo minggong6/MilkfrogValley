@@ -40,9 +40,6 @@ FOODS = {
     "hazelnut_cookies": {"label": "Hazelnut Cookies", "energy": 60, "health": 16, "sell": 260},
     "mushroom_soup":  {"label": "Mushroom Soup",    "energy": 100, "health": 40, "sell": 300},
 }
-# config/goods.json -> "cooking" may retune dish prices
-from . import config_loader as _cfg      # noqa: E402
-_cfg.apply_sell_dict(FOODS, "cooking")
 # dishes cooked from forageables (src/forage.py); icons painted in artisan_system
 FORAGE_DISHES = ("wild_salad", "berry_tart", "hazelnut_cookies", "mushroom_soup")
 

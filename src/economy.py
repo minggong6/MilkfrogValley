@@ -29,11 +29,15 @@ fertilizer) are never swept up -- they must be sold one at a time on purpose.
 """
 import random
 
-from . import animals, cooking, loot
+from . import animals, config_loader, cooking, loot
 from .crops import CROPS
 from .fishing import FISH
 
-# Flat sell prices for raw materials not covered by another pricing table.
+# Flat sell prices for raw materials -- a FALLBACK only. Every id here is also
+# registered in ``loot.MATERIALS``, which is consulted first, so editing these
+# numbers has no effect on the game; the values must agree with loot.py and
+# ``test_economy`` asserts that. Kept because ``shop_system.SELL`` has always
+# been this dict and a few call sites import it by name.
 FLAT_SELL = {"stone": 5, "wood": 5, "copper": 60, "iron": 120, "gold_ore": 300}
 
 # Daily market "hot item": one crop / fish / artisan good sells +50% today.
@@ -58,8 +62,21 @@ def _artisan_goods():
 
 
 # ------------------------------------------------------------------ prices ----
+_OVERLAY_READY = False
+
+
+def _ensure_overlay():
+    """Apply config/goods.json once (no-op after systems/__init__ did it)."""
+    global _OVERLAY_READY
+    if _OVERLAY_READY:
+        return
+    _OVERLAY_READY = True
+    config_loader.apply_goods_all()
+
+
 def price_of(item_id):
     """Base sell price of one unit, straight from the registries (0 = unsellable)."""
+    _ensure_overlay()
     if item_id in CROPS:
         return CROPS[item_id]["sell"]
     if item_id in FISH:

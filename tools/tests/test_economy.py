@@ -187,6 +187,7 @@ def run(g, check, H):
         """config/*.json overlays reach price_of, and bad input changes nothing."""
         from src import config_loader
         saved = dict(CROPS["parsnip"])
+        unknown_before = set(config_loader.LAST_UNKNOWN)
         try:
             changed = config_loader.apply_crops(
                 CROPS, data={"parsnip": {"sell": 999, "grow": 4}})
@@ -202,18 +203,30 @@ def run(g, check, H):
         finally:
             CROPS["parsnip"].clear()
             CROPS["parsnip"].update(saved)
+            config_loader.LAST_UNKNOWN.clear()
+            config_loader.LAST_UNKNOWN.update(unknown_before)
         assert economy.price_of("parsnip") == saved["sell"]
         return f"parsnip {saved['sell']}g -> 999g -> {economy.price_of('parsnip')}g"
     check("economy: config/crops.json overlay reaches price_of and is revertible",
           config_overlay_bites)
 
     def config_schema_ok():
-        """The shipped config files only touch ids/fields the code really has."""
-        import json
+        """The shipped config only tunes independent prices the code really has.
+
+        Two invariants, both learned the hard way:
+        * every id/field must exist (otherwise the file is silently ignored);
+        * nothing derived may be pinned. Artisan goods (jam/wine/pickles/juice/
+          cheese/honey/mead) read their price off the crop or animal table at
+          import, so a snapshot in goods.json would undo a later rebalance --
+          exactly what happened when corn went 50 -> 85.
+        """
+        import ast
         import os
         from src import config_loader
         from src.systems import artisan_system as artisan
         cdir = config_loader.CONFIG_DIR
+        assert not config_loader.LAST_UNKNOWN, \
+            f"unresolved config ids at boot: {sorted(config_loader.LAST_UNKNOWN)}"
         crops_data = config_loader._read("crops.json")
         for cid, fields in crops_data.items():
             assert cid in CROPS, f"crops.json: unknown crop {cid}"
@@ -230,9 +243,77 @@ def run(g, check, H):
             for item_id in ids:
                 assert item_id in tables[section], \
                     f"goods.json: unknown {section} id {item_id}"
+        # loot entries must be prices defined in loot.py itself, never derived
+        loot_src = os.path.join(os.path.dirname(cdir), "src", "loot.py")
+        tree = ast.parse(open(loot_src, encoding="utf-8").read())
+        literal = set()
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                    getattr(t, "id", None) == "MATERIALS" for t in node.targets):
+                literal = {ast.literal_eval(k) for k in node.value.keys}
+        assert literal, "loot.py MATERIALS literal not found"
+        derived = {i for i in goods.get("loot", {})
+                   if i not in literal
+                   or loot.MATERIALS[i].get("cat") == "artisan"}
+        assert not derived, \
+            f"goods.json pins derived/non-literal loot prices: {sorted(derived)}"
         files = [f for f in os.listdir(cdir) if f.endswith(".json")] if os.path.isdir(cdir) else []
-        return f"{len(crops_data)} crops / {len(goods)} sections valid in {files}"
-    check("economy: shipped config/*.json is schema-valid", config_schema_ok)
+        return (f"{len(crops_data)} crops, {len(goods['loot'])}/{len(literal)} loot "
+                f"literal ids, {len(goods) - 1} sections, 0 derived pins in {files}")
+    check("economy: shipped config only tunes independent prices", config_schema_ok)
+
+    def config_typos_are_loud():
+        """A typo'd config must warn and change nothing -- never half-apply."""
+        import contextlib
+        import io
+        from src import config_loader
+        saved = dict(CROPS["parsnip"])
+        saved_stone = loot.MATERIALS["stone"]["sell"]
+        unknown_before = set(config_loader.LAST_UNKNOWN)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(buf):
+                changed = config_loader.apply_crops(CROPS, data={
+                    "parsnip": {"sell": "85", "grow": 4.5, "premium": "false"},
+                    "ghost": {"sell": 1},
+                })
+                flat = config_loader.apply_sell_dict(
+                    loot.MATERIALS, "loot",
+                    data={"loot": {"stone": {"sell": "cheap"}}})
+                fish = config_loader.apply_fish(
+                    {"sardine": ("Sardine", 30, 0, 0)},
+                    data={"fish": {"sardine": "thirty", "ghost_fish": 5}})
+                price = config_loader.apply_prices(
+                    {}, "machines", data={"machines": {"ghost": {"price": 1}}})
+        finally:
+            CROPS["parsnip"].clear()
+            CROPS["parsnip"].update(saved)
+            config_loader.LAST_UNKNOWN.clear()
+            config_loader.LAST_UNKNOWN.update(unknown_before)
+        log = buf.getvalue()
+        assert changed == [] and flat == [] and fish == [] and price == [], \
+            (changed, flat, fish, price)
+        assert CROPS["parsnip"] == saved, "parsnip was modified by bad config"
+        assert loot.MATERIALS["stone"]["sell"] == saved_stone
+        for needle in ("parsnip.sell", "parsnip.grow", "parsnip.premium",
+                       "unknown crop 'ghost'", "loot.stone sell",
+                       "fish.sardine", "unknown fish 'ghost_fish'",
+                       "unknown machines id 'ghost'"):
+            assert needle in log, f"missing warning about {needle!r}: {log}"
+        return f"{log.count('[config]')} warnings on stderr, nothing applied"
+    check("economy: config typos warn on stderr and change nothing",
+          config_typos_are_loud)
+
+    def flat_sell_agrees_with_loot():
+        """FLAT_SELL is a fallback shadowed by loot.MATERIALS -- keep them equal."""
+        drift = {k: (v, loot.MATERIALS[k]["sell"])
+                 for k, v in economy.FLAT_SELL.items()
+                 if loot.MATERIALS.get(k, {}).get("sell") != v}
+        assert not drift, f"FLAT_SELL drifted from loot.MATERIALS: {drift}"
+        for k in economy.FLAT_SELL:
+            assert economy.price_of(k) == economy.FLAT_SELL[k], k
+        return f"{len(economy.FLAT_SELL)} fallback prices agree with loot.py"
+    check("economy: FLAT_SELL agrees with loot.MATERIALS", flat_sell_agrees_with_loot)
 
     def crop_balance():
         """No crop is a trap, and the two retuned crops sit where they should.

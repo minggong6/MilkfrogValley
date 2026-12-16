@@ -9,8 +9,7 @@
       210,
       200,
       150
-    ],
-    "premium": false
+    ]
   },
   "potato": {
     "season": "Spring",
@@ -22,8 +21,7 @@
       180,
       150,
       110
-    ],
-    "premium": false
+    ]
   },
   "cauliflower": {
     "season": "Spring",
@@ -35,8 +33,7 @@
       235,
       235,
       215
-    ],
-    "premium": false
+    ]
   },
   "green_bean": {
     "season": "Spring",
@@ -48,8 +45,7 @@
       90,
       170,
       70
-    ],
-    "premium": false
+    ]
   },
   "melon": {
     "season": "Summer",
@@ -61,8 +57,7 @@
       120,
       200,
       110
-    ],
-    "premium": false
+    ]
   },
   "tomato": {
     "season": "Summer",
@@ -74,8 +69,7 @@
       220,
       70,
       60
-    ],
-    "premium": false
+    ]
   },
   "blueberry": {
     "season": "Summer",
@@ -87,8 +81,7 @@
       80,
       90,
       200
-    ],
-    "premium": false
+    ]
   },
   "pepper": {
     "season": "Summer",
@@ -100,8 +93,7 @@
       230,
       120,
       40
-    ],
-    "premium": false
+    ]
   },
   "pumpkin": {
     "season": "Fall",
@@ -113,8 +105,7 @@
       235,
       150,
       50
-    ],
-    "premium": false
+    ]
   },
   "corn": {
     "season": "Fall",
@@ -126,8 +117,7 @@
       235,
       210,
       90
-    ],
-    "premium": false
+    ]
   },
   "cranberry": {
     "season": "Fall",
@@ -139,8 +129,7 @@
       190,
       50,
       70
-    ],
-    "premium": false
+    ]
   },
   "eggplant": {
     "season": "Fall",
@@ -152,8 +141,7 @@
       110,
       70,
       130
-    ],
-    "premium": false
+    ]
   },
   "winter_root": {
     "season": "Winter",
@@ -165,8 +153,7 @@
       206,
       184,
       146
-    ],
-    "premium": false
+    ]
   },
   "snow_yam": {
     "season": "Winter",
@@ -178,8 +165,7 @@
       224,
       214,
       232
-    ],
-    "premium": false
+    ]
   },
   "crocus": {
     "season": "Winter",
@@ -191,8 +177,7 @@
       180,
       144,
       212
-    ],
-    "premium": false
+    ]
   },
   "frost_melon": {
     "season": "Winter",
@@ -204,8 +189,7 @@
       150,
       212,
       222
-    ],
-    "premium": false
+    ]
   },
   "strawberry": {
     "season": "Spring",

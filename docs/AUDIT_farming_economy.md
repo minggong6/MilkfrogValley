@@ -536,3 +536,42 @@ Select-String -Path src\systems\*.py -Pattern '"crop_planted"|"harvest"|"item_so
 - 该 check 读的是 `CROPS`（已叠加 config），因此同时验证了配置覆盖真的到达了运行时表
 
 结果：全量 smoke test `465 passed, 1 failed`，失败项仍是既有的 `piano: pedal voices`。
+
+### C.8 复查与优化：三个真 bug + 两处加固（已提交）
+
+复查方法：把 `farming.py` / `economy.py` / `config_loader.py` 与 `b4888cf` 的原始代码逐段对照，并给配置层加上"出问题必须出声"的诊断，再用诊断结果反查设计缺陷。
+
+#### 抓到的三个真 bug
+
+| # | 问题 | 根因 | 后果 | 修法 |
+| --- | --- | --- | --- | --- |
+| 1 | `goods.json` 里约 90 个 id 被永久忽略 | 覆盖挂在 `loot.py` 末尾，但 `loot.MATERIALS` 在 `artisan_system`（工坊产物/机器）和 `forage`（野果）导入时才继续增长 | 工坊产物、野果、奶酪、蜂蜜**全部不可调**，且毫无提示 | 改成延迟应用：`apply_goods_all()` 在 `systems/__init__` 末尾（全部 mixin 导入完）执行，`economy.price_of` 做一次懒兜底 |
+| 2 | 我自己的配置把改价效果又盖了回去 | `jam_blueberry`/`wine_*`/`pickles_corn`/`juice_corn` 的售价是**导入时由作物价派生**的，`goods.json` 却存了改价前的快照 | 玉米 50→85 后，果酱/腌菜价格被配置文件拉回旧值——等于数值修改在派生链上失效 | 派生值不进配置：`goods.json` 的 loot 段只保留 `loot.py` 字面量里**自己定义**的 30 个 id，工坊产物与野果彻底剔除 |
+| 3 | 配置写错全静默 | 解析失败、id 拼错、`"85"` 当数字、`85.5` 截断、`"false"` 变 `True`（`bool("false")` 是真） | 策划改了没生效，没人知道 | 严格类型 + stderr 警告 + `LAST_UNKNOWN` / `LAST_APPLIED` 诊断集合 |
+
+顺带发现：`premium` 被写到 16 个原本没有该键的作物上（`"premium": false` 与缺键等价，但会污染诊断），已让"缺键 + false"成为 no-op。
+
+#### 两处加固
+
+| 项 | 说明 |
+| --- | --- |
+| `FLAT_SELL` 死代码 | 5 个 id 全在 `loot.MATERIALS` 里，`price_of` 永远走不到那一行，改它无效。已标注为 fallback，并加 check 断言两处价格一致 |
+| 重复读文件 | `goods.json` 原先一次启动被解析 5 遍，改为按 `(mtime, size)` 缓存 |
+
+#### 核对后确认"不需要改"的地方
+
+- `farming.harvest` 与原始 587–620 行逐条等价：运气判定顺序、先 `inv.add` 再发 `harvest`、删作物时机、"pickaxe 选中时不走收获"的分支全部一致
+- 播种分支的消息映射与原始一致（原代码也把"未耕地"和"已占用"合成一条提示）
+- `sell_all` 遍历顺序仍是 `inv.items.keys()`，与原实现同序
+- `Inventory.remove` 比原手写逻辑更严：同时清理 `item_order` 与 `hotbar_order`（原来留给下次 `_reconciled` 自愈）
+
+#### 验证
+
+| 项目 | 结果 |
+| --- | --- |
+| 全量 smoke test | `467 passed, 1 failed`（失败项仍是既有 `piano: pedal voices`） |
+| 启动诊断 | `LAST_UNKNOWN = []`，`LAST_APPLIED = {}`（随仓库发布的配置是纯镜像，不改变任何数值） |
+| 派生值跟随 | `jam_blueberry 180`、`pickles_corn 220` 随玉米改价自动重算，不再被配置拉回 |
+| 改配置生效 | `goods.json` 的 sardine 改 99 → `price_of("sardine") == 99`；`machine_keg` 改 7777 → 机器价 7777；还原后复原 |
+| 配置写错 | 注入 8 处错误（字符串数字、小数、`"false"`、未知作物、未知鱼、未知机器）→ 8 条 stderr 警告，0 处生效，注册表原值不动 |
+| 新回归锁 | `shipped config only tunes independent prices`（20 作物 / 30 of 30 loot 字面量 id / 0 派生钉死）、`config typos warn on stderr and change nothing`、`FLAT_SELL agrees with loot.MATERIALS` |
