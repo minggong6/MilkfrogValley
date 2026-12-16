@@ -69,12 +69,20 @@ except Exception:
 _OUTDOOR_AREAS = (AREA_FARM, AREA_TOWN, AREA_FOREST, AREA_BEACH, "meadow")
 
 DEFAULT_LOOK = [
-    {"name": "Player 1", "skin": 1, "hair_style": 0, "hair_color": 1, "shirt_color": 0},
-    {"name": "Player 2", "skin": 3, "hair_style": 2, "hair_color": 3, "shirt_color": 1},
+    {"name": "Naiwa", "naiwa": 0, "skin": 1, "hair_style": 0, "hair_color": 1, "shirt_color": 0},
+    {"name": "Naifen", "naiwa": 1, "skin": 3, "hair_style": 2, "hair_color": 3, "shirt_color": 1},
 ]
 
 
-class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingMixin,
+from .valley import ValleyMixin
+from .villagers import VillagerMixin
+from .dance import DanceMixin
+from .showcase import ShowcaseMixin
+from .guests import GuestMixin
+from .entities.pet import PetMixin
+
+
+class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, ValleyMixin, HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingMixin,
            TempleMixin, SocialMixin, ShopMixin, NetMixin, MistMixin,
            CoopMixin, WeatherMixin, ProgressMixin, ArtisanMixin, ForageMixin,
            StoryMixin, WorldMixin, UIMixin, AreaCtxMixin, HomeMixin, PianoMixin,
@@ -98,6 +106,7 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
         self.state = "menu"        # menu, play, shop, dialogue, sleep
         self._net_init_fields()    # net=None until a LAN host/join is started
         self.audio = Audio()
+        self.init_presentation()
         self.look = [dict(DEFAULT_LOOK[0]), dict(DEFAULT_LOOK[1])]
         self.reset()
         self.menu = Menu(self)
@@ -107,22 +116,11 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
         st = savegame.load_settings()
         if st:
             self._apply_settings(st)
+        self.save_error = ""
+        self.save_recovered = False
         self.has_save = savegame.has_save()
         if self.has_save:
-            data = savegame.load_game()
-            if data:
-                try:
-                    self._apply_save(data)
-                except Exception:
-                    # A load hiccup must NEVER cost the player their progress.
-                    # Keep a copy of the offending save, record why it failed, and
-                    # lock saving for this session so we can't overwrite the file
-                    # with a blank reset state on exit. It stays on disk to recover.
-                    import traceback
-                    savegame.preserve_corrupt()
-                    savegame.log_error(traceback.format_exc())
-                    self.load_failed = True
-                    self.reset()
+            self._restore_farm()
         notes = getattr(self, "_settings_notes", None)
         if notes:                   # reserved hotkeys cleaned out of old settings
             self._settings_notes = []
@@ -157,27 +155,14 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
             self.audio.play_area(self.world.current)
 
     def new_game(self):
-        if getattr(self, "_net_client_session", False):
-            self.net_stop()        # leave the LAN session before a fresh farm
-        savegame.delete_game()
-        self.has_save = False
-        self.load_failed = False
-        self.reset()
-        self.begin_play()
+        return self._new_farm(self.look)
 
     def open_creator(self):
         self.creator.load(self.look)
         self.state = "create"
 
     def start_new(self, looks):
-        if getattr(self, "_net_client_session", False):
-            self.net_stop()        # leave the LAN session before a fresh farm
-        savegame.delete_game()
-        self.has_save = False
-        self.load_failed = False
-        self.look = [dict(l) for l in looks]
-        self.reset()
-        self.begin_play()
+        return self._new_farm(looks)
 
     # ---------- shared helpers (used across systems) ----------
     def _max_hp(self, p):
@@ -216,7 +201,7 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
         self.time = TimeSystem()
         self.cam = Camera()
         self.ui = UI()
-        self.gold = 500
+        self.gold = 200
         self.slept_in_bed = False
         p1 = Player(self.look[0].get("name", "Player 1"), P1_KEYS, self.look[0], 12, 12)
         p2 = Player(self.look[1].get("name", "Player 2"), P2_KEYS, self.look[1], 14, 12)
@@ -399,6 +384,10 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
 
     def step(self, dt):
         """One frame of simulation (everything but input events and drawing)."""
+        if self.meme.active:
+            self.meme.update(dt)
+            self.finish_clip()
+            return
         st_start = self.state
         if self.net_mode == "host" and self.net:
             self._net_host_ingest()          # apply P2's input before simulating
@@ -440,7 +429,7 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
         overlay = (self.state in ("menu", "create", "shop", "dialogue", "quest",
                                   "cook", "craft", "storage", "build", "inventory")
                    or self._custom_state("event") is not None)
-        want = (260, 60) if overlay else None       # (delay ms, interval ms)
+        want = (260, 60) if overlay and self.state not in ("dance", "valley", "village", "guest", "showcase") and not self.meme.active else None       # (delay ms, interval ms)
         if getattr(self, "_kr", 0) != want:
             self._kr = want
             pygame.key.set_repeat(*want) if want else pygame.key.set_repeat()
@@ -449,6 +438,16 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
                 self.running = False
             elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
                 self.toggle_fullscreen()
+            elif self.meme.active:
+                self.meme.handle_event(e)
+                self.finish_clip()
+            elif e.type == pygame.KEYDOWN and self.local_shortcut(e.key):
+                continue
+            elif (self.state == "play" and not self.net_mode and
+                  e.type == pygame.MOUSEBUTTONDOWN and e.button == 1):
+                from .farm_hud import click_hotbar
+                if not click_hotbar(self, e.pos):
+                    self.player_action(0)
             elif self.state == "menu":
                 self.menu.handle_event(e)
             elif self.state == "create":
@@ -550,6 +549,14 @@ class Game(HooksMixin, SaveMixin, ActionsMixin, CombatMixin, FarmMixin, FishingM
 
     # ---------- sleep / day transition ----------
     def do_sleep(self):
+        if self.net_mode:
+            self._finish_sleep()
+        elif not self.meme.active:
+            self.after_clip = self._finish_sleep
+            self.trigger_meme("smash_alarm", "什么种地？再睡五分钟！", 8.07)
+            self.finish_clip()
+
+    def _finish_sleep(self):
         for p in self.players:          # nobody sleeps sitting on the sofa
             p.sitting = None
         self.slept_in_bed = True

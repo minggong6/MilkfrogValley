@@ -82,19 +82,29 @@ def run(g, check, H):
     check("economy: crop skill applies before the hot-item bonus", skill_before_hot)
 
     def empty_and_unsellable_sell_nothing():
-        """A sale can never mint gold: empty stack, zero price, or absurd qty."""
-        p = _Player()
-        p.inv.add("parsnip", 2)
-        earned, gold, sold = economy.sell(p, "parsnip", 99, 100)     # clamp to 2
-        assert (earned, sold) == (2 * CROPS["parsnip"]["sell"], 2), (earned, sold)
-        assert p.inv.count("parsnip") == 0, "stack not emptied"
-        assert gold == 100 + earned
-        earned2, gold2, sold2 = economy.sell(p, "parsnip", 1, gold)   # nothing left
-        assert (earned2, sold2, gold2) == (0, 0, gold), "sold from an empty stack"
-        p.inv.add("seed:parsnip", 3)
-        earned3, gold3, sold3 = economy.sell(p, "seed:parsnip", 3, gold2)
-        assert (earned3, sold3, gold3) == (0, 0, gold2) and p.inv.count("seed:parsnip") == 3
-        return "clamped to the stack, empty/zero-price sales pay 0 and keep the item"
+        """A sale can never mint gold: empty stack, zero price, or absurd qty.
+
+        The day's hot item is cleared first: it is picked from the whole crop
+        list, so adding a crop to the content table can make *any* id 1.5x today
+        and this check is about the clamp, not about the market.
+        """
+        saved = economy.HOT["item"]
+        economy.HOT["item"] = None
+        try:
+            p = _Player()
+            p.inv.add("parsnip", 2)
+            earned, gold, sold = economy.sell(p, "parsnip", 99, 100)     # clamp to 2
+            assert (earned, sold) == (2 * CROPS["parsnip"]["sell"], 2), (earned, sold)
+            assert p.inv.count("parsnip") == 0, "stack not emptied"
+            assert gold == 100 + earned
+            earned2, gold2, sold2 = economy.sell(p, "parsnip", 1, gold)   # nothing left
+            assert (earned2, sold2, gold2) == (0, 0, gold), "sold from an empty stack"
+            p.inv.add("seed:parsnip", 3)
+            earned3, gold3, sold3 = economy.sell(p, "seed:parsnip", 3, gold2)
+            assert (earned3, sold3, gold3) == (0, 0, gold2) and p.inv.count("seed:parsnip") == 3
+            return "clamped to the stack, empty/zero-price sales pay 0 and keep the item"
+        finally:
+            economy.HOT["item"] = saved
     check("economy: a sale cannot pay for what you do not have", empty_and_unsellable_sell_nothing)
 
     def affordable_clamps():
@@ -305,14 +315,28 @@ def run(g, check, H):
           config_typos_are_loud)
 
     def flat_sell_agrees_with_loot():
-        """FLAT_SELL is a fallback shadowed by loot.MATERIALS -- keep them equal."""
-        drift = {k: (v, loot.MATERIALS[k]["sell"])
-                 for k, v in economy.FLAT_SELL.items()
-                 if loot.MATERIALS.get(k, {}).get("sell") != v}
-        assert not drift, f"FLAT_SELL drifted from loot.MATERIALS: {drift}"
+        """FLAT_SELL is a fallback shadowed by loot.MATERIALS -- keep them equal.
+
+        It also carries the ids priced only by the local content table
+        (data/items.json: naishi / weed / loofah_soup). Those must agree with that
+        file and must *not* also appear in loot.MATERIALS, or price_of() would
+        quietly prefer the other number.
+        """
+        from src.core.content import ITEMS
+        local = {k: int(v["sell"]) for k, v in ITEMS.items()
+                 if isinstance(v, dict) and "sell" in v}
+        for k, v in economy.FLAT_SELL.items():
+            if k in local:
+                assert v == local[k], f"{k}: FLAT_SELL {v} != data/items.json {local[k]}"
+                assert k not in loot.MATERIALS, f"{k} is priced twice (loot + data/items)"
+                continue
+            assert k in loot.MATERIALS, f"{k} is in FLAT_SELL but in no pricing table"
+            assert loot.MATERIALS[k]["sell"] == v, \
+                f"FLAT_SELL drifted from loot.MATERIALS: {k} {v} != {loot.MATERIALS[k]['sell']}"
         for k in economy.FLAT_SELL:
             assert economy.price_of(k) == economy.FLAT_SELL[k], k
-        return f"{len(economy.FLAT_SELL)} fallback prices agree with loot.py"
+        return (f"{len(economy.FLAT_SELL)} fallback prices agree "
+                f"({len(local)} of them from data/items.json)")
     check("economy: FLAT_SELL agrees with loot.MATERIALS", flat_sell_agrees_with_loot)
 
     def crop_balance():
@@ -354,9 +378,9 @@ def run(g, check, H):
             pass
         for item_id in ("parsnip", "melon", "sardine", "stone"):
             want = economy.price_of(item_id)
+            if economy.is_hot(item_id):        # the market bonus still applies
+                want = int(want * economy.HOT_MULT)
             got = economy.unit_sell_value(Bare(), item_id)
-            if economy.is_hot(item_id):
-                got = int(want * economy.HOT_MULT)
             assert got == want, (item_id, got, want)
         assert economy.unit_sell_value(Bare(), "not_an_item") == 0
         return "4 items priced correctly for a skills-less stand-in"

@@ -1,10 +1,9 @@
-"""Living home art: the house cat's sprite sheet, the aquarium's swimming fish
-and the growing house plants -- pure procedural pygame drawing, no game state.
+"""Living home art: the Naiwa cat, aquarium and growing house plants.
 
 Owner: Home Life (2026-09-28). Used by ``systems/homelife_system.py`` (which
 owns the rules) and, through ``isofurn.LIVE_ART``, by the iso room renderer:
 
-* ``cat_frame(pose, facing, frame)``  -> cached Surface, feet at (CAT_AX, CAT_AY)
+* ``cat_frame(pose, facing, frame)``  -> Surface, feet at (CAT_AX, CAT_AY)
 * ``paint_tank(surf, P, cells, fish, t, feed)``  -> a glass tank in the room
   with real fish swimming in 3D (depth-sorted inside the glass box)
 * ``paint_plant / paint_cactus / paint_vase``  -> growth-stage art (stage 0 is
@@ -16,23 +15,10 @@ import zlib
 
 import pygame
 
-# --------------------------------------------------------------------- palette
-FUR = (250, 245, 236)          # Mochi: a cream-white calico
-FUR_SH = (226, 216, 204)
-FUR_DK = (204, 192, 180)
-PATCH = (238, 168, 100)
-PATCH_SH = (214, 142, 78)
-DARK = (104, 92, 94)
-LINE = (92, 66, 62)
-PINK = (242, 152, 164)
-BLUSH = (250, 190, 196)
-EYE = (52, 42, 46)
-WHISKER = (200, 190, 186)
+from .character_images import sprite, portrait, shadow
 
-CAT_W, CAT_H = 34, 30
-CAT_AX, CAT_AY = 17, 27        # feet anchor inside a frame
-_OX, _OY = 1, 3                # design space (feet at y=24) -> canvas offset
-
+CAT_W, CAT_H = 68, 56
+CAT_AX, CAT_AY = CAT_W // 2, CAT_H - 4
 POSES = ("walk", "sit", "sleep", "groom", "stretch", "happy", "hop")
 FRAMES = {"walk": 4, "sit": 2, "sleep": 2, "groom": 2, "stretch": 1, "happy": 2, "hop": 1}
 
@@ -49,231 +35,29 @@ def _mix(a, b, t):
     return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
-# ===================================================================== the cat
-class _Pen:
-    """Draws in the cat's design space (feet on y=24) onto the frame canvas."""
-
-    def __init__(self, s):
-        self.s = s
-
-    def e(self, col, x, y, w, h):
-        pygame.draw.ellipse(self.s, col, (x + _OX, y + _OY, w, h))
-
-    def c(self, col, x, y, r):
-        pygame.draw.circle(self.s, col, (x + _OX, y + _OY), r)
-
-    def r(self, col, x, y, w, h, br=1):
-        pygame.draw.rect(self.s, col, (x + _OX, y + _OY, w, h), border_radius=br)
-
-    def poly(self, col, pts):
-        pygame.draw.polygon(self.s, col, [(x + _OX, y + _OY) for x, y in pts])
-
-    def line(self, col, pts, w=1):
-        pygame.draw.lines(self.s, col, False, [(x + _OX, y + _OY) for x, y in pts], w)
-
-    def px(self, col, x, y):
-        if 0 <= x + _OX < CAT_W and 0 <= y + _OY < CAT_H:
-            self.s.set_at((x + _OX, y + _OY), col)
-
-
-def _tail(pen, pts, w=3):
-    pen.line(FUR_SH, pts, w + 1)
-    pen.line(FUR, pts, w)
-    tx, ty = pts[-1]
-    pen.c(DARK, tx, ty, 2)
-
-
-def _head(pen, cx, cy, face, eyes="open", tilt=0):
-    """Round head + ears; face=False shows the back of the head."""
-    # ears (drawn first so the head overlaps their base)
-    le = [(cx - 5, cy - 2), (cx - 4 + tilt, cy - 8), (cx - 1, cy - 4)]
-    re = [(cx + 1, cy - 4), (cx + 4 + tilt, cy - 8), (cx + 5, cy - 2)]
-    pen.poly(PATCH, le)
-    pen.poly(FUR, re)
-    if face:
-        pen.poly(PINK, [(cx - 4, cy - 3), (cx - 4 + tilt, cy - 6), (cx - 2, cy - 4)])
-        pen.poly(PINK, [(cx + 2, cy - 4), (cx + 4 + tilt, cy - 6), (cx + 4, cy - 3)])
-    pen.c(FUR, cx, cy, 6)
-    pen.e(FUR_SH, cx - 5, cy + 2, 10, 4)          # jaw shade
-    pen.e(FUR, cx - 5, cy + 1, 10, 4)
-    pen.e(PATCH, cx - 6, cy - 6, 6, 5)            # orange patch over one ear
-    if not face:
-        pen.e(PATCH_SH, cx - 4, cy - 2, 5, 4)     # back of the head: more patch
-        pen.e(DARK, cx + 1, cy - 5, 5, 4)
-        return
-    if eyes == "open":
-        for ex in (cx - 3, cx + 2):
-            pen.r(EYE, ex, cy - 1, 2, 3, 0)
-            pen.px((255, 255, 255), ex, cy - 1)
-    elif eyes == "closed":                        # sleepy / content: little arcs
-        for ex in (cx - 3, cx + 2):
-            pen.px(EYE, ex, cy + 1)
-            pen.px(EYE, ex + 1, cy + 1)
-    elif eyes == "happy":                         # ^ ^
-        for ex in (cx - 3, cx + 2):
-            pen.px(EYE, ex, cy + 1)
-            pen.px(EYE, ex + 1, cy)
-            pen.px(EYE, ex + 2, cy + 1)
-    pen.px(PINK, cx, cy + 2)                      # nose
-    pen.px(PINK, cx - 1, cy + 2)
-
-
-def _face_extras(pen, cx, cy, face, eyes="open", mouth="w"):
-    """Blush, mouth and whiskers (painted AFTER the outline)."""
-    if not face:
-        return
-    pen.px(BLUSH, cx - 5, cy + 2)
-    pen.px(BLUSH, cx + 4, cy + 2)
-    if mouth == "w":
-        pen.px(EYE, cx - 2, cy + 3)
-        pen.px(EYE, cx, cy + 3)
-        pen.px(EYE, cx + 1, cy + 3)
-    elif mouth == "open":
-        pen.px(PINK, cx - 1, cy + 3)
-        pen.px(PINK, cx, cy + 3)
-        pen.px((210, 110, 120), cx, cy + 4)
-    pen.line(WHISKER, [(cx + 6, cy + 2), (cx + 8, cy + 1)])
-    pen.line(WHISKER, [(cx - 7, cy + 2), (cx - 9, cy + 1)])
-
-
-def _legs(pen, spec):
-    """spec: [(x, top, h, col)] paws get a lighter toe bean row."""
-    for x, top, h, col in spec:
-        pen.r(col, x, top, 3, h, 1)
-        pen.r(_lt(col, 1.04), x, top + h - 1, 3, 1, 0)
-
-
-def _outline(s):
-    """1px LINE outline around the silhouette (cute and readable on any floor)."""
-    m = pygame.mask.from_surface(s)
-    out = pygame.mask.Mask(s.get_size())
-    for off in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        out.draw(m, off)
-    out.erase(m, (0, 0))
-    out.to_surface(s, setcolor=LINE, unsetcolor=None)
-
-
-def _draw_cat(pose, face, frame):
-    s = pygame.Surface((CAT_W, CAT_H), pygame.SRCALPHA)
-    pen = _Pen(s)
-    hx = hy = 0
-    eyes, mouth = "open", "w"
-    if pose in ("walk", "hop"):
-        strides = ((1, -1, -1, 1), (0, 0, 0, 0), (-1, 1, 1, -1), (0, 0, 0, 0))
-        lifts = ((0, 0, 0, 0), (1, 0, 0, 1), (0, 0, 0, 0), (0, 1, 1, 0))
-        sx, ly = strides[frame % 4], lifts[frame % 4]
-        b = -1 if frame % 2 else 0
-        if pose == "hop":                          # legs flung out, body stretched
-            sx, ly, b = (-2, 2, -2, 2), (1, 2, 1, 2), -1
-        _tail(pen, [(8, 14 + b), (5, 11 + b), (4, 7 + b), (5, 4 + b), (7, 3 + b)])
-        _legs(pen, [(8 + sx[0], 17, 7 - ly[0], FUR_DK), (18 + sx[1], 17, 7 - ly[1], FUR_DK)])
-        pen.e(FUR_SH, 6, 11 + b, 19, 10)          # body
-        pen.e(FUR, 6, 10 + b, 19, 9)
-        pen.e(PATCH, 10, 10 + b, 9, 5)            # calico back patch
-        pen.e(DARK, 13, 11 + b, 6, 4)
-        _legs(pen, [(11 + sx[2], 18, 6 - ly[2], FUR), (21 + sx[3], 18, 6 - ly[3], FUR)])
-        hx, hy = 24, 8 + b
-        _head(pen, hx, hy, face)
-    elif pose in ("sit", "happy", "groom"):
-        sw = frame % 2
-        tail = [(10, 21), (6, 22), (7, 24), (13, 25), (19, 24 + sw), (22, 23 - sw)]
-        if not face:                               # from behind: tail curls up the back
-            tail = [(10, 21), (7, 19), (6 - sw, 15), (7 - sw, 11)]
-        _tail(pen, tail)
-        pen.e(FUR_SH, 7, 13, 15, 11)               # haunch
-        pen.e(FUR, 7, 12, 15, 11)
-        pen.e(PATCH, 8, 13, 7, 6)
-        pen.e(DARK, 9, 14, 5, 4)
-        pen.e(FUR_SH, 15, 9, 10, 14)               # chest
-        pen.e(FUR, 15, 9, 9, 13)
-        _legs(pen, [(16, 17, 7, FUR_DK), (20, 17, 7, FUR)])
-        hx, hy = 21, 7
-        if pose == "groom":
-            hy = 8 + sw
-            eyes = "closed"
-            mouth = "open"
-        elif pose == "happy":
-            eyes, mouth = "happy", "open"
-            hy = 7 - sw
-        _head(pen, hx, hy, face, eyes)
-        if pose == "groom" and face:               # licking a raised paw
-            pen.e(FUR, hx - 1, hy + 3 - sw, 4, 5)
-            pen.e(_lt(FUR_SH, 1.05), hx - 1, hy + 6 - sw, 4, 2)
-    elif pose == "sleep":
-        br = frame % 2
-        pen.e(FUR_SH, 5, 13 - br, 23, 10 + br)     # curled loaf
-        pen.e(FUR, 5, 12 - br, 23, 10 + br)
-        pen.e(PATCH, 8, 12 - br, 10, 6)
-        pen.e(DARK, 11, 13 - br, 6, 4)
-        hx, hy = 22, 16
-        eyes = "closed" if face else "open"
-        _head(pen, hx, hy, face, eyes)
-        _tail(pen, [(6, 18), (8, 22), (15, 23), (22, 23), (26, 21)])
-        mouth = ""
-    elif pose == "stretch":
-        _tail(pen, [(7, 11), (5, 7), (5, 3), (7, 1)])
-        _legs(pen, [(7, 15, 9, FUR_DK), (11, 15, 9, FUR)])
-        pen.e(FUR_SH, 5, 9, 12, 10)                # rear up high
-        pen.e(FUR, 5, 8, 12, 10)
-        pen.e(FUR_SH, 12, 13, 13, 8)               # chest down low
-        pen.e(FUR, 12, 12, 13, 8)
-        pen.e(PATCH, 7, 8, 7, 5)
-        pen.r(FUR_DK, 20, 21, 9, 3, 1)             # front legs reaching forward
-        pen.r(FUR, 21, 22, 9, 3, 1)
-        hx, hy = 24, 15
-        eyes, mouth = "happy", "open"
-        _head(pen, hx, hy, face, eyes)
-    _outline(s)
-    if pose != "sleep":
-        _face_extras(pen, hx, hy, face, eyes, mouth)
-    elif face:
-        pen.px(BLUSH, hx - 5, hy + 2)
-        pen.px(BLUSH, hx + 4, hy + 2)
-    return s
-
-
-_CAT_CACHE = {}
-# grid facing -> (face visible?, mirrored?) -- camera looks from +x,+y:
-#   +x = screen down-right, +y = down-left, -x = up-left, -y = up-right
-FACING_VIEW = {(1, 0): (True, False), (0, 1): (True, True),
-               (0, -1): (False, False), (-1, 0): (False, True)}
-
-
+# The isometric camera maps +x and -y to the right side of the room.
 def cat_frame(pose, facing, frame=0):
-    """Cached cat frame for ``pose`` facing grid direction ``facing``."""
-    face, flip = FACING_VIEW.get(tuple(facing), (True, False))
-    if pose not in FRAMES:
-        pose = "sit"
-    frame %= FRAMES[pose]
-    key = (pose, face, flip, frame)
-    s = _CAT_CACHE.get(key)
-    if s is None:
-        s = _draw_cat(pose, face, frame)
-        if flip:
-            s = pygame.transform.flip(s, True, False)
-        _CAT_CACHE[key] = s
-    return s
+    """Render the downloaded cat at the shared room anchor for all seven states."""
+    fx, fy = facing
+    view = "left" if fx < fy else "right"
+    size = {"sleep": 35, "groom": 40, "sit": 42, "stretch": 47}.get(pose, 45)
+    motion = {"happy": "hop", "walk": "walk", "groom": "bob", "sit": "bob"}.get(pose, "still")
+    t = (frame % FRAMES.get(pose, 1)) * .15
+    image = sprite("naimao", t, height=size, facing=view, motion=motion)
+    out = pygame.Surface((CAT_W, CAT_H), pygame.SRCALPHA)
+    out.blit(image, image.get_rect(midbottom=(CAT_AX, CAT_AY)))
+    return out
 
 
 def cat_portrait(pose="sit", frame=0, scale=4):
-    key = ("portrait", pose, frame, scale)
-    s = _CAT_CACHE.get(key)
-    if s is None:
-        base = cat_frame(pose, (1, 0), frame)
-        s = pygame.transform.scale(base, (base.get_width() * scale, base.get_height() * scale))
-        _CAT_CACHE[key] = s
-    return s
+    return portrait("naimao", size=36 * scale)
 
 
 def draw_cat(scr, sx, sy, pose, facing, frame, shadow_y=None, alpha=255):
-    """Blit the cat with its feet at screen (sx, sy); soft shadow at shadow_y."""
-    sh_y = sy if shadow_y is None else shadow_y
-    sh = pygame.Surface((22, 8), pygame.SRCALPHA)
-    pygame.draw.ellipse(sh, (24, 20, 34, 60 if sh_y == sy else 40), (0, 0, 22, 8))
-    scr.blit(sh, (int(sx) - 11, int(sh_y) - 4))
+    """Blit the cat above its current perch, even while hopping off."""
+    shadow(scr, sx, sy if shadow_y is None else shadow_y, width=31)
     img = cat_frame(pose, facing, frame)
     if alpha < 255:
-        img = img.copy()
         img.set_alpha(alpha)
     scr.blit(img, (int(sx) - CAT_AX, int(sy) - CAT_AY))
 

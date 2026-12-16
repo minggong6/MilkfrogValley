@@ -73,18 +73,7 @@ _EVENT_STAT = {
     "item_sold": ("gold_sales", "gold", None),
 }
 
-_SEASON_COL = {"Spring": (238, 170, 196), "Summer": (150, 206, 130),
-               "Fall": (236, 164, 104), "Winter": (150, 188, 232)}
-
 _SPR = {}                                        # cached bubble / icon sprites
-
-# End-of-Day card geometry (card-local px)
-_DR_W, _DR_H = 760, 492
-_DR_RIB = 28                                     # headroom above the card for the ribbon title
-_DR_SHIFT = 28                                   # content sits this much higher than the old layout
-_DR_DIV = 476                                    # x of the table | right-column divider
-_DR_HUD_CLEAR = 132                              # card top: its ribbon clears both hotbar rows
-
 
 # ------------------------------------------------------------------ sprites
 def _font(size, bold=True):
@@ -379,19 +368,15 @@ class CoopMixin:
             p.energy = min(MAX_ENERGY, p.energy + LOVE_ENERGY)
             if hasattr(p, "add_buff"):
                 p.add_buff("regen", 30, 0.3, "Love")
-        self._popup(mx, my - 20, "Love boost!", (255, 150, 185))
         self.audio.play("bell")
         self.add_shake(2)
         self.ui.log(f"Love boost! +{LOVE_ENERGY} energy for you both <3")
         t = getattr(self, "toast", None)
-        if t:
-            t("Love boost!", f"+{LOVE_ENERGY} energy each - warm and fuzzy",
-              icon=_misc_icon("heart"), color=(255, 150, 185))
         self.stats_today["love"] = self.stats_today.get("love", 0) + 1
         self.emit("love_boost", players=list(self.players))
         n = self.stats_life.get("love", 0)
         if n in (10, 25, 50, 100, 250, 500) and t:
-            t(f"{n} Love boosts!", "You two are the sweetest farmers in the valley",
+            t(f"默契爆棚  {n} 次！", "你俩这么甜，甘蔗都不好意思长了。",
               icon=_misc_icon("heart"), color=(255, 150, 185))
 
     def _on_update_coop(self, dt):
@@ -471,7 +456,7 @@ class CoopMixin:
                 return fx, fy - 70
             except Exception:
                 pass
-        return p.x - self.cam.x, p.y - self.cam.y - 40
+        return p.x - self.cam.x, p.y - self.cam.y - 72
 
     def _draw_world_coop_emotes(self):
         self._draw_gift_hint()
@@ -853,264 +838,10 @@ class CoopMixin:
         if getattr(self, "net_mode", None) in ("host", "client") and t > 20:
             self._close_day_report()         # don't stall the LAN session forever
 
-    def _dr_text(self, text, size, color, bold=True):
-        key = (text, size, color, bold)
-        s = self._dr_cache.get(key)
-        if s is None:
-            s = _font(size, bold).render(text, True, color)
-            self._dr_cache[key] = s
-        return s
-
-    def _dr_backdrop(self):
-        s = _SPR.get("dr_dim")
-        if s is None:
-            s = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
-            s.fill((34, 24, 44, 175))
-            _SPR["dr_dim"] = s
-        return s
-
-    def _dr_card(self, r):
-        """Static card body (paper, ribbon, headers) -- built once per report."""
-        s = self._dr_cache.get("card")
-        if s is not None:
-            return s
-        W, H, R = _DR_W, _DR_H, _DR_RIB
-        # the surface has R px of headroom so the ribbon title can straddle
-        # the card's top edge and still fade / slide in with the card
-        s = pygame.Surface((W, H + R), pygame.SRCALPHA)
-        pygame.draw.rect(s, (40, 20, 30, 90), (6, R + 10, W - 6, H - 10), border_radius=22)
-        pygame.draw.rect(s, K.WOOD, (0, R, W - 6, H - 10), border_radius=22)
-        pygame.draw.rect(s, K.WOOD_DK, (0, R, W - 6, H - 10), 2, border_radius=22)
-        pygame.draw.rect(s, K.CREAM, (5, R + 5, W - 16, H - 20), border_radius=18)
-        pygame.draw.rect(s, K.CREAM_HI, (20, R + 9, W - 46, 4), border_radius=2)   # sheen
-        # stitched inner border (under the header, above the footer)
-        for x in range(26, W - 30, 14):
-            pygame.draw.line(s, K.WELL_LINE, (x, R + 62), (x + 6, R + 62), 2)
-            pygame.draw.line(s, K.WELL_LINE, (x, R + H - 58), (x + 6, R + H - 58), 2)
-        cx = (W - 6) // 2
-        # subtitle: season + year in soft ink, flanked by two season-coloured leaves
-        rc = _SEASON_COL.get(r["season"], (238, 170, 196))
-        sf = _font(16)
-        sub = f"{r['season']}  -  Year {r['year']}"
-        K.blit_text(s, sf, sub, K.INK_SOFT, (cx, R + 44))
-        half = sf.size(sub)[0] // 2 + 16
-        for sx in (cx - half, cx + half):
-            pygame.draw.circle(s, rc, (sx, R + 44), 5)
-            pygame.draw.circle(s, tuple(max(0, c - 60) for c in rc), (sx, R + 44), 5, 1)
-        # the shared parchment ribbon title straddling the top edge
-        K.ribbon(s, K.font(28, True), f"End of Day {r['day']}", (cx, R + 2))
-        # divider between the table and the right column
-        pygame.draw.line(s, K.WELL_LINE, (_DR_DIV, R + 80), (_DR_DIV, R + H - 74), 2)
-        self._dr_cache["card"] = s
-        return s
-
-    def _dr_row(self, i, key, v1, v2, item, w, cx1, cx2):
-        """One table row (band, icon badge, label, both values) -- static, so
-        it is built once per report and faded / slid in as a whole."""
-        ck = ("row", i)
-        s = self._dr_cache.get(ck)
-        if s is not None:
-            return s
-        h = 34
-        s = pygame.Surface((w, h), pygame.SRCALPHA)
-        if i % 2 == 0:
-            pygame.draw.rect(s, (*K.WELL, 190), s.get_rect(), border_radius=8)
-        cy = h // 2
-        try:
-            ic = _stat_icon(key, item)
-            # tan badge so light items (egg, milk, mayo) stay readable on cream
-            cc = (8 + ic.get_width() // 2, cy)
-            pygame.draw.circle(s, (226, 210, 186), cc, 15)
-            pygame.draw.circle(s, (180, 150, 122), cc, 15, 1)
-            s.blit(ic, (8, cy - ic.get_height() // 2))
-        except Exception:
-            pass
-        lf = _font(17)
-        K.blit_text(s, lf, K.ellipsize(lf, _ROW[key][0], cx1 - 44 - 30), K.INK, (44, cy), "left")
-        fmt = (lambda v: f"{v}g") if key == "gold_sales" else str
-        for vx, v, col in ((cx1, v1, K.P_COL[0]), (cx2, v2, K.P_COL[1])):
-            K.blit_text(s, _font(18), fmt(v) if v else "-",
-                        tuple(max(0, c - 30) for c in col) if v else K.INK_FAINT, (vx, cy))
-        self._dr_cache[ck] = s
-        return s
-
     def _state_draw_day_report(self):
-        r = self._dr_ensure()
-        scr = self.screen
-        t = r.get("t", 0.0)
-        scr.blit(self._dr_backdrop(), (0, 0))
-        card = self._dr_card(r)
-        # slide + settle in
-        k = min(1.0, t / 0.35)
-        ease = 1 - (1 - k) ** 3
-        cx0 = SCREEN_W // 2 - (card.get_width() - 6) // 2
-        # centred, but never so high that the two hotbar rows peek above it
-        top = max(SCREEN_H // 2 - _DR_H // 2, _DR_HUD_CLEAR) + int((1 - ease) * 60)
-        card.set_alpha(int(255 * min(1.0, k * 1.4)))
-        scr.blit(card, (cx0, top - _DR_RIB))
-        cy0 = top - _DR_SHIFT                    # origin of the content offsets below
-        if k < 1.0:
-            return
-        H = _DR_H + _DR_SHIFT                    # footer offsets are from cy0
-        # names
-        n1, n2 = r["names"][0], r["names"][1]
-        a = self._dr_text(n1, 20, K.P_COL[0])
-        b = self._dr_text(n2, 20, K.P_COL[1])
-        mid = cx0 + 238
-        scr.blit(a, (mid - 22 - a.get_width(), cy0 + 100))
-        hs = _misc_icon("heart")
-        scr.blit(hs, (mid - 14, cy0 + 97))
-        scr.blit(b, (mid + 22, cy0 + 100))
-        # the two farmers themselves, bobbing happily beside their names
-        for i, px in ((0, mid - 22 - a.get_width() - 46), (1, mid + 26 + b.get_width())):
-            por = self._dr_cache.get(("portrait", i))
-            if por is None:
-                try:
-                    fr = self.players[i].frames["down"][0]
-                    por = pygame.transform.scale(fr, (fr.get_width() * 5 // 6,
-                                                      fr.get_height() * 5 // 6))
-                except Exception:
-                    por = False
-                self._dr_cache[("portrait", i)] = por
-            if por:
-                bob = int(math.sin(t * 3.0 + i * 1.7) * 2)
-                scr.blit(por, (px, cy0 + 110 - por.get_height() // 2 + bob))
-        # the table (left column: cx0+24 .. divider)
-        tx0, tx1 = cx0 + 24, cx0 + _DR_DIV - 12
-        vx1, vx2 = cx0 + 342, cx0 + 420              # value column centres
-        rows = r["rows"]
-        y = cy0 + 152
-        if rows:                                     # column headers, centred on their values
-            K.blit_text(scr, _font(14), "P1", K.P_COL[0], (vx1, cy0 + 140))
-            K.blit_text(scr, _font(14), "P2", K.P_COL[1], (vx2, cy0 + 140))
-        else:                                        # a quiet day: one centred note
-            ccx = (tx0 + tx1) // 2
-            po = r.get("passed_out")
-            lines = K.wrap(_font(16, False), "Only 55% energy - sleep in bed before 2 AM."
-                           if po else "Just sweet dreams.", tx1 - tx0 - 40)
-            z = _bubble_scaled("zzz", 1.3)
-            top = y + 60
-            scr.blit(z, (ccx - z.get_width() // 2, top))
-            K.blit_text(scr, _font(18), "You passed out..." if po else "Nothing to report today",
-                        K.INK, (ccx, top + z.get_height() + 22))
-            for j, ln in enumerate(lines):
-                K.blit_text(scr, _font(16, False), ln, K.INK_SOFT,
-                            (ccx, top + z.get_height() + 50 + j * 22))
-        for i, (key, v1, v2, item) in enumerate(rows):
-            appear = 0.35 + i * 0.08
-            if t < appear:
-                break
-            kk = min(1.0, (t - appear) / 0.18)
-            ry = y + i * 36
-            row = self._dr_row(i, key, v1, v2, item, tx1 - tx0, vx1 - tx0, vx2 - tx0)
-            # fade in with a short slide that stays inside the card's padding
-            xo = int((1 - kk) * -10)
-            if kk < 1.0:
-                row.set_alpha(int(255 * kk))
-                scr.blit(row, (tx0 + xo, ry - 3))
-                row.set_alpha(255)
-            else:
-                scr.blit(row, (tx0, ry - 3))
-        # ---- right column: gold, team extras, stars, forecast ----
-        rx = cx0 + 498
-        scr.blit(self._dr_text("GOLD TODAY", 15, K.INK_SOFT), (rx, cy0 + 104))
-        prog = max(0.0, min(1.0, (t - 0.7) / 1.1))
-        prog = 1 - (1 - prog) ** 2
-        delta = r["gold_delta"]
-        shown = int(round(delta * prog))
-        col = (84, 150, 80) if delta >= 0 else (200, 90, 90)
-        scr.blit(_misc_icon("coin"), (rx, cy0 + 128))
-        g = _font(30).render(f"{shown:+,}g", True, col)
-        pop = 1.0 + (0.12 * math.sin(min(1.0, (t - 1.8) / 0.25) * math.pi) if 1.8 < t < 2.05 else 0)
-        if pop != 1.0:
-            g = pygame.transform.smoothscale(g, (int(g.get_width() * pop), int(g.get_height() * pop)))
-        scr.blit(g, (rx + 34, cy0 + 126))
-        if r.get("record") and t >= 1.85:
-            tag = _SPR.get("dr_record")
-            if tag is None:
-                tf = _font(12)
-                tag = pygame.Surface((tf.size("NEW BEST!")[0] + 16, 20), pygame.SRCALPHA)
-                pygame.draw.rect(tag, (222, 98, 132), tag.get_rect(), border_radius=10)
-                K.blit_text(tag, tf, "NEW BEST!", (255, 255, 255), tag.get_rect().center)
-                tag = pygame.transform.rotate(tag, 8)
-                _SPR["dr_record"] = tag
-            k = min(1.0, (t - 1.85) / 0.18)
-            sc = 1.6 - 0.6 * k
-            tg = pygame.transform.smoothscale(tag, (int(tag.get_width() * sc),
-                                                    int(tag.get_height() * sc))) if k < 1 else tag
-            scr.blit(tg, (rx + 150 - tg.get_width() // 2, cy0 + 110 - tg.get_height() // 2))
-        scr.blit(self._dr_text(f"Purse: {r['gold']:,}g", 15, K.INK_SOFT, False),
-                 (rx + 2, cy0 + 164))
-        yy = cy0 + 190
-        if r.get("together"):
-            d = r["together"]
-            scr.blit(self._dr_text(f"Together: {d} day{'s' if d != 1 else ''}", 15,
-                                   (196, 88, 128), False), (rx + 2, yy))
-            yy += 20
-        if r.get("deepest"):
-            scr.blit(self._dr_text(f"Deepest mine: Lv {r['deepest']}", 15, K.INK, False),
-                     (rx + 2, yy))
-            yy += 20
-        if r.get("love"):
-            scr.blit(self._dr_text(f"Love boosts today: {r['love']}", 15, (196, 88, 128),
-                                   False), (rx + 2, yy))
-            yy += 20
-        # stars
-        sy = cy0 + 250
-        for i in range(5):
-            key = ("dr_star", i < r.get("star_shown", 0))
-            st = _SPR.get(key)
-            if st is None:
-                st = pygame.Surface((40, 40), pygame.SRCALPHA)
-                if key[1]:
-                    _star(st, 20, 21, 18, (214, 150, 40))
-                    _star(st, 20, 20, 17, (252, 206, 84))
-                    _star(st, 18, 18, 7, (255, 240, 180))
-                else:
-                    _star(st, 20, 21, 17, (226, 212, 192))
-                _SPR[key] = st
-            if i < r.get("star_shown", 0):
-                since = t - (1.9 + i * 0.16)
-                sc = 1.0 + max(0.0, 0.5 * (1 - since / 0.2)) if since < 0.2 else 1.0
-                if sc != 1.0:
-                    st = pygame.transform.smoothscale(st, (int(40 * sc), int(40 * sc)))
-            scr.blit(st, (rx + i * 44 + 20 - st.get_width() // 2, sy + 20 - st.get_height() // 2))
-        if t >= 1.9:
-            flav = r["flavour"]
-            if r.get("passed_out") and not rows:      # the left column already says it
-                flav = "Tomorrow is a fresh start."
-            lines = K.wrap(_font(15, False), flav, cx0 + _DR_W - 20 - rx)
-            for j, ln in enumerate(lines[:3]):
-                scr.blit(self._dr_text(ln, 15, K.INK_SOFT, False), (rx + 2, sy + 50 + j * 19))
-        # forecast
-        fy = cy0 + 364
-        box = self._dr_cache.get("fbox")
-        if box is None:
-            box = pygame.Surface((226, 68), pygame.SRCALPHA)
-            pygame.draw.rect(box, (226, 238, 250), box.get_rect(), border_radius=12)
-            pygame.draw.rect(box, (170, 196, 226), box.get_rect(), 2, border_radius=12)
-            self._dr_cache["fbox"] = box
-        scr.blit(box, (rx - 4, fy))
-        try:
-            from .weather_system import weather_icon
-            wi = weather_icon(r["forecast"], 52)
-            scr.blit(wi, (rx + 4, fy + 34 - wi.get_height() // 2))
-        except Exception:
-            pass
-        nd, ns = r["day"] + 1, r["season"]
-        if nd > DAYS_PER_SEASON:
-            nd, ns = 1, SEASONS[(SEASONS.index(ns) + 1) % len(SEASONS)] if ns in SEASONS else ns
-        K.blit_text(scr, _font(13), f"Forecast: {ns} {nd}", (84, 104, 136), (rx + 64, fy + 22), "left")
-        K.blit_text(scr, _font(20), weather.LABEL.get(r["forecast"], str(r["forecast"]).title()),
-                    (60, 86, 130), (rx + 64, fy + 45), "left")
-        if r.get("festival"):
-            K.blit_text(scr, _font(15), f"Today: {r['festival']}!", (196, 88, 128),
-                        (rx + 109, fy + 84))
-        # footer
-        from ..ui import key_label
-        hint = (f"{key_label(P1_KEYS['action'])} / {key_label(P2_KEYS['action'])}"
-                f"  -  {'continue' if self._dr_done() else 'skip'}")
-        K.continue_hint(scr, (cx0 + (_DR_W - 6) // 2, cy0 + H - 36), t, text=hint)
+        from ..nightly import draw_report
+        report = self._dr_ensure()
+        draw_report(self.screen, report, _stat_icon, self._dr_done(), (self.skin(0), self.skin(1)))
 
     # ================================================================ journal
     def _journal_tab_90_coop_stats(self):

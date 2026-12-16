@@ -16,7 +16,7 @@ edits are tiny and generic:
              door and tags along now and then. Face it (or its tower) and press
              Action to pet it: purr, hearts, a meow, energy and a saved daily
              affection count. The tower opens a little card to call or rename
-             the cat (default "Mochi"). The host simulates; the LAN client gets
+             the cat (default "奶猫"). The host simulates; the LAN client gets
              the cat in every snapshot and pets it through the host.
 * Aquarium -- a parchment "Aquarium" menu that only takes FISH (6 per tank,
              kept in ``Placed.store`` so selling the tank gives them back).
@@ -39,7 +39,7 @@ from ..settings import TILE, MAX_ENERGY, AREA_HOME
 from .. import furniture as F
 from .. import homelife as L
 
-CAT_NAME = "Mochi"
+CAT_NAME = "奶猫"
 CAT_WALK, CAT_TROT, CAT_RUN = 1.3, 1.9, 2.7      # tiles / second
 PET_ENERGY, PET_ENERGY_TIMES = 8, 3               # +8 energy for the first 3 pets a day
 LOVE_MAX = 100
@@ -228,10 +228,7 @@ class HomeLifeMixin:
                 pass
 
     def _cat_icon(self):
-        try:
-            return L.cat_frame("happy", (1, 0), 0)
-        except Exception:
-            return None
+        return L.cat_portrait(scale=1)
 
     @staticmethod
     def _raise(wx, wy, z):
@@ -734,7 +731,7 @@ class HomeLifeMixin:
         return line
 
     def _cat_pet_fx(self, x, y, z, first):
-        wx, wy = self._raise(x * TILE, y * TILE, z + 20)
+        wx, wy = self._raise(x * TILE, y * TILE, z + 36)
         for i in range(3 if not first else 4):
             self.parts.heart_float(wx + random.uniform(-6, 6), wy - i * 4)
         if first:
@@ -1031,7 +1028,7 @@ class HomeLifeMixin:
         self.cat_name = self._cat_clean_name(name)
         if card.client:
             self._net_send_menu({"m": "life", "op": "name", "name": self.cat_name})
-        self.ui.log(f"The cat's name is now {self.cat_name}. Mrrp!")
+        self.ui.log(f"奶猫有新名字了，叫{self.cat_name}！")
         self._life_sfx("cat_mrrp", "ui_select")
 
     def _cat_card_closed(self, card):
@@ -1097,7 +1094,7 @@ class HomeLifeMixin:
                 for i in range(2):
                     k = ((c.anim * 0.45) + i * 0.5) % 1.0
                     zx = sx + 8 + k * 8 + math.sin(k * 6) * 2
-                    zy = sy - c.z - 18 - k * 14
+                    zy = sy - c.z - 37 - k * 14
                     s = 2 + int(k * 2)
                     col = (120, 110, 150) if k < 0.8 else (170, 160, 190)
                     pygame.draw.lines(scr, col, False, [(zx - s, zy - s), (zx + s, zy - s),

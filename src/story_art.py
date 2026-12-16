@@ -577,15 +577,10 @@ def heart_icon(size=12, full=True):
 
 
 def portrait(frames, name, scale=4):
-    """Big nearest-neighbour portrait from an NPC's front walk frame."""
-    key = ("portrait", name, scale)
-    if key in _C:
-        return _C[key]
-    fr = frames["down"][0]
-    w, h = fr.get_size()
-    big = pygame.transform.scale(fr, (w * scale, h * scale))
-    _C[key] = big
-    return big
+    """Use the full source portrait at the journal or event card's resolution."""
+    from .character_images import portrait as character_portrait
+    from .npc import asset_key
+    return character_portrait(asset_key(name), 48 * scale)
 
 
 def gradient(size, top, bottom):

@@ -124,12 +124,25 @@ def run(g, check, H):
             # the cat really shows up in the room where it stands
             c.perch, c.hop, c.path, c.z = None, None, [], 0.0
             c.x, c.y, c.pose, c.face = 6.5, 5.5, "sit", (1, 0)
-            homeiso.draw_room(g)
             sx, sy = homeiso.proj(ox, oy, c.x, c.y)
-            hits = sum(1 for dx in range(-8, 9) for dy in range(-22, 0)
-                       if tuple(g.screen.get_at((sx + dx, sy + dy)))[:3] in (L.FUR, L.PATCH))
-            assert hits > 20, f"cat fur not on screen ({hits})"
-            return f"{n} frames, {hits} fur px in the room"
+            # Compare the real asset with the same room minus its cat. The
+            # downloaded image has no obligation to use the old fur palette.
+            g.cat = None
+            homeiso.draw_room(g)
+            empty = g.screen.copy()
+            g.cat = c
+            homeiso.draw_room(g)
+            frame = L.cat_frame(c.pose, c.face, c.frame())
+            hits = 0
+            for y in range(L.CAT_AY):
+                for x in range(L.CAT_W):
+                    if frame.get_at((x, y)).a < 200:
+                        continue
+                    xy = (sx + x - L.CAT_AX, sy + y - L.CAT_AY)
+                    if g.screen.get_at(xy) != empty.get_at(xy):
+                        hits += 1
+            assert hits > 60, f"cat image not on screen ({hits})"
+            return f"{n} frames, {hits} changed cat pixels"
         check("home life: every cat pose / facing draws", cat_every_pose_draws)
 
         def pet_both_players():
@@ -149,6 +162,8 @@ def run(g, check, H):
                 p.energy = 50
                 g.state = "play"
                 g.player_action(idx)
+                assert g.meme.active
+                g.meme.close()
                 assert g._cat_pets[idx] == 1, (idx, g._cat_pets)
                 assert p.energy > 50, "petting gave no energy"
                 assert g.cat.mode == "happy", g.cat.mode
@@ -160,22 +175,25 @@ def run(g, check, H):
             for _ in range(3):
                 g.cat.mode, g.cat.x, g.cat.y = "sit", 6.5, 5.5
                 g.player_action(0)
+                g.meme.close()
             e = p.energy
             g.cat.mode, g.cat.x, g.cat.y = "sit", 6.5, 5.5
             g.player_action(0)
+            g.meme.close()
             assert p.energy == e and g._cat_pets[0] == 5, (p.energy, e, g._cat_pets)
             # facing the tower opens the card; "call" makes the cat come for pets
             put(0, (10, 6), (1, 0))
             g.player_action(0)
             assert g.state == "cattower" and g.cat_card, g.state
             g.draw()
-            key(P1_KEYS["action"])                   # "Call Mochi for pets"
+            key(P1_KEYS["action"])                   # Call for pets
             assert g.state == "play"
             g.cat.mode = "sit"
             for _ in range(30 * 8):
                 tick()
                 if g._cat_pets[0] > 5:
                     break
+            g.meme.close()
             assert g._cat_pets[0] > 5, "the called cat never came for pets"
             return f"energy +{out}, love {g.cat_love}"
         check("home life: both farmers can pet the cat", pet_both_players)
@@ -207,6 +225,7 @@ def run(g, check, H):
             c = g.cat                                  # napping on its tower
             put(0, (10, 6), (1, 0))
             g.player_action(0)
+            g.meme.close()
             assert g.state == "play" and c.mode == "happy", (g.state, c.mode)
             g.player_action(0)
             assert g.state == "cattower", g.state

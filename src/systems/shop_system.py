@@ -30,7 +30,9 @@ except Exception:                      # pragma: no cover - defensive
 # Pricing rules live in src/economy.py (registry reads + money settlement); this
 # module keeps the shop *screen*. These names stay as thin aliases because
 # systems/__init__, artisan_system, story_restore and inventory_screen import
-# them from here.
+# them from here. ``economy.FLAT_SELL`` also carries the sell prices from
+# data/items.json (naishi / weed / loofah_soup), so the local content table
+# needs no second table here.
 SELL = economy.FLAT_SELL
 HOT = economy.HOT                      # same dict object as economy.HOT
 HOT_MULT = economy.HOT_MULT

@@ -444,7 +444,8 @@ class WorldMixin:
                 out.append((gy * TILE + 8, spr, (gx * TILE - cam.x, gy * TILE - cam.y)))
             sx, sy = W.FARM_NAME_SIGN                  # personal welcome sign
             if x0 <= sx <= x1 and y0 <= sy <= y1:
-                spr = WA.text_sign(self._world_farm_title())
+                from ..farm_art import farm_sign
+                spr = farm_sign()
                 out.append(((sy + 1) * TILE, spr,
                             (sx * TILE + TILE / 2 - spr.get_width() / 2 - cam.x,
                              (sy + 1) * TILE - spr.get_height() - cam.y)))

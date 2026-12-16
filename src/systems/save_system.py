@@ -9,6 +9,8 @@ PREFERRED since 2026-09: don't edit this file -- define ``_on_save_<domain>()``
 (returns a dict with uniquely-named keys) and ``_on_load_<domain>(d)`` (reads
 them back with ``d.get(key, default)``) in your own mixin; see systems/hooks.py.
 """
+import traceback
+
 from ..settings import P1_KEYS, P2_KEYS, AREA_FARM
 from .. import savegame, quests, weather, animals
 from ..crops import Crop, CROPS
@@ -37,7 +39,8 @@ class SaveMixin:
         # global single-purpose hotkeys (same set menu._reserved_keys refuses):
         # a settings.json from before that guard may still bind them to a player
         # action, which would make Build / Inventory / Journal unreachable
-        reserved = {_pg.K_i, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY}
+        reserved = {_pg.K_i, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
+                    _pg.K_TAB, _pg.K_h, _pg.K_f, _pg.K_F5, _pg.K_F6, _pg.K_F8, _pg.K_F9}
         reset_who = []
         for dst, src, dflt, who in ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),
                                     (P2_KEYS, keys.get("p2", {}), DEFAULT_P2_KEYS, "P2")):
@@ -82,10 +85,10 @@ class SaveMixin:
                 pass
 
     def save_settings(self):
-        savegame.save_settings(self._settings_dict())
+        return savegame.save_settings(self._settings_dict())
 
     # ---------- game-state persistence ----------
-    def _collect_save(self):
+    def _collect_save(self, *, disk=False):
         w = self.world
         def kstr(k):
             return f"{k[0]}|{k[1]}|{k[2]}"
@@ -120,8 +123,14 @@ class SaveMixin:
             "animals": [a.to_dict() for a in self.animals],
             "farm_objects": [[gx, gy, k] for (gx, gy), k in w.farm_objects.items()],
             "claimed_festivals": sorted(self.claimed_festivals, key=str),
-            **self._gather_hooks("_on_save_"),     # domain state (systems/hooks.py)
         }
+        if disk:
+            # Unlike live LAN snapshots, an incomplete snapshot must never
+            # commit. The hook bus normally suppresses individual exceptions.
+            for name in self._hook_names("_on_save_"):
+                out.update(getattr(self, name)())
+        else:
+            out.update(self._gather_hooks("_on_save_"))
         self._keep_unloaded_domain_keys(out)
         return out
 
@@ -148,7 +157,7 @@ class SaveMixin:
             if k not in out:
                 out[k] = v
 
-    def _apply_save(self, d, respawn=True):
+    def _apply_save(self, d, respawn=True, *, disk=False):
         w = self.world
         self.gold = d.get("gold", self.gold)
         t = d.get("time", {})
@@ -241,6 +250,8 @@ class SaveMixin:
         # domain state; must tolerate old saves. A failing hook is remembered so
         # _collect_save keeps that domain's ORIGINAL keys (see below).
         failed = self._run_hooks_tracked("_on_load_", d)
+        if disk and failed:
+            raise ValueError("Could not restore domain(s): " + ", ".join(failed))
         if not getattr(self, "_net_applying_world", False):
             self._load_failed_hooks = failed
             self._load_raw = d if failed else None
@@ -272,30 +283,87 @@ class SaveMixin:
         except Exception:
             pass
 
-    def _save(self):
-        # Don't save if a save existed but failed to load this session -- writing
-        # now would overwrite the recoverable file with a blank/reset state.
-        # Never save while (or right after) playing as a LAN client: the world in
-        # memory is the HOST's farm, and it must never replace the joiner's save.
-        if (getattr(self, "net_mode", None) == "client"
-                or getattr(self, "_net_client_session", False)):
-            return
-        if self.started and not self.load_failed:
-            try:
-                unparked = getattr(self, "_unparked", None)
-                if unparked:
-                    with unparked():                 # never save a parked (off-map) farmer
-                        data = self._collect_save()
-                    if self.independent():           # the host's own area is "current"
-                        data["current"] = self.view_area()
-                else:
-                    data = self._collect_save()
-                savegame.save_game(data)
-            except Exception:
-                # a save error must never crash the game on exit -- but leave a
-                # trace next to the save so a broken hook/state can be found
+    def _restore_farm(self):
+        """Apply the first *playable* candidate, retaining live objects on failure.
+
+        reset() allocates new world, players, UI and domain state. Keep references
+        to the running session (including transient state) and detach the shared
+        appearance list before trying each candidate. No second load of the
+        possibly failing domain hooks is needed for rollback.
+        """
+        if not savegame.has_save():
+            self.save_error = "暂时没有可读的存档。"
+            return False
+        previous = vars(self).copy()
+        error = "存档无法读取，已暂停写入。"
+        try:
+            for data, backup in savegame.candidates():
                 try:
-                    import traceback
-                    savegame.log_error(traceback.format_exc())
+                    self.look = [dict(look) for look in previous["look"]]
+                    self.reset()
+                    self._apply_save(data, disk=True)
                 except Exception:
-                    pass
+                    savegame.log_error(traceback.format_exc())
+                    vars(self).clear()
+                    vars(self).update(previous)
+                    continue
+                self.has_save = True
+                self.save_recovered = backup
+                self.save_error = ""
+                self.load_failed = False
+                if backup:
+                    savegame.preserve_corrupt()
+                return True
+        except savegame.UnsupportedVersion:
+            error = "存档来自更新版本，已暂停写入。"
+        except OSError:
+            savegame.log_error(traceback.format_exc())
+        self.load_failed = True
+        self.save_error = error
+        self.save_recovered = False
+        return False
+
+    def _new_farm(self, looks):
+        """Confirmed replacement: publish the new farm before discarding the old."""
+        if self.demo or self.net_mode or getattr(self, "_net_client_session", False):
+            self.save_error = "请先退出演示或联机模式。"
+            return False
+        previous = vars(self).copy()
+        try:
+            self.look = [dict(look) for look in looks]
+            self.reset()
+            data = self._collect_save(disk=True)
+            if not savegame.save_game(data, preserve_primary=self.save_recovered or self.load_failed):
+                raise OSError("new farm was not committed")
+        except Exception:
+            savegame.log_error(traceback.format_exc())
+            vars(self).clear()
+            vars(self).update(previous)
+            self.save_error = "新建失败，原进度已保留。"
+            return False
+        self.has_save = True
+        self.save_recovered = self.load_failed = False
+        self.save_error = ""
+        self.begin_play()
+        return True
+
+    def _save(self):
+        if (getattr(self, "demo", False) or getattr(self, "net_mode", None) == "client"
+                or getattr(self, "_net_client_session", False)
+                or not self.started or self.load_failed):
+            return False
+        try:
+            with self._unparked():                # never persist off-map parked players
+                data = self._collect_save(disk=True)
+            if self.independent():
+                data["current"] = self.view_area()
+            if savegame.save_game(data, preserve_primary=self.save_recovered):
+                self.has_save = True
+                self.save_error = ""
+                self.save_recovered = False
+                return True
+        except Exception:
+            savegame.log_error(traceback.format_exc())
+        self.save_error = "保存失败，原进度已保留。"
+        self.has_save = savegame.has_save()
+        return False

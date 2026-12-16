@@ -40,6 +40,30 @@ from .fishing import FISH
 # been this dict and a few call sites import it by name.
 FLAT_SELL = {"stone": 5, "wood": 5, "copper": 60, "iron": 120, "gold_ore": 300}
 
+
+def _local_item_prices():
+    """Sell prices declared by the local content table (data/items.json).
+
+    data/items.json is member 5's content file (naishi / weed / loofah_soup); it
+    is the only place those ids are priced, so they are folded into FLAT_SELL --
+    which is also what shop_system.SELL exposes -- instead of keeping a second
+    table in shop_system. Unreadable file -> empty dict, i.e. those ids simply
+    keep their old (unsellable) behaviour.
+    """
+    try:
+        from .core.content import ITEMS
+    except Exception:                      # pragma: no cover - defensive
+        return {}
+    out = {}
+    for item_id, spec in ITEMS.items():
+        if isinstance(spec, dict) and isinstance(spec.get("sell"), (int, float)):
+            out[item_id] = int(spec["sell"])
+    return out
+
+
+for _item_id, _price in _local_item_prices().items():
+    FLAT_SELL.setdefault(_item_id, _price)
+
 # Daily market "hot item": one crop / fish / artisan good sells +50% today.
 # A single shared dict (shop_system.HOT is the same object) so the LAN/host
 # copies never disagree about which item is hot.

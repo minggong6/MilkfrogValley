@@ -17,6 +17,8 @@ import pygame
 from .settings import SCREEN_W, SCREEN_H, P1_KEYS, P2_KEYS
 from . import ui_kit as K
 from . import homelife as L
+from .wood import font as cat_font
+from .character_images import shadow
 
 
 def _label(item):
@@ -503,7 +505,7 @@ class CatTowerCard:
         elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             if self.naming.strip():
                 self.g._cat_card_rename(self, self.naming)
-                self.msg = f"Hello, {self.name}!"
+                self.msg = f"你好，{self.name}！"
             self.naming = None
         elif e.key == pygame.K_BACKSPACE:
             self.naming = self.naming[:-1]
@@ -518,7 +520,7 @@ class CatTowerCard:
     def _mood(self):
         c = self.g.cat
         if c is None:
-            return "is out of sight", "sit"
+            return "正忙着躲猫猫。", "sit"
         pose = getattr(c, "pose", "sit")
         q = None
         try:
@@ -529,31 +531,31 @@ class CatTowerCard:
                          None)
         except Exception:
             q = None
-        where = {"cat_tower": "up on the tower", "sofa": "on the sofa", "armchair": "in the armchair",
-                 "bed": "at the foot of the bed"}.get(q.kind if q else "", "")
+        where = {"cat_tower": "猫爬架上", "sofa": "沙发上", "armchair": "扶手椅上",
+                 "bed": "床尾"}.get(q.kind if q else "", "")
         if pose == "sleep":
-            return f"is napping {where or 'in a sunny spot'}", "sleep"
+            return f"正在{where or '暖洋洋的角落'}补觉。", "sleep"
         if pose == "walk":
-            return "is padding around the room", "sit"
+            return "巡查领地中，闲人请让路。", "sit"
         if pose == "groom":
-            return "is grooming a paw", "groom"
+            return "在给肉垫做保养。", "groom"
         if pose == "happy":
-            return "is purring away", "happy"
-        return f"is sitting {where or 'politely'}", "sit"
+            return "呼噜引擎全速运转！", "happy"
+        return f"坐在{where or '地上'}发呆。", "sit"
 
     def draw(self, surf):
         K.dim(surf, 150)
-        pw, ph = 640, 400
+        pw, ph = 640, 426
         px, py = (SCREEN_W - pw) // 2, (SCREEN_H - ph) // 2
-        P = K.modal(surf, (px, py, pw, ph), "Cat Tower", K.font(26, True))
+        P = K.modal(surf, (px, py, pw, ph), "奶猫的猫爬架", cat_font(26, True))
         mood, pose = self._mood()
         # portrait
         pr = pygame.Rect(P.x + 30, P.y + 58, 220, 230)
         K.well(surf, pr, radius=14)
-        pygame.draw.ellipse(surf, (230, 206, 170), (pr.x + 30, pr.bottom - 52, pr.w - 60, 30))
+        shadow(surf, pr.centerx, pr.bottom-27, width=125)
         fr = int(self.clock * (0.7 if pose == "sleep" else 1.6)) % L.FRAMES.get(pose, 1)
         img = L.cat_portrait(pose, fr, 5)
-        surf.blit(img, img.get_rect(midbottom=(pr.centerx, pr.bottom - 26 + 20)))
+        surf.blit(img, img.get_rect(midbottom=(pr.centerx, pr.bottom - 26 + fr)))
         # name + affection
         x = pr.right + 28
         name = self.naming if self.naming is not None else self.name
@@ -561,14 +563,14 @@ class CatTowerCard:
             box = pygame.Rect(x - 6, P.y + 60, 330, 44)
             K.well(surf, box, hot=True, radius=8)
             caret = "_" if int(self.clock * 2) % 2 == 0 else " "
-            K.blit_text(surf, K.font(28, True), name + caret, K.INK, (x + 6, box.centery),
+            K.blit_text(surf, cat_font(24, True), name + caret, K.INK, (x + 6, box.centery),
                         align="left")
         else:
-            K.blit_text(surf, K.font(32, True), name, K.INK, (x, P.y + 82), align="left")
-        K.blit_text(surf, K.font(15, True), f"{name if name else 'The cat'} {mood}.",
+            K.blit_text(surf, cat_font(25 if len(name)>9 else 32, True), name, K.INK, (x, P.y + 82), align="left")
+        K.blit_text(surf, cat_font(15, True), mood,
                     K.INK_SOFT, (x, P.y + 122), align="left")
         love = int(getattr(self.g, "cat_love", 0))
-        K.blit_text(surf, K.font(14, True), "Affection", K.SPROUT, (x, P.y + 152), align="left")
+        K.blit_text(surf, cat_font(14, True), "好感度", K.SPROUT, (x, P.y + 152), align="left")
         full = love / 10.0
         def heart(hx, hy, col):
             for dx in (-4, 4):
@@ -583,21 +585,20 @@ class CatTowerCard:
                 surf.set_clip(pygame.Rect(hx - 11, hy - 10, int(22 * k), 22).clip(clip0))
                 heart(hx, hy, K.HEART)
                 surf.set_clip(clip0)
-        K.blit_text(surf, K.font(13, True), f"{love} / 100", K.INK_SOFT, (x + 300, P.y + 152),
+        K.blit_text(surf, cat_font(13, True), f"{love} / 100", K.INK_SOFT, (x + 300, P.y + 152),
                     align="right")
         pets = list(getattr(self.g, "_cat_pets", [0, 0]))
         if getattr(self.g, "_cat_day", None) != self.g._today():
             pets = [0, 0]
-        who = "  -  ".join(f"{p.name}: {pets[i] if i < len(pets) else 0}"
-                           for i, p in enumerate(self.g.players))
-        K.blit_text(surf, K.font(13, True), f"Pets today  {who}", K.INK_SOFT, (x, P.y + 208),
-                    align="left")
+        who = "      ".join(f"P{i+1}   {n} 次" for i, n in enumerate(pets))
+        K.blit_text(surf, cat_font(15, True), f"今日撸猫     {who}", K.INK_SOFT,
+                    (x, P.y + 208), align="left")
         # options
-        labels = {"call": f"Call {self.name} for pets", "rename": "Rename", "close": "Close"}
+        labels = {"call": "叫过来摸摸", "rename": "换个名字", "close": "返回小屋"}
         for i, o in enumerate(self.OPTS):
             r = pygame.Rect(x - 4, P.y + 232 + i * 44, 330, 38)
             K.button(surf, r, labels[o], selected=(i == self.sel and self.naming is None),
-                     fnt=K.font(17, True))
-        hint = ("Type a name  -  Enter keep  -  Esc cancel" if self.naming is not None else
-                self.msg or "Up/Down choose  -  Action select  -  Esc close")
-        K.blit_text(surf, K.font(12, True), hint, K.INK_SOFT, (P.centerx, P.bottom - 16))
+                     fnt=cat_font(17, True))
+        hint = ("输入名字     回车保存     Esc 取消" if self.naming is not None else
+                self.msg or "上下选择     空格确认     Esc 返回")
+        K.blit_text(surf, cat_font(15, True), hint, K.INK_SOFT, (P.centerx, P.bottom - 32))

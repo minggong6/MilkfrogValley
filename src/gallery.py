@@ -136,9 +136,13 @@ class GalleryScreen:
             add_item("seed:" + cid, _title(cid) + " Seed")
 
         ctab = CATEGORIES.index("Characters")
-        player_look = {"skin": 2, "hair_style": 3, "hair_color": 1, "shirt_color": 6}
-        E["Characters"].append(("Player", (lambda L=player_look: assets.player_sprite(L))))
-        self._views[(ctab, 0)] = (lambda L=player_look: self._char_views(assets.frames_for(L)))
+        from .naiwa_poses import large_pose
+        for side, label in enumerate(("Naiwa", "Naifen")):
+            E["Characters"].append((label, lambda side=side: large_pose(side, "idle", 0)))
+            self._views[(ctab, side)] = lambda side=side: [
+                (label, large_pose(side, "idle", 0, facing))
+                for label, facing in (("front", "down"), ("right", "right"),
+                                      ("back", "up"), ("left", "left"))]
         # every villager in the NPC registry (new villagers appear automatically)
         nf = getattr(npc, "npc_frames", None)
         for j, nm in enumerate(npc.NPC_DATA):
@@ -151,7 +155,7 @@ class GalleryScreen:
                                            style, assets.HAIR_COLORS[hair_i % len(assets.HAIR_COLORS)],
                                            npc.NPC_DATA[nm].get("color", (160, 160, 170))))
             E["Characters"].append((nm, (lambda fr=fr: fr()["down"][0])))
-            self._views[(ctab, j + 1)] = (lambda fr=fr: self._char_views(fr()))
+            self._views[(ctab, j + 2)] = (lambda fr=fr: self._char_views(fr()))
 
         for kind, a in animals.ANIMALS.items():   # registry-driven: new livestock show up free
             E["Animals"].append((a["label"], (

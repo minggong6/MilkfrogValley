@@ -33,3 +33,8 @@ HarvestDuo_for_girlfriend.zip
 .version
 *.new/
 *.old/
+
+# Re-downloadable creator kit and superseded 3D render caches
+/assets/raw/
+/src/art/frog/
+/src/art/pink/

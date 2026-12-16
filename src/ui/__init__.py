@@ -2,14 +2,14 @@
 import math
 import time
 import pygame
-from .settings import (TILE, SCREEN_W, SCREEN_H, WHITE, GOLD, RED, GREEN, BLUE,
+from ..settings import (TILE, SCREEN_W, SCREEN_H, WHITE, GOLD, RED, GREEN, BLUE,
                        UI_BG, UI_BORDER, MAX_ENERGY, MAX_HEALTH, P1_KEYS)
-from .inventory import Inventory
-from . import assets
-from . import ui_kit as _kit
-from .world import (TILE_COLORS, WATER, GRASS, GRASS2, PATH, STONE, WALL, FLOOR, DIRT)
-from .progress import SKILLS, SKILL_COLOR
-from .craft import TIER_COLORS
+from ..inventory import Inventory
+from .. import assets
+from .. import ui_kit as _kit
+from ..world import (TILE_COLORS, WATER, GRASS, GRASS2, PATH, STONE, WALL, FLOOR, DIRT)
+from ..progress import SKILLS, SKILL_COLOR
+from ..craft import TIER_COLORS
 
 
 def key_label(code):
@@ -151,7 +151,7 @@ class UI:
             surf.blit(assets.hud.weather_icon(weather_kind, 22), (x + 12, yy - 2))
             lab = str(weather_kind).replace("_", " ").title()
             try:
-                from . import weather as _w
+                from .. import weather as _w
                 lab = _w.LABEL.get(weather_kind, lab)
             except Exception:
                 pass
@@ -249,17 +249,10 @@ class UI:
         # face medallion
         fx, fy = x + 26, y + 30
         pygame.draw.circle(surf, (24, 20, 32), (fx, fy), 19)
-        try:
-            frames = getattr(player, "frames", None) or {}
-            fr = frames.get("down", [None])[0]
-            if fr is not None:
-                face = assets.hud.face_icon(fr, 30)
-                clip = surf.get_clip()
-                surf.set_clip(pygame.Rect(fx - 17, fy - 17, 34, 34))
-                surf.blit(face, (fx - face.get_width() // 2, fy - 16))
-                surf.set_clip(clip)
-        except Exception:
-            pass
+        from ..character_images import portrait
+        key = "naifen" if player.appearance.get("naiwa", side) else "naiwa"
+        face = portrait(key, 34)
+        surf.blit(face, face.get_rect(center=(fx, fy)))
         pygame.draw.circle(surf, pcol, (fx, fy), 19, 2)
         tagr = pygame.Rect(fx - 11, fy + 13, 22, 13)
         pygame.draw.rect(surf, pcol, tagr, border_radius=6)
@@ -276,15 +269,17 @@ class UI:
         # selected item
         entry = player.inv.selected_entry() if player.inv else None
         if entry:
-            label = Inventory.label(entry)
+            from ..valley import item_name
+            from ..naiwa_art import font
+            label = item_name(entry[1], Inventory.label(entry))
             qty = ""
             if entry[0] == "item":
                 qty = f" x{player.inv.count(entry[1])}"
-            it = self.small.render(f"{label}{qty}", True, GOLD)
+            it = font(15).render(f"{label}{qty}", True, GOLD)
             cut = len(label)
             while it.get_width() > 122 and cut > 3:       # trim by pixels, keep qty
                 cut -= 1
-                it = self.small.render(f"{label[:cut].rstrip()}...{qty}", True, GOLD)
+                it = font(15).render(f"{label[:cut].rstrip()}...{qty}", True, GOLD)
             surf.blit(it, (x + 52, y + 64))
         # skills / level column (right side, clear of the bars)
         self._draw_skills(surf, x + 176, y + 5, player)
@@ -755,8 +750,11 @@ class UI:
         standard continue line.  A villager's portrait card (handed over by the
         story domain as ``self.dialogue_portrait`` = {"text", "portrait",
         "hearts"}) sits beside it at exactly the box's height."""
-        from . import ui_kit as K
-        from .settings import P2_KEYS as _P2
+        from .. import ui_kit as K
+        from ..settings import P2_KEYS as _P2
+        from ..wood import font
+        from ..farmbook import keyname
+        face = font(18)
         text = str(text)
         now = time.perf_counter()
         # "Name: line" -> a name tag + the line (short, name-like prefixes only)
@@ -766,43 +764,44 @@ class UI:
                 and head[:1].isupper() and not any(c in head for c in ".!?,()\"'+")):
             speaker, body = head, rest.strip()
         body = "\n".join(" ".join(p.split()) for p in body.split("\n"))   # tidy joined spaces
+        from ..npc import speaker_key
+        from ..character_images import portrait
+        actor = speaker_key(text)
         dp = getattr(self, "dialogue_portrait", None)
         if not (isinstance(dp, dict) and dp.get("text") == text and dp.get("portrait")):
-            dp = None
+            dp = {} if actor else None
         # word-wrap into the box (a single huge word is split by characters)
         w, pad, lh = 700, 30, 26
         inner = w - pad * 2
         lines = []
-        for ln in K.wrap(self.font, body, inner):
-            while ln and self.font.size(ln)[0] > inner:
-                k = max(1, len(ln) * inner // max(1, self.font.size(ln)[0]))
+        for ln in K.wrap(face, body, inner):
+            while ln and face.size(ln)[0] > inner:
+                k = max(1, len(ln) * inner // max(1, face.size(ln)[0]))
                 lines.append(ln[:k])
                 ln = ln[k:]
             lines.append(ln)
         lines = lines or [""]
         if len(lines) > 5:
             lines = lines[:5]
-            lines[4] = K.ellipsize(self.font, lines[4] + " ...", inner)
+            lines[4] = K.ellipsize(face, lines[4] + " ...", inner)
         top = 34 if speaker else 28
         h = top + len(lines) * lh + 46
         pw = gap = 0
-        if dp:
+        if dp is not None:
             pw, gap = 128, 14
             h = max(h, 132)
         x0 = SCREEN_W // 2 - (w + pw + gap) // 2          # box + card centred as a group
         bottom = SCREEN_H - 140                             # bottom edge fixed where it was
         box = pygame.Rect(x0 + pw + gap, bottom - h, w, h)
         # ---- portrait card: same parchment, same height as the box ----
-        if dp:
+        if dp is not None:
             card = K.draw_card(surf, (x0, box.y, pw, h))
             hs = dp.get("hearts")
-            hrow = (hs.get_height() + 10) if hs else 0
+            hrow = (hs.get_height() + 15) if hs else 0
             win = pygame.Rect(card.x + 12, card.y + 12, pw - 24, h - 24 - hrow)
             K.well(surf, win)
-            # the story domain hands over a fixed-size head-and-shoulders bust
-            # (cropped from the sprite's own top), so every villager is framed
-            # alike: centred in the window both ways, a gentle bob
-            por = dp["portrait"]
+            # Keep the whole face in the card, regardless of the source crop.
+            por = portrait(actor, min(win.w, win.h)-12) if actor else dp["portrait"]
             bob = int(math.sin(now * 2.4) * 2)
             prev = surf.get_clip()
             surf.set_clip(win.inflate(-4, -4).clip(prev))
@@ -810,21 +809,22 @@ class UI:
             surf.blit(por, (win.centerx - por.get_width() // 2, py))
             surf.set_clip(prev)
             if hs:
-                surf.blit(hs, (card.centerx - hs.get_width() // 2, card.bottom - 12 - hs.get_height()))
+                surf.blit(hs, (card.centerx - hs.get_width() // 2, card.bottom - 17 - hs.get_height()))
         # ---- the speech box ----
+        self.dialogue_hit = (text, box)
         K.draw_card(surf, box)
         if speaker:                  # the one speaker tag (shared with heart events)
-            from .systems.story_restore import speaker_tag
+            from ..systems.story_restore import speaker_tag
             speaker_tag(surf, speaker, (box.x + 22, box.y - 15))
         for i, ln in enumerate(lines):
-            K.blit_text(surf, self.font, ln, K.INK,
+            K.blit_text(surf, face, ln, K.INK,
                         (box.x + pad, box.y + top + i * lh + lh // 2), align="left")
         # the standard continue line, built from the real action keys (follows rebinding)
-        hint = f"{key_label(P1_KEYS['action'])} / {key_label(_P2['action'])}  -  continue"
-        hf = K.font(15, True)                               # continue_hint's default face
+        hint = f"{keyname(P1_KEYS['action'])} / {keyname(_P2['action'])} / 点击对话框  继续     Esc  离开"
+        hf = font(15, True)
         hy = box.bottom - 25
         hx = box.right - pad - 18 - hf.size(hint)[0] // 2
-        K.continue_hint(surf, (hx, hy), now, text=hint)
+        K.continue_hint(surf, (hx, hy), now, fnt=hf, text=hint)
         bob = int(abs(math.sin(now * 4)) * 3)
         tx, ty = box.right - pad - 4, hy - 1 + bob
         pygame.draw.polygon(surf, K.WOOD, [(tx - 6, ty - 4), (tx + 6, ty - 4), (tx, ty + 3)])

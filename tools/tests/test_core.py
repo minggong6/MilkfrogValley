@@ -33,13 +33,21 @@ def run(g, check, H):
 
     # ---------------------------------------------------------- settings merge
     def settings_merge():
-        assert P1_KEYS.get("emote") == pygame.K_f and P2_KEYS.get("emote") == pygame.K_SLASH
+        from src.settings import DEFAULT_P1_KEYS, DEFAULT_P2_KEYS, KEY_ACTIONS
+        # README: F pets the dog, R and / trigger the P1/P2 emotes.
+        defaults = (DEFAULT_P1_KEYS["emote"], DEFAULT_P2_KEYS["emote"])
+        assert defaults == (pygame.K_r, pygame.K_SLASH)
+        assert (P1_KEYS["emote"], P2_KEYS["emote"]) == defaults
         old = {"keys": {"p1": {"up": pygame.K_w, "action": pygame.K_SPACE},
                         "p2": {"up": pygame.K_UP}}}       # an old settings.json
         g._apply_settings(old)
-        assert P1_KEYS["emote"] == pygame.K_f, "old settings wiped the emote key"
-        assert P2_KEYS["emote"] == pygame.K_SLASH
-        assert any(a == "emote" for a, _l in __import__("src.settings", fromlist=["x"]).KEY_ACTIONS)
+        assert (P1_KEYS["emote"], P2_KEYS["emote"]) == defaults, "old settings wiped emotes"
+        assert any(a == "emote" for a, _l in KEY_ACTIONS)
+        try:
+            g._apply_settings({"keys": {"p1": {"emote": pygame.K_z}}})
+            assert (P1_KEYS["emote"], P2_KEYS["emote"]) == (pygame.K_z, defaults[1])
+        finally:
+            P1_KEYS["emote"], P2_KEYS["emote"] = defaults
     check("core: old settings keep emote default", settings_merge)
 
     # ---------------------------------------------------------- emotes
@@ -202,7 +210,7 @@ def run(g, check, H):
         g._day_gold0 = g.gold                  # today's delta = exactly this sale
         g.gold += 105
         days0 = g.stats_life.get("days", 0)
-        g.do_sleep()
+        H.sleep_to_banner(g, play_clip=True)
         assert g.state == "sleep"
         for _ in range(100):
             g.update_sleep(0.05)
@@ -533,7 +541,7 @@ def run(g, check, H):
 
     def esc_during_sleep():
         g.state = "play"
-        g.do_sleep()
+        H.sleep_to_banner(g)
         assert g.state == "sleep"
         g.on_keydown(pygame.K_ESCAPE)
         assert g.state == "sleep", f"ESC left the sleep banner ({g.state})"
@@ -591,7 +599,8 @@ def run(g, check, H):
     def client_never_saves_host_world():
         from src import savegame
         g.state = "play"
-        g._save()
+        g.started = True  # --only domain has not created an earlier farm
+        assert g._save(), "could not create the local farm to protect"
         own = savegame.load_game()
         assert own, "no local save to protect"
         own_gold = own["gold"]
@@ -628,30 +637,33 @@ def run(g, check, H):
     def transport_never_blocks():
         """A peer that stops reading must never block send() on the game
         thread; the link drops itself once the backlog can't drain."""
+        import gc
         import socket
         import time as _t
         from src.net import transport as T
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-        probe.close()
+        # Collect leftovers from the preceding asset and map sweeps before
+        # timing individual send calls. Keep GC enabled and the 50 ms budget.
+        gc.collect()
         old_stall = T._STALL_S
-        T._STALL_S = 0.6
-        h = T.Host(port)
+        h = T.Host(0, bind_address="127.0.0.1")
         peer = None
         try:
-            for _ in range(40):
-                try:
-                    peer = socket.create_connection(("127.0.0.1", port), timeout=1)
-                    break
-                except OSError:
-                    _t.sleep(0.05)
-            assert peer, "could not connect to the test host"
+            T._STALL_S = 0.6
+            t_end = _t.monotonic() + 2.0
+            while h._listen is None and not h.error and _t.monotonic() < t_end:
+                _t.sleep(0.01)
+            assert h._listen is not None, h.error or "test host did not start"
+            # Cap BOTH ends: Linux autotuning can buffer the entire burst
+            # after stale snapshots coalesce, so an unread peer need not stall.
+            peer = socket.socket()
+            peer.settimeout(1)
             peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
-            t_end = _t.time() + 1.0
-            while not h.connected and _t.time() < t_end:
+            peer.connect(h._listen.getsockname())
+            t_end = _t.monotonic() + 1.0
+            while not h.connected and _t.monotonic() < t_end:
                 _t.sleep(0.01)
             assert h.connected
+            h._conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
             blob = "x" * 9000
             worst = 0.0
             for i in range(600):                   # ~5 MB offered, never read
@@ -660,8 +672,8 @@ def run(g, check, H):
                 worst = max(worst, _t.perf_counter() - a)
             assert worst < 0.05, f"send() blocked the game loop for {worst:.2f}s"
             assert h.backlog() <= T._BACKLOG_MAX + 20000, f"backlog {h.backlog()}"
-            t_end = _t.time() + 4.0
-            while h.connected and _t.time() < t_end:
+            t_end = _t.monotonic() + 4.0
+            while h.connected and _t.monotonic() < t_end:
                 h.send({"t": "snap", "b": blob})
                 _t.sleep(0.02)
             assert not h.connected, "stalled peer never dropped"
@@ -700,7 +712,9 @@ def run(g, check, H):
             assert g._card_welcome is False, "client greets with its OWN pre-sync area"
             g._apply_world(host)
             card = getattr(g, "_area_card", None)
-            want = host["save"]["current"].replace("_", " ").title()
+            from src.farm_hud import LOCATIONS
+            assert g.world.current == host["save"]["current"], "wrong area on join"
+            want = LOCATIONS[host["save"]["current"]]
             assert card and card[0] == want, f"client area card {card!r} != {want}"
             # a second Join while connected closes the first link (never orphaned)
             g.start_client("127.0.0.1")
@@ -867,7 +881,7 @@ def run(g, check, H):
         g.player_action(0)
         assert g.state == "play" and g.time.day == day0, "one press slept at 6 AM"
         assert "Press again" in logs(), logs()
-        g.player_action(0)
+        H.sleep_to_banner(g, start=lambda: g.player_action(0))
         assert g.state == "sleep", "second press did not sleep"
         H.settle(g)
         g.state = "play"

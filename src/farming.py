@@ -33,7 +33,7 @@ Ordering contracts (do not "tidy" these):
 """
 import random
 
-from .crops import CROPS, Crop
+from .crops import CROPS, VALLEY, Crop
 from .settings import AREA_FARM
 from .world import GRASS, GRASS2, DIRT, PATH
 
@@ -83,6 +83,9 @@ def can_plant(world, season, area_name, gx, gy, crop_name):
     | ``"wrong_season"`` | ``"unknown_crop"``. The last one exists so a bogus
     seed id (content bug, modded item, stale save) reports instead of raising
     ``KeyError`` in the middle of an interaction.
+
+    Crops listed in ``crops.VALLEY`` (the local content table in data/crops.json)
+    are the exception to the season rule: they are sowable all year round.
     """
     data = CROPS.get(crop_name)
     if data is None:
@@ -90,17 +93,25 @@ def can_plant(world, season, area_name, gx, gy, crop_name):
     key = (area_name, gx, gy)
     if key not in world.tilled or key in world.crops:
         return "not_tilled"
-    if data["season"] != season:
+    if crop_name not in VALLEY and data["season"] != season:
         return "wrong_season"
     return "ok"
 
 
-def plant(world, season, area_name, gx, gy, crop_name):
-    """Sow ``crop_name``; returns the same status codes as :func:`can_plant`."""
+def plant(world, season, area_name, gx, gy, crop_name, soaked=False):
+    """Sow ``crop_name``; returns the same status codes as :func:`can_plant`.
+
+    ``soaked`` says the soil is already wet (it was watered before sowing, or it
+    is raining). The new crop then starts the day watered instead of waiting for
+    a second pass with the can.
+    """
     status = can_plant(world, season, area_name, gx, gy, crop_name)
     if status != "ok":
         return status
-    world.crops[(area_name, gx, gy)] = Crop(crop_name)
+    key = (area_name, gx, gy)
+    world.crops[key] = Crop(crop_name)
+    if soaked:
+        _soak(world, key)
     return "ok"
 
 

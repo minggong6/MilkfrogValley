@@ -1,0 +1,9 @@
+{
+  "starter": {
+    "name": "村长的五块地",
+    "goals": {"valley_tilled":5, "crop_planted":5, "harvest":1},
+    "gold": 100, "reward":"seed:naiwa_fruit", "qty":3
+  },
+  "lumber": {"name":"木木缺五块木头", "item":"wood", "qty":5, "gold":80},
+  "titles": ["农场小奶娃", "种田小能手", "奶娃农场主", "山谷守护者", "奶娃谷之星"]
+}

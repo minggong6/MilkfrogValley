@@ -36,14 +36,29 @@ CROPS = {
     "ice_berry":   {"season": "Winter", "grow": 9,  "sell": 150, "seed": 170, "regrow": 4, "color": (170, 214, 250), "premium": True},
 }
 
-# config/crops.json may retune any field above (optional designer knob); a
-# missing or broken file leaves the values exactly as written here.
+# data/crops.json -- the Valley content table: display labels, plus a handful of
+# local crops (carrot / sunflower / naiwa_fruit) that can be sown in any season.
+# Runs first so the local table wins over the stock numbers above.
+from .core.content import CROP_DATA
+VALLEY = {key: spec["label"] for key, spec in CROP_DATA.items()}
+for key, spec in CROP_DATA.items():
+    # Local crop balance overrides must not erase the existing season or
+    # Farm Supplies classification (e.g. Spring's premium strawberry).
+    base = CROPS.get(key, {})
+    CROPS[key] = dict(base, season=base.get("season", "Spring"),
+                      grow=spec["grow"], sell=spec["sell"], seed=spec["seed"],
+                      regrow=0, color=tuple(spec["color"]))
+
+# config/crops.json -- the farming/economy balance table. Runs *after* the block
+# above so a number has exactly one owner: anything the local table left unsaid
+# (notably ``regrow``, which data/crops.json does not carry) can still be set
+# here. A missing or unreadable file leaves the values exactly as written above.
 from . import config_loader as _cfg      # noqa: E402  (imports nothing back)
 _cfg.apply_crops(CROPS)
 
 # crops that count as FRUIT for artisan goods (jam / wine); everything else is a
 # vegetable (pickles / juice)
-FRUITS = {"melon", "tomato", "blueberry", "cranberry", "frost_melon",
+FRUITS = {"naiwa_fruit", "melon", "tomato", "blueberry", "cranberry", "frost_melon",
           "strawberry", "starfruit", "grape", "ice_berry"}
 
 

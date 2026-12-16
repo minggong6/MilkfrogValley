@@ -3,7 +3,8 @@ import math
 import random
 import pygame
 from .settings import TILE
-from . import critters
+from .character_images import shadow, sprite
+from .critters import FARM_IMAGES
 
 ANIMALS = {
     "chicken": {"label": "Chicken", "cost": 500,  "produce": "egg",       "color": (246, 244, 236), "size": 11},
@@ -12,7 +13,6 @@ ANIMALS = {
     "cow":     {"label": "Cow",     "cost": 1200, "produce": "milk",      "color": (238, 230, 220), "size": 16},
     "goat":    {"label": "Goat",    "cost": 1400, "produce": "goat_milk", "color": (224, 208, 180), "size": 14},
 }
-# the sprite shape each animal uses (defaults to its own kind in critters._FARM)
 PRODUCE_SELL = {"egg": 50, "duck_egg": 70, "wool": 80, "milk": 90, "goat_milk": 130}
 
 # affection: friend points 0..250 -> 0..5 hearts. Petting once a day is the main
@@ -107,24 +107,19 @@ class Animal:
         cx = self.x - cam.x
         cy = self.y - cam.y
         s = self.size
-        flip = -1 if self.dirname == "left" else 1
-        bob = 0 if not self.moving else int(math.sin(self.anim_t) * 1)
-        if self.heart_t > 1.8:                   # happy little hop right after a pet
-            bob -= int(abs(math.sin((2.4 - self.heart_t) * 10)) * 4)
-        surf.blit(_shadow(int(s * 1.7)), (cx - s * 0.85, cy + s * 0.5))
-        critters.farm_animal(surf, cx, cy + bob, s, flip, self.shape, self.color)
+        motion = "hop" if self.heart_t > 1.8 else "walk" if self.moving else "bob"
+        pic = sprite(FARM_IMAGES[self.shape], self.idle_t, height=2*s+24,
+                     facing=self.dirname, motion=motion)
+        feet = round(cx), round(cy) + 10
+        shadow(surf, *feet, width=2*s+10)
+        bounds = pic.get_rect(midbottom=feet)
+        surf.blit(pic, bounds)
         if self.has_produce:
-            iy = int(cy - s - 10 + math.sin(self.idle_t * 3) * 2)
+            iy = round(bounds.top - 8 + math.sin(self.idle_t * 3) * 2)
             pygame.draw.circle(surf, (255, 245, 210), (int(cx), iy), 5)
             pygame.draw.circle(surf, (210, 170, 70), (int(cx), iy), 5, 1)
-        if self.heart_t > 0:                     # affection row: drawn on top by
-            pass                                 # FarmMixin._draw_world_farm_hearts
-        elif self.hearts > 0:
-            hx = int(cx + s + 2)
-            hy = int(cy - s)
-            pygame.draw.circle(surf, (230, 90, 110), (hx - 2, hy), 2)
-            pygame.draw.circle(surf, (230, 90, 110), (hx + 2, hy), 2)
-            pygame.draw.polygon(surf, (230, 90, 110), [(hx - 4, hy + 1), (hx + 4, hy + 1), (hx, hy + 5)])
+        if self.heart_t <= 0 and self.hearts > 0:
+            surf.blit(_heart_icon(True), (bounds.right-4, bounds.top))
 
     def to_dict(self):
         return {"kind": self.kind, "gx": int(self.home[0] // TILE), "gy": int(self.home[1] // TILE),
@@ -181,14 +176,3 @@ def draw_heart_row(surf, cx, y, friend, alpha=1.0, parchment=False):
     r = row.get_rect(topleft=(cx - row.get_width() // 2, y))
     surf.blit(row, r.topleft)
     return r
-
-
-_shadow_cache = {}
-
-
-def _shadow(w):
-    if w not in _shadow_cache:
-        s = pygame.Surface((w, max(4, w // 2)), pygame.SRCALPHA)
-        pygame.draw.ellipse(s, (0, 0, 0, 80), s.get_rect())
-        _shadow_cache[w] = s
-    return _shadow_cache[w]
