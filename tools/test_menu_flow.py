@@ -104,16 +104,42 @@ def main():
     click(hit("online"))
     small_layout()
     click(hit("editip"))
+    assert game._text_input
     for c in "127.0.0.1":
         key(ord(c), c)
     with patch.object(game, "start_client") as connect:
         key(pg.K_RETURN)
         connect.assert_called_once_with("127.0.0.1")
     assert menu.page == "main" and not menu.editing_ip
+    assert not game._text_input
     print("PASS  LAN text entry and return to main menu (network connection mocked)")
 
     key(pg.K_RETURN)
     assert game.state == "play" and game.started
+    with patch.object(pg.key, "stop_text_input", wraps=pg.key.stop_text_input) as stop:
+        send(pg.WINDOWFOCUSGAINED)
+        send(pg.KEYDOWN, key=pg.K_i, mod=pg.KMOD_SHIFT, unicode="I", scancode=0)
+        assert game.state == "inventory"
+        key(pg.K_ESCAPE)
+        stop.assert_called_once()
+    game.open_creator()
+    game.creator._focus_name(0)
+    with patch.object(pg.key, "start_text_input", wraps=pg.key.start_text_input) as start:
+        key(pg.K_a, "a")
+        assert game.creator.looks[0]["name"].endswith("a")
+        key(pg.K_RETURN)
+        start.assert_called_once()
+    assert not game._text_input
+    game.begin_play()
+    game._open_cat_card(0)
+    game.cat_card.sel = game.cat_card.OPTS.index("rename")
+    key(P1_KEYS["action"])
+    assert game._text_input
+    key(pg.K_ESCAPE)
+    assert not game._text_input
+    key(pg.K_ESCAPE)
+    assert game.state == "play"
+    print("PASS  Shift shortcuts, focus recovery and text input only while editing")
     game.gold = 357
     key(pg.K_ESCAPE)
     assert game.state == "menu"

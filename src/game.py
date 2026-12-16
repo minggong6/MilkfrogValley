@@ -139,6 +139,10 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), flags)
         except Exception:
             self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+        # SDL enables text input by default on desktop. A new window may
+        # have a new IME context, including after toggling fullscreen.
+        pygame.key.stop_text_input()
+        self._text_input = False
 
     def toggle_fullscreen(self):
         self.fullscreen = not self.fullscreen
@@ -423,7 +427,24 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self._ctx_rest_tasks()           # sleep etc. (nobody parked here)
 
     # ---------- events ----------
+    def _sync_text_input(self, *, force=False):
+        # Shift can switch the Chinese IME into composition mode. Keep it
+        # out of gameplay so letters and Space remain game controls.
+        editing = (
+            (self.state == "menu" and self.menu.editing_ip)
+            or (self.state == "create" and self.creator.focus is not None)
+            or (self.state == "cattower"
+                and getattr(getattr(self, "cat_card", None), "naming", None) is not None)
+        )
+        if force or editing != self._text_input:
+            if editing:
+                pygame.key.start_text_input()
+            else:
+                pygame.key.stop_text_input()
+            self._text_input = editing
+
     def handle_events(self):
+        self._sync_text_input()
         # Key-repeat: enable hold-to-scroll only in menu/overlay states (they consume
         # KEYDOWN via on_keydown / handle_event). Off during play, so actions and F11
         # fire once per physical press; player movement uses key.get_pressed() polling
@@ -437,6 +458,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self._kr = want
             pygame.key.set_repeat(*want) if want else pygame.key.set_repeat()
         for e in pygame.event.get():
+            if e.type == pygame.WINDOWFOCUSGAINED:
+                self._sync_text_input(force=True)
             if e.type == pygame.QUIT:
                 self.running = False
             elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
@@ -476,6 +499,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                         self._client_capture_key(e.key)   # relay action/cycle to host
                 else:
                     self.on_keydown(e.key)
+        self._sync_text_input()
 
     def on_keydown(self, key):
         # menu states route keys to their overlay object. If the object is
