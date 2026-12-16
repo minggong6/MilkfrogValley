@@ -234,4 +234,36 @@ def run(g, check, H):
         return f"{len(crops_data)} crops / {len(goods)} sections valid in {files}"
     check("economy: shipped config/*.json is schema-valid", config_schema_ok)
 
+    def crop_balance():
+        """No crop is a trap, and the two retuned crops sit where they should.
+
+        A crop's season income = sell * harvests (planted day 1, regrowing while
+        it fits in the season) - seed cost. Both values are read through CROPS,
+        i.e. after config/crops.json is overlaid, so this also proves the tune
+        reached the live table.
+        """
+        season_days = 28
+        report = {}
+        for cid, d in CROPS.items():
+            days, harvests = d["grow"], 0
+            while days <= season_days:
+                harvests += 1
+                days += d["regrow"] if d["regrow"] else season_days + 1
+            net = d["sell"] * harvests - d["seed"]
+            report[cid] = (net, net / season_days, d["sell"] * harvests / d["seed"])
+            assert net > 0, f"{cid} loses money over a full season (net {net}g)"
+        # corn: mid-tier Fall crop, between pumpkin (7.9/day) and eggplant (10.0)
+        corn_net, corn_day, corn_roi = report["corn"]
+        assert 7.5 <= corn_day <= 9.5, f"corn {corn_day:.1f}g/day out of band"
+        assert corn_roi >= 1.5, f"corn ROI {corn_roi:.2f} too poor for its seed price"
+        # blueberry: cheapest Summer regrow, below tomato (8.9/day) but not a dud
+        bb_net, bb_day, bb_roi = report["blueberry"]
+        assert 5.5 <= bb_day <= 7.5, f"blueberry {bb_day:.1f}g/day out of band"
+        assert bb_roi >= 2.0, f"blueberry ROI {bb_roi:.2f} too poor"
+        return (f"corn {corn_net}g ({corn_day:.1f}/day, roi {corn_roi:.1f}x), "
+                f"blueberry {bb_net}g ({bb_day:.1f}/day, roi {bb_roi:.1f}x), "
+                f"{len(report)} crops all profitable")
+    check("economy: crop balance -- corn and blueberry land in their bands",
+          crop_balance)
+
     return "economy domain ok"

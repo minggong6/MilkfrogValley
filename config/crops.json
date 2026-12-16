@@ -80,7 +80,7 @@
   "blueberry": {
     "season": "Summer",
     "grow": 13,
-    "sell": 50,
+    "sell": 65,
     "seed": 80,
     "regrow": 4,
     "color": [
@@ -119,8 +119,8 @@
   "corn": {
     "season": "Fall",
     "grow": 14,
-    "sell": 50,
-    "seed": 150,
+    "sell": 85,
+    "seed": 110,
     "regrow": 4,
     "color": [
       235,
