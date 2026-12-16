@@ -330,7 +330,11 @@ class Menu:
             if quest_action and e.key in (pygame.K_UP, pygame.K_DOWN, P1_KEYS["up"],
                                            P1_KEYS["down"], P2_KEYS["up"], P2_KEYS["down"]):
                 return False
-            if menu_action or quest_action:
+            shop_action = False
+            if self.g.state == "shop":
+                from .systems.shop_system import shop_key_command
+                shop_action = shop_key_command(e.key) in ("action", "prev")
+            if menu_action or quest_action or shop_action:
                 if getattr(e, "repeat", False):
                     return True
                 if getattr(e, "scancode", 0):

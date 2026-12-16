@@ -851,8 +851,7 @@ class NetMixin:
             self.audio.play("ui_select")
             return
         if kind == "sellback":
-            self.shop.build(*self.shop._args)
-            self.shop.sel = 0
+            self.shop.back()
             self.audio.play("ui_move")
             return
         import pygame as _pg

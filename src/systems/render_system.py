@@ -170,7 +170,7 @@ class RenderMixin:
         if self.state == "shop":
             self.ui.draw_shop(self.screen, self.shop)
         elif self.state == "dialogue":
-            self.ui.draw_dialogue(self.screen, self.dialogue_text)
+            self.ui.draw_dialogue(self.screen, self.dialogue_text, still=getattr(self, "reduce_motion", False))
         elif self.state == "craft":
             self.craft.draw(self.screen)
         elif self.state == "quest":

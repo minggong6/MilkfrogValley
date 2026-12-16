@@ -37,7 +37,7 @@ def keyname(k):
 
 
 def guide(s, game):
-    t = pg.time.get_ticks()/1000
+    t = 0.0 if getattr(game, "reduce_motion", False) else pg.time.get_ticks() / 1000
     guide_lines = []
     for keys in (P1_KEYS, P2_KEYS):
         moves = " ".join(keyname(keys[a]) for a in ("up", "left", "down", "right"))

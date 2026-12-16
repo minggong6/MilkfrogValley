@@ -63,8 +63,8 @@ def run():
         game.handle_events()
         stop.assert_called_once()
         press(pg.KEYDOWN, key=pg.K_ESCAPE)
-        start.assert_called_once()
-        assert game.state == "menu"
+        start.assert_not_called()
+        assert game.state == "menu" and not game._text_input_enabled
     pg.quit()
 
 

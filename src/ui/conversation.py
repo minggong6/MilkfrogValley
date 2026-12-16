@@ -85,14 +85,107 @@ def _lines(message, size, width):
 def dialogue_pages(body, size, width, page_rows):
     """Keep ordinary words intact, but wrap CJK/long tokens by glyph width."""
     from ..ui_kit import wrap
-    face = font(size)
-    lines = []
-    for line in wrap(face, body, width):
-        if face.size(line)[0] <= width:
-            lines.append(line)
-        else:
-            lines.extend(_lines(line, size, width))
+    lines = wrap(font(size), body, width)
     return tuple(tuple(lines[n:n+page_rows]) for n in range(0, len(lines), page_rows))
+
+
+@lru_cache(maxsize=16)
+def speech_parts(message):
+    """Recognise dialogue prefixes without treating e.g. a time as a name."""
+    from ..npc import speaker_key
+    speaker, body = None, message
+    head, colon, rest = message.partition(":")
+    if "：" in head:
+        head, colon, rest = message.partition("：")
+    head = head.strip()
+    actor = speaker_key(message)
+    if colon and rest.strip() and 0 < len(head) <= 22 and "\n" not in head:
+        if (head[0].isupper() and (rest.startswith(" ") or speaker_key(head + ":"))
+                and len(head.split()) <= 3 and not any(c in head for c in ".!?,()\"'+")):
+            speaker, body = head, rest.strip()
+            actor = speaker_key(head + ":")
+        elif not head.isascii():
+            # Use the actual village register. "提示：…" is not a speaker.
+            from ..villagers import VILLAGERS
+            from ..village_art import asset_key
+            for npc in VILLAGERS:
+                if head == npc.name:
+                    speaker, body, actor = head, rest.strip(), asset_key(npc.key)
+                    break
+    body = "\n".join(" ".join(p.split()) for p in body.split("\n"))
+    return speaker, body, actor
+
+
+@lru_cache(maxsize=12)
+def dialogue_meadow(w, h):
+    """Miniature of the postcard meadow, with room above the speaker's head."""
+    s = pg.Surface((w, h))
+    s.fill("#bce0d7")
+    pg.draw.circle(s, "#fff3b1", (w - 16, 15), 9)
+    for x, y in ((7, 12), (w - 34, 23)):
+        bevel(s, (x, y, 27, 6), "#f4f4d9", 2)
+        bevel(s, (x + 7, y - 4, 12, 6), "#f4f4d9", 2)
+    floor = h // 2 + min(38, h // 2 - 12)
+    for x in range(0, w, 4):
+        y = floor - 8 + 4 * round(math.sin(x * .078))
+        pg.draw.rect(s, "#b0cd77", (x, y, 4, h - y))
+        y = floor + 4 + 4 * round(math.sin(x * .11 + 2))
+        pg.draw.rect(s, "#7fa965", (x, y, 4, h - y))
+    for x, y in ((8, h - 7), (19, h - 9), (w - 12, h - 11)):
+        pg.draw.rect(s, "#fff4d9", (x - 3, y - 1, 7, 3))
+        pg.draw.rect(s, "#fff4d9", (x - 1, y - 3, 3, 7))
+        pg.draw.rect(s, "#e89436", (x - 1, y - 1, 3, 3))
+    return s
+
+
+DIALOGUE_FOOTER = 77
+
+
+def dialogue_controls(box):
+    """Same hit areas for short and long pages, independent of hover."""
+    return (pg.Rect(box.right - 266, box.bottom - 65, 108, 43),
+            pg.Rect(box.right - 149, box.bottom - 65, 123, 43),
+            pg.Rect(box.right - 55, box.top - 14, 42, 42))
+
+
+def dialogue_footer(s, box, page, total, pointer):
+    from ..farmbook import keyname
+    from ..settings import P1_KEYS, P2_KEYS
+    from ..ui_kit import ellipsize
+
+    back, forward, close = dialogue_controls(box)
+
+    def hover(r):
+        return pointer is not None and r.collidepoint(pointer)
+
+    panel(s, close, "active" if hover(close) else "wood")
+    text(s, "×", close.center, 24, INK, "center", True)
+    for x in range(box.left + 26, box.right - 26, 12):
+        pg.draw.line(s, "#cc9951", (x, box.bottom - DIALOGUE_FOOTER),
+                     (x + 6, box.bottom - DIALOGUE_FOOTER), 2)
+
+    if total > 1:
+        x = box.left + 28
+        text(s, f"{page + 1} / {total}", (x + 48, back.centery - 11), 16, LEAF, "center", True)
+        meter(s, (x, back.centery + 6, 96, 11), page + 1, total)
+        if page:
+            button(s, back, "上一页", hover(back), 17)
+        else:
+            bevel(s, back, "#eac281")
+            text(s, "上一页", back.center, 17, "#815939", "center")
+
+    keys = " / ".join(dict.fromkeys(keyname(k["action"]) for k in (P1_KEYS, P2_KEYS)))
+    label = "下一页" if page + 1 < total else "知道了"
+    x = box.left + (145 if total > 1 else 28)
+    width = (back if total > 1 else forward).left - x - 10
+    hint = ellipsize(font(15, True), f"{keys}  或点击正文", width)
+    text(s, hint, (x, back.centery - 10), 15, LEAF, "midleft", True)
+    turn = "左右键 / 滚轮翻页     " if total > 1 else ""
+    text(s, turn + "Esc  离开", (x, back.centery + 11), 14, INK, "midleft")
+    button(s, forward, label, True, 18)
+    if hover(forward):
+        pg.draw.line(s, CREAM, (forward.x + 12, forward.y + 8),
+                     (forward.right - 12, forward.y + 8), 2)
 
 
 def postcard(g, *, image, name, title, status, line, t, player, phase, choices=(),

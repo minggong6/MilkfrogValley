@@ -492,10 +492,19 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
 
     # ---------- events ----------
     def _set_text_input(self):
-        # Windows IME can capture letters while SDL text input is enabled.
-        # Keep it available in overlays (names, LAN addresses and notes).
-        enabled = self.state != "play" and (
-            self.state != "profiles" or self.profiles.focus is not None)
+        # IME captures navigation/confirmation keys when text input is active.
+        # Enable it only for editable fields, not keyboard-driven game panels.
+        state = self.state
+        if state == "profiles":
+            enabled = getattr(getattr(self, "profiles", None), "focus", None) is not None
+        elif state == "create":
+            enabled = getattr(self.creator, "focus", None) is not None
+        elif state == "menu":
+            enabled = bool(getattr(self.menu, "editing_ip", False))
+        elif state == "cattower":
+            enabled = getattr(getattr(self, "cat_card", None), "naming", None) is not None
+        else:
+            enabled = False
         if self._text_input_enabled != enabled:
             (pygame.key.start_text_input if enabled else pygame.key.stop_text_input)()
             self._text_input_enabled = enabled

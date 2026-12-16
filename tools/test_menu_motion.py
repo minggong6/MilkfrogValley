@@ -80,6 +80,20 @@ def main():
     assert savegame.load_settings() == prefs
     print("PASS  still profile previews; no farm save or slot changes")
 
+    from src import farmbook
+
+    def guide_frame(ms):
+        canvas = pg.Surface(g.screen.get_size())
+        with patch.object(pg.time, "get_ticks", return_value=ms):
+            farmbook.guide(canvas, g)
+        return pg.image.tobytes(canvas, "RGB")
+
+    times = (110, 490, 1330)
+    assert len({guide_frame(ms) for ms in times}) == 1
+    with patch.object(g, "reduce_motion", False):
+        assert len({guide_frame(ms) for ms in times}) > 1
+    print("PASS  farm guide respects reduced motion")
+
     g._apply_settings({"reduce_motion": "false"})
     assert not g.reduce_motion
     g._apply_settings({})

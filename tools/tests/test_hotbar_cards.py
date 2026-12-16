@@ -16,6 +16,9 @@ def run(g, check, H):
         with patch.object(g, "state", "play"), patch.object(g, "meme", MemeOverlay()), \
                 patch.object(g, "time", TimeSystem()), patch.object(g, "net_mode", None), \
                 patch.object(g, "weather", "sunny"), patch.object(g, "weather_tomorrow", "rain"), \
+                patch.object(g, "gold", 300), patch.object(g.ui, "_gold_last", None), \
+                patch.object(g.ui, "_gold_disp", 300), \
+                patch.object(g.ui, "_coin_at", None, create=True), \
                 patch.object(g, "_almanac_open", False, create=True), \
                 patch.object(g, "reduce_motion", False, create=True), \
                 patch.object(g.players[0], "inv", Inventory()), \

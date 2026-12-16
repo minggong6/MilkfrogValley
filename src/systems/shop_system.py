@@ -171,6 +171,10 @@ class ShopMenu:
         self.options = opts
         self.sel = min(sel, len(opts) - 1)
 
+    def back(self):
+        self.build(*self._args)
+        self.sel = next(i for i, opt in enumerate(self.options) if opt[2] == "sellmenu")
+
     def skip_labels(self, d=1):
         """Move the cursor off label rows (hot-item banner / section headers)."""
         n = len(self.options)
@@ -180,36 +184,48 @@ class ShopMenu:
             self.sel = (self.sel + d) % n
 
 
+def shop_key_command(key):
+    """Honor both players' custom keys before applying familiar menu shortcuts."""
+    for command in ("up", "down", "action", "prev"):
+        if key in (P1_KEYS[command], P2_KEYS[command]):
+            return command
+    if key in (pygame.K_UP, pygame.K_w):
+        return "up"
+    if key in (pygame.K_DOWN, pygame.K_s):
+        return "down"
+    if key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER):
+        return "action"
+    if key in (pygame.K_q, pygame.K_BACKSPACE):
+        return "prev"
+    return None
+
+
 class ShopMixin:
     """Shop navigation, purchases and the 'sell all' action."""
 
     def shop_input(self, key):
-        # never crash on a missing/empty shop (state desync or an empty
-        # stock list) -- just drop back to play
+        # A missing menu after a disconnect must never trigger a transaction.
         if not getattr(self, "shop", None) or not self.shop.options:
             self.state = "play"
             return
-        if key in (P1_KEYS["up"], P2_KEYS["up"]):
-            self.shop.sel = (self.shop.sel - 1) % len(self.shop.options)
-            if hasattr(self.shop, "skip_labels"):
-                self.shop.skip_labels(-1)
-        elif key in (P1_KEYS["down"], P2_KEYS["down"]):
-            self.shop.sel = (self.shop.sel + 1) % len(self.shop.options)
-            if hasattr(self.shop, "skip_labels"):
-                self.shop.skip_labels(1)
-        elif key in (P1_KEYS["action"], P2_KEYS["action"]):
-            if getattr(self, "net_mode", None) == "client":
-                self._client_shop_confirm()      # relay the purchase to the host
-            else:
-                self.do_shop_select()
-        elif key in (P1_KEYS["prev"], P2_KEYS["prev"]):
-            if self.shop.mode == "sell":         # back out of the sell list first
-                self.shop.build(*self.shop._args)
-                self.shop.sel = 0
-                self.audio.play("ui_move")
+        command = shop_key_command(key)
+        if command in ("up", "down"):
+            step = -1 if command == "up" else 1
+            self.shop.sel = (self.shop.sel + step) % len(self.shop.options)
+            self.shop.skip_labels(step)
+            self.audio.play("ui_move")
+        elif command == "action":
+            if self.shop.options[self.shop.sel][2] not in _NOSELECT:
+                if getattr(self, "net_mode", None) == "client":
+                    self._client_shop_confirm()
+                else:
+                    self.do_shop_select()
+        elif command == "prev":
+            if self.shop.mode == "sell":
+                self.shop.back()
             else:
                 self.state = "play"
-
+            self.audio.play("ui_move")
     def do_shop_select(self):
         label, price, kind = self.shop.options[self.shop.sel]
         if kind == "sellmenu":                       # open the per-item sell list
@@ -217,8 +233,7 @@ class ShopMixin:
             self.audio.play("ui_select")
             return
         if kind == "sellback":                       # back to the main shop page
-            self.shop.build(*self.shop._args)
-            self.shop.sel = 0
+            self.shop.back()
             self.audio.play("ui_move")
             return
         if kind.startswith("sellitem:"):

@@ -71,33 +71,50 @@ class UIMixin:
     """Journal screen, HUD extras, transitions and other screen-space UI."""
 
     def _state_event_dialogue(self, event):
-        # Never let a held action key skip a speech or trigger a farm tool.
+        from ..ui.conversation import DIALOGUE_FOOTER, dialogue_controls
+
         ui = self.ui
         hit = getattr(ui, "dialogue_hit", None)
-        shown = hit and hit[0] == str(self.dialogue_text)
-        if event.type == pygame.KEYDOWN and not getattr(event, "repeat", False):
-            if event.key == pygame.K_ESCAPE:
+        key = event.key if event.type == pygame.KEYDOWN and not getattr(event, "repeat", False) else None
+        if key == pygame.K_ESCAPE:
+            ui.dialogue_hit = None
+            self.state = "play"
+            return
+        # A page must be displayed before a second queued input can turn it.
+        if not hit or hit[0] != str(self.dialogue_text) or ui.dialogue_rendered != ui.dialogue_page:
+            return
+        advance, step = False, 0
+        if key is not None:
+            advance = key in (P1_KEYS["action"], P2_KEYS["action"])
+            if not advance:
+                if key in (pygame.K_PAGEDOWN, pygame.K_RIGHT):
+                    step = 1
+                elif key in (pygame.K_PAGEUP, pygame.K_LEFT):
+                    step = -1
+        elif event.type == pygame.MOUSEMOTION:
+            ui.dialogue_pointer = event.pos
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            box = hit[1]
+            back, forward, close = dialogue_controls(box)
+            if close.collidepoint(event.pos):
                 ui.dialogue_hit = None
                 self.state = "play"
                 return
-            advance = event.key in (P1_KEYS["action"], P2_KEYS["action"])
-            step = (event.key == pygame.K_PAGEDOWN) - (event.key == pygame.K_PAGEUP)
-        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            advance = shown and hit[1].collidepoint(event.pos)
-            step = 0
+            if ui.dialogue_total > 1 and back.collidepoint(event.pos):
+                step = -1
+            else:
+                advance = forward.collidepoint(event.pos) or (
+                    box.collidepoint(event.pos) and event.pos[1] < box.bottom - DIALOGUE_FOOTER)
         elif event.type == pygame.MOUSEWHEEL:
-            advance = False
             step = (event.y < 0) - (event.y > 0)
-        else:
-            return
-        if not shown:
-            return
         if advance and ui.dialogue_page + 1 == ui.dialogue_total:
             ui.dialogue_hit = None
             self.state = "play"
         elif advance or step:
-            ui.dialogue_page = max(0, min(ui.dialogue_total - 1,
-                                          ui.dialogue_page + (1 if advance else step)))
+            page = max(0, min(ui.dialogue_total - 1, ui.dialogue_page + (1 if advance else step)))
+            if ui.dialogue_page != page:
+                ui.dialogue_page = page
+                self.audio.play("page")
 
     def _state_event_quest(self, event):
         if event.type == pygame.KEYDOWN:
