@@ -597,6 +597,151 @@ def run(g, check, H):
         return f"friend {f0}->{f1}, 5-heart large rate {big}/200"
     check("animal affection: pet once/day, hearts, large produce", affection)
 
+    # ---------------------------------------------------------------- rules layer
+    def farming_rules():
+        """src/farming.py must behave exactly like the code it replaced.
+
+        Golden (equivalence) test: run the pre-refactor bodies of till /
+        advance_day next to the new functions on randomized fake worlds and
+        compare every observable. Catches "tidied" ordering, dropped sprinkler
+        tiles, or a watering reset moved before the growth step.
+        """
+        import random
+        from src import farming
+        from src.crops import CROPS, Crop
+        from src.world import GRASS, GRASS2, PATH, DIRT, WATER, STONE
+
+        class W:
+            def __init__(self):
+                self.tilled, self.watered = set(), set()
+                self.crops, self.farm_objects = {}, {}
+
+        def snap(w):
+            return (sorted((k, c.name, c.age, c.watered, c.fert) for k, c in w.crops.items()),
+                    sorted(w.watered), sorted(w.tilled))
+
+        def old_advance(w, rain):
+            for key, crop in list(w.crops.items()):
+                crop.advance_day()
+            w.watered.clear()
+            if rain:
+                for k in list(w.tilled):
+                    w.watered.add(k)
+                    if k in w.crops:
+                        w.crops[k].watered = True
+            for (sx, sy), kind in w.farm_objects.items():
+                for dx, dy in _OLD_SPRINKLER.get(kind, ()):
+                    k = ("farm", sx + dx, sy + dy)
+                    if k in w.tilled:
+                        w.watered.add(k)
+                        if k in w.crops:
+                            w.crops[k].watered = True
+
+        _OLD_SPRINKLER = {
+            "sprinkler": ((1, 0), (-1, 0), (0, 1), (0, -1)),
+            "sprinkler2": tuple((dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                                if (dx, dy) != (0, 0)),
+        }
+
+        def build(rng):
+            w = W()
+            for gx in range(10):
+                for gy in range(10):
+                    if rng.random() < 0.55:
+                        w.tilled.add(("farm", gx, gy))
+            names = list(CROPS)
+            for key in list(w.tilled):
+                if rng.random() < 0.7:
+                    c = Crop(rng.choice(names))
+                    c.age = rng.randint(0, 6)
+                    c.watered = rng.random() < 0.5
+                    c.fert = rng.choice([None, None, "fertilizer", "quality_fertilizer"])
+                    w.crops[key] = c
+            for _ in range(rng.randint(0, 3)):
+                w.farm_objects[(rng.randint(0, 9), rng.randint(0, 9))] = \
+                    rng.choice(["sprinkler", "sprinkler2", "machine_keg", "deco"])
+            return w
+
+        for t in range(40):                          # 40 worlds x 28 day-steps
+            a, b = build(random.Random(t)), build(random.Random(t))
+            assert snap(a) == snap(b), "build is not deterministic"
+            for d in range(28):
+                rain = random.Random(t * 31 + d).random() < 0.35
+                old_advance(a, rain)
+                farming.advance_day(b, will_rain=rain, sprinklers=b.farm_objects)
+                assert snap(a) == snap(b), f"advance_day diverged (trial {t}, day {d})"
+
+        # tilling: same cells, same rules
+        class Area:
+            name = "farm"
+
+            def __init__(self, rng):
+                self.c = {(gx, gy): (rng.choice([GRASS, GRASS2, PATH, DIRT, WATER, STONE]),
+                                     rng.random() < 0.12)
+                          for gx in range(6) for gy in range(6)}
+
+            def tile(self, gx, gy):
+                return self.c[(gx, gy)][0]
+
+            def is_solid(self, gx, gy):
+                return self.c[(gx, gy)][1]
+
+        for t in range(40):
+            rng = random.Random(900 + t)
+            area = Area(rng)
+            wa, wb = W(), W()
+            cells = [(rng.randint(0, 5), rng.randint(0, 5)) for _ in range(10)]
+            for (gx, gy) in cells:                   # pre-refactor loop
+                k = ("farm", gx, gy)
+                if area.tile(gx, gy) in (GRASS, GRASS2, DIRT, PATH) \
+                        and not area.is_solid(gx, gy) and k not in wa.tilled:
+                    wa.tilled.add(k)
+            farming.till(wb, area, cells)
+            assert wa.tilled == wb.tilled, f"till diverged (trial {t})"
+
+        return "advance_day 40x28 + till 40 patches: identical to old code"
+    check("farming rules: advance_day / till match the pre-refactor logic", farming_rules)
+
+    def farming_edges():
+        """Junk input reports instead of raising; unripe tiles never harvest."""
+        from src import farming
+        from src.inventory import Inventory
+
+        class W:
+            def __init__(self):
+                self.tilled = set()
+                self.watered = set()
+                self.crops = {}
+                self.farm_objects = {}
+
+        w = W()
+        bag = Inventory()
+        for item in list(bag.items):
+            bag.remove(item, bag.count(item))
+
+        # an unknown seed id must be reported, not blow up with KeyError
+        assert farming.can_plant(w, "Spring", "farm", 1, 1, "ghost_crop") == "unknown_crop"
+        assert farming.plant(w, "Spring", "farm", 1, 1, "ghost_crop") == "unknown_crop"
+        assert not w.crops, "an unknown seed still planted something"
+
+        # nothing planted / not ripe -> None, and the crop survives
+        assert farming.harvest(w, bag, "farm", 1, 1) is None
+        w.tilled.add(("farm", 2, 2))
+        assert farming.plant(w, "Spring", "farm", 2, 2, "parsnip") == "ok"
+        assert farming.harvest(w, bag, "farm", 2, 2) is None, "unripe crop was harvested"
+        assert ("farm", 2, 2) in w.crops, "unripe harvest removed the crop"
+
+        # a crop whose data lost its colour still yields a drawable one
+        crop = w.crops[("farm", 2, 2)]
+        crop.data = dict(crop.data)              # never mutate the shared CROPS entry
+        crop.data.pop("color", None)
+        crop.age = crop.data["grow"]
+        res = farming.harvest(w, bag, "farm", 2, 2)
+        assert res and res["color"] == (255, 255, 255), res
+        assert bag.count("parsnip") == res["qty"] >= 1
+        return f"unknown_crop reported, unripe kept, colour fallback {res['color']}"
+    check("farming rules: junk seeds and unripe harvests are handled", farming_edges)
+
     g.state = "play"
     g.warp = _warp
     try:

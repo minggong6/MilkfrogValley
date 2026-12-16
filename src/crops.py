@@ -16,11 +16,11 @@ CROPS = {
 
     "melon":       {"season": "Summer", "grow": 12, "sell": 250, "seed": 80, "regrow": 0,  "color": (120, 200, 110)},
     "tomato":      {"season": "Summer", "grow": 11, "sell": 60,  "seed": 50, "regrow": 4,  "color": (220, 70, 60)},
-    "blueberry":   {"season": "Summer", "grow": 13, "sell": 50,  "seed": 80, "regrow": 4,  "color": (80, 90, 200)},
+    "blueberry":   {"season": "Summer", "grow": 13, "sell": 65,  "seed": 80, "regrow": 4,  "color": (80, 90, 200)},
     "pepper":      {"season": "Summer", "grow": 5,  "sell": 40,  "seed": 40, "regrow": 3,  "color": (230, 120, 40)},
 
     "pumpkin":     {"season": "Fall",   "grow": 13, "sell": 320, "seed": 100,"regrow": 0,  "color": (235, 150, 50)},
-    "corn":        {"season": "Fall",   "grow": 14, "sell": 50,  "seed": 150,"regrow": 4,  "color": (235, 210, 90)},
+    "corn":        {"season": "Fall",   "grow": 14, "sell": 85,  "seed": 110,"regrow": 4,  "color": (235, 210, 90)},
     "cranberry":   {"season": "Fall",   "grow": 7,  "sell": 75,  "seed": 240,"regrow": 5,  "color": (190, 50, 70)},
     "eggplant":    {"season": "Fall",   "grow": 5,  "sell": 60,  "seed": 20, "regrow": 5,  "color": (110, 70, 130)},
 
@@ -36,6 +36,9 @@ CROPS = {
     "ice_berry":   {"season": "Winter", "grow": 9,  "sell": 150, "seed": 170, "regrow": 4, "color": (170, 214, 250), "premium": True},
 }
 
+# data/crops.json -- the Valley content table: display labels, plus a handful of
+# local crops (carrot / sunflower / naiwa_fruit) that can be sown in any season.
+# Runs first so the local table wins over the stock numbers above.
 from .core.content import CROP_DATA
 VALLEY = {key: spec["label"] for key, spec in CROP_DATA.items()}
 for key, spec in CROP_DATA.items():
@@ -45,6 +48,15 @@ for key, spec in CROP_DATA.items():
     CROPS[key] = dict(base, season=base.get("season", "Spring"),
                       grow=spec["grow"], sell=spec["sell"], seed=spec["seed"],
                       regrow=0, color=tuple(spec["color"]))
+
+# config/crops.json -- the farming/economy balance table for the crops *above*.
+# It runs after the local table so the numbers in one file win over another, and
+# it deliberately does not repeat the ids owned by data/crops.json: those five
+# (carrot / sunflower / naiwa_fruit, plus the retuned tomato / strawberry) are
+# priced by their own table and only appear here if we need to say something the
+# local table has no field for. A missing file leaves everything as written above.
+from . import config_loader as _cfg      # noqa: E402  (imports nothing back)
+_cfg.apply_crops(CROPS)
 
 # crops that count as FRUIT for artisan goods (jam / wine); everything else is a
 # vegetable (pickles / juice)

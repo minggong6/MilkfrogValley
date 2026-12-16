@@ -39,3 +39,12 @@ __all__ = [
     "TempleMixin", "SocialMixin", "ShopMixin", "ShopMenu", "sell_value",
     "NetMixin", "RenderMixin",
 ]
+
+# Every mixin is imported by now, so loot/artisan/forage registries are final:
+# this is the first moment config/goods.json can be overlaid without
+# silently missing entries that get registered later in the import chain.
+try:
+    from .. import config_loader as _cfg
+    _cfg.apply_goods_all()
+except Exception:                      # pragma: no cover - defensive
+    pass

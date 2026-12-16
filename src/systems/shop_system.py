@@ -21,35 +21,28 @@ from .. import animals, loot, cooking
 from ..animals import Animal
 from ..fishing import FISH
 from ..inventory import Inventory
+from .. import economy
 try:                                   # Farm Supplies registry (same domain)
     from .artisan_system import MACHINES, SUPPLIES, GOODS, GOOD_SOURCE
 except Exception:                      # pragma: no cover - defensive
     MACHINES, SUPPLIES, GOODS, GOOD_SOURCE = {}, {}, {}, {}
 
-# Flat sell prices for raw materials not covered by another pricing table.
-from ..core.content import ITEMS
-SELL = {**{k:v["sell"] for k,v in ITEMS.items()}, "stone": 5, "wood": 5, "copper": 60, "iron": 120, "gold_ore": 300}
-
-# Daily market "hot item": one crop / fish / artisan good sells +50% today.
-# Picked deterministically from the date (no save key needed) by ShopMixin.
-HOT = {"item": None}
-HOT_MULT = 1.5
+# Pricing rules live in src/economy.py (registry reads + money settlement); this
+# module keeps the shop *screen*. These names stay as thin aliases because
+# systems/__init__, artisan_system, story_restore and inventory_screen import
+# them from here. ``economy.FLAT_SELL`` also carries the sell prices from
+# data/items.json (naishi / weed / loofah_soup), so the local content table
+# needs no second table here.
+SELL = economy.FLAT_SELL
+HOT = economy.HOT                      # same dict object as economy.HOT
+HOT_MULT = economy.HOT_MULT
+KEEP_CATS = economy.KEEP_CATS
 _NOSELECT = ("hot", "header")          # shop rows that are labels, not buttons
-
-# "Sell all" (shop row + shipping bin) only bulk-sells produce and loot. Keepsakes
-# (Twin Heart Locket, Golden Egg, City Key, relics), bombs / rope ladders, machines,
-# fertilizer and cooked meals (buff dishes!) stay in the bag; they can still be
-# sold one at a time from the "Sell items..." list.
-KEEP_CATS = ("trophy", "relic", "bomb", "tool", "machine", "farming")
 
 
 def bulk_sellable(item_id):
     """True if 'Sell all' may sell ``item_id`` (value aside)."""
-    if item_id.startswith("seed:") or cooking.is_food(item_id):
-        return False
-    if loot.is_material(item_id) and loot.MATERIALS[item_id].get("cat") in KEEP_CATS:
-        return False
-    return True
+    return economy.bulk_sellable(item_id)
 
 
 def item_label(item_id):
@@ -69,43 +62,19 @@ def item_label(item_id):
 
 def pick_hot_item(season, day, year):
     """Today's hot item -- deterministic per date so save/load keeps it."""
-    rng = random.Random(f"hot|{year}|{season}|{day}")
-    crops = sorted(c for c, d in CROPS.items() if d["season"] == season)
-    fish = sorted(f for f, v in FISH.items() if 0 < v <= 160)
-    # artisan goods made from an in-season crop, or from animals / bees
-    goods = sorted(g for g in GOODS
-                   if GOOD_SOURCE.get(g) is None or GOOD_SOURCE.get(g) in crops)
-    roll = rng.random()
-    pool = crops if roll < 0.5 else fish if roll < 0.75 else goods
-    pool = pool or crops or fish
-    return rng.choice(pool) if pool else None
+    return economy.daily_hot_item(season, day, year)
 
 
 def sell_value(item_id):
-    if item_id in CROPS:
-        return CROPS[item_id]["sell"]
-    if item_id in FISH:
-        return FISH[item_id]
-    if loot.is_material(item_id):       # ores + monster materials
-        return loot.sell_value(item_id)
-    if cooking.is_food(item_id):        # cooked dishes
-        return cooking.sell_value(item_id)
-    if item_id in animals.PRODUCE_SELL:  # egg / milk
-        return animals.PRODUCE_SELL[item_id]
-    if item_id in SELL:
-        return SELL[item_id]
-    return 0
+    """Base registry price -- kept here as the historical entry point; the rule
+    itself (and the payout chain) lives in economy.price_of."""
+    return economy.price_of(item_id)
 
 
 def unit_sell_value(player, item_id):
     """What ONE of ``item_id`` sells for when ``player`` is the seller
-    (applies their crop-value skill bonus, like sell_all does)."""
-    val = sell_value(item_id)
-    if val > 0 and item_id in CROPS:
-        val = int(val * player.skills.crop_value_mult)
-    if val > 0 and item_id == HOT.get("item"):      # the ONE place the hot bonus applies
-        val = int(val * HOT_MULT)
-    return val
+    (crop-value skill bonus, then today's hot +50%)."""
+    return economy.unit_sell_value(player, item_id)
 
 
 class ShopMenu:
@@ -235,9 +204,8 @@ class ShopMixin:
             self.state = "play"
         elif kind.startswith("buy:"):
             crop = kind.split(":", 1)[1]
-            n = self._shop_bulk_qty()
             cost = CROPS[crop]["seed"]
-            n = max(1, min(n, self.gold // max(1, cost))) if self.gold >= cost else 1
+            n, cost = economy.affordable(self.gold, cost, self._shop_bulk_qty())
             if self.gold >= cost * n:
                 self.gold -= cost * n
                 self.players[self.shop_buyer].inv.add("seed:" + crop, n)
@@ -262,8 +230,8 @@ class ShopMixin:
                 self.ui.log("Not enough gold!")
         elif kind.startswith("buyitem:"):
             it = kind.split(":", 1)[1]
-            n = self._shop_bulk_qty() if it in SUPPLIES else 1   # bulk only for consumables
-            n = max(1, min(n, self.gold // max(1, price))) if self.gold >= price else 1
+            want = self._shop_bulk_qty() if it in SUPPLIES else 1   # bulk only for consumables
+            n, price = economy.affordable(self.gold, price, want)
             if self.gold >= price * n:
                 self.gold -= price * n
                 self.players[self.shop_buyer].inv.add(it, n)
@@ -290,16 +258,13 @@ class ShopMixin:
     def _sell_items(self, p, item_id, qty):
         """Sell up to ``qty`` of one item from ``p``'s bag (used by the per-item
         sell list, locally and via the LAN relay). Returns the gold earned."""
-        qty = max(0, min(int(qty), p.inv.count(item_id)))
-        val = unit_sell_value(p, item_id)
-        if qty <= 0 or val <= 0:
+        earned, gold_after, qty = economy.sell(p, item_id, qty, self.gold)
+        if qty <= 0 or earned <= 0:
             return 0
-        earned = val * qty
-        p.inv.remove(item_id, qty)
-        self.gold += earned
+        self.gold = gold_after
         self.audio.play("sell")
         self.audio.play("coin")
-        hot = " (HOT +50%!)" if item_id == HOT.get("item") else ""
+        hot = " (HOT +50%!)" if economy.is_hot(item_id) else ""
         self.ui.log(f"{p.name} sold {qty} x {item_label(item_id)} (+{earned}g){hot}")
         self.emit("item_sold", p=p, item=item_id, qty=qty, gold=earned)
         return earned
@@ -310,22 +275,12 @@ class ShopMixin:
         sold = []                                  # (p, item, qty, gold) -> item_sold events
         kept = 0                                   # sellable keepsakes / meals left alone
         for p in self.players:
-            for item_id in list(p.inv.items.keys()):
-                if not bulk_sellable(item_id):
-                    if not item_id.startswith("seed:") and sell_value(item_id) > 0:
-                        kept += 1
-                    continue
-                val = unit_sell_value(p, item_id)  # crop skill + hot bonus, one place
-                if val > 0:
-                    qty = p.inv.count(item_id)
-                    earned += val * qty
-                    if item_id == HOT.get("item"):
-                        hot_gold += val * qty
-                    sold.append((p, item_id, qty, val * qty))
-                    p.inv.items[item_id] = 0
-                    del p.inv.items[item_id]
-                    p.inv.item_order.remove(item_id)
-        self.gold += earned
+            rows, k = economy.bulk_sale_plan(p)    # crop skill + hot bonus decided there
+            kept += k
+            got, self.gold, hot = economy.settle_bulk_sale(p, rows, self.gold)
+            earned += got
+            hot_gold += hot
+            sold.extend((p, item_id, qty, total) for item_id, qty, _u, total in rows)
         if earned:
             self.audio.play("sell")
             self.audio.play("coin")
