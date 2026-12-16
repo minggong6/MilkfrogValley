@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import pygame as pg
 
-from . import assets, weather as climate
+from . import assets, festival, weather as climate
 from .character_images import portrait
 from .crops import CROPS
 from .inventory import HOTBAR_SIZE, Inventory
@@ -33,6 +33,7 @@ _STEP = 47
 _BAR_X = (17, SCREEN_W - 17 - _BAR_WIDTH)
 CONTROLS_KEY = pg.K_F1
 ALMANAC_KEY = pg.K_F2
+ALMANAC_TAB_KEY = pg.K_F3
 _STATUS = pg.Rect(13, 13, 220, 141)
 _RANK = pg.Rect(19, 152, 208, 36)
 _MINIMAP = pg.Rect(8, 8, 212, 182)
@@ -195,9 +196,77 @@ def clock(g, s):
         text(s, "M 地图", (1248, 135), 14, "#98512d", "midright")
 
 
+def almanac_tabs():
+    return tuple(pg.Rect(_ALMANAC.x+x, _ALMANAC.y+14, 58, 23) for x in (113, 177))
+
+
+def _almanac_tab(g):
+    return getattr(g, "_almanac_page", 0)
+
+
+def _set_almanac_tab(g, index):
+    if index != _almanac_tab(g):
+        g._almanac_page = index
+        g.audio.play("page")
+
+
+def _almanac_title(g, s, r):
+    pg.draw.line(s, "#966639", (r.left+19, r.y+43), (r.right-19, r.y+43))
+    text(s, "农场日历", (r.x+19, r.y+25), 17, PALE, "midleft", True)
+    pointer = pg.mouse.get_pos()
+    for i, (box, name) in enumerate(zip(almanac_tabs(), ("今日", "节庆"))):
+        selected = _almanac_tab(g) == i
+        bg = "#4d7544" if selected else "#98633e" if box.collidepoint(pointer) else "#543123"
+        pg.draw.rect(s, bg, box, border_radius=4)
+        pg.draw.rect(s, "#c69d5e" if selected else "#955d3b", box, 1, border_radius=4)
+        text(s, name, box.center, 14, PALE, "center", selected)
+
+
+def _almanac_footer(s, r, label):
+    shortcut = f"{binding(ALMANAC_TAB_KEY)} 切换" if _key_free(ALMANAC_TAB_KEY) else ""
+    font_width = 162 if shortcut else 222
+    text(s, ellipsize(font(13), label, font_width), (r.x+19, r.y+130),
+         13, "#ffd786", "midleft")
+    if shortcut:
+        text(s, shortcut, (r.right-19, r.y+130), 13, "#ffd786", "midright")
+
+
+def _almanac_festival(g, s, r):
+    season, day, year, days = festival.upcoming_festival(g.time)
+    name, venue, action, history = festival.CALENDAR_DETAILS[season]
+    chosen = str(year) in getattr(g, history, ())
+    t = g.time
+    winter = season == "Winter"
+    wait_time = winter and not days and int(t.minutes) < festival.LANTERN_START_MIN
+    s.blit(assets.hud.season_icon(season, 23), (r.x+18, r.y+50))
+    text(s, name, (r.x+50, r.y+60), 18, PALE, "midleft", True)
+    badge = "今天" if not days else f"{days} 天后"
+    inset(s, (r.right-72, r.y+50, 54, 20), "#437246" if not days else "#5e4231", "#9c6841")
+    text(s, badge, (r.right-45, r.y+60), 13, PALE, "center", True)
+    text(s, ellipsize(font(14), f"{SEASONS[season]} {day} 日  ·  第 {year} 年", 141),
+         (r.x+19, r.y+87), 14, PALE, "midleft")
+    text(s, venue, (r.right-19, r.y+87), 14, "#ffe3ac", "midright")
+    if winter:
+        hour, minute = divmod(festival.LANTERN_START_MIN, 60)
+        action = f"{hour:02d}:{minute:02d} 起 · {action}"
+    text(s, ellipsize(font(14), action, r.w-38), (r.x+19, r.y+108),
+         14, "#dcf7a8" if not days and not wait_time else PALE, "midleft")
+    if chosen:
+        footer = "本年度已参加"
+    elif wait_time:
+        footer = "今晚开放"
+    else:
+        footer = "近期节庆" if days else "今天可以参加"
+    _almanac_footer(s, r, footer)
+
+
 def almanac(g, s):
-    """A read-only forecast; the game day includes 00:00 to 01:59."""
+    """Read the forecast or the closest seasonal celebration."""
     r = panel(s, _ALMANAC, "dark")
+    _almanac_title(g, s, r)
+    if _almanac_tab(g) == 1:
+        _almanac_festival(g, s, r)
+        return
     x, y = r.topleft
     t = g.time
     tomorrow = g._season_after(1)
@@ -208,25 +277,22 @@ def almanac(g, s):
         future = None
     remaining = max(0, DAY_END_MIN - int(t.minutes))
     title = "本季最后一天" if t.day == DAYS_PER_SEASON else f"本季剩余 {DAYS_PER_SEASON-t.day} 天"
-    text(s, "农场日历", (x+19, y+26), 17, PALE, "midleft", True)
-    text(s, title, (r.right-19, y+26), 14, "#ffd786", "midright")
-    pg.draw.line(s, "#966639", (x+20, y+42), (r.right-20, y+42))
-    text(s, "明日", (x+19, y+59), 15, PALE, "midleft")
-    s.blit(assets.hud.season_icon(tomorrow, 18), (x+62, y+51))
-    text(s, date, (x+86, y+59), 16, PALE, "midleft", True)
+    text(s, "明日", (x+19, y+58), 15, PALE, "midleft")
+    s.blit(assets.hud.season_icon(tomorrow, 18), (x+62, y+50))
+    text(s, date, (x+86, y+58), 16, PALE, "midleft", True)
     if future in WEATHERS:
-        s.blit(assets.hud.weather_icon(future, 26), (x+171, y+46))
-    text(s, WEATHERS.get(future, "未知"), (r.right-19, y+59), 15, PALE, "midright", True)
-    text(s, "距自动休息", (x+19, y+87), 15, PALE, "midleft")
-    text(s, f"{remaining//60} 小时 {remaining%60:02d} 分", (r.right-19, y+87),
+        s.blit(assets.hud.weather_icon(future, 22), (x+171, y+47))
+    text(s, WEATHERS.get(future, "未知"), (r.right-19, y+58), 15, PALE, "midright", True)
+    text(s, "距自动休息", (x+19, y+80), 15, PALE, "midleft")
+    text(s, f"{remaining//60} 小时 {remaining%60:02d} 分", (r.right-19, y+80),
          16, "#ffad84" if remaining <= 120 else PALE, "midright", True)
-    box = pg.Rect(x+16, y+103, r.w-32, 28)
+    box = pg.Rect(x+16, y+92, r.w-32, 27)
     pg.draw.rect(s, "#43291f", box, border_radius=5)
     text(s, "今日收支", (box.left+7, box.centery), 14, PALE, "midleft")
-    # Use the same saved baseline as the nightly summary. This is a net
-    # change, not a second wallet or just the sale proceeds.
+    # Use the same saved baseline as the nightly summary.
     net = int(g.gold - getattr(g, "_day_gold0", g.gold))
     gold_text(s, net, box.right-6, box.centery, box.w-77, delta=True)
+    _almanac_footer(s, r, title)
 
 
 def selected_name(p):
@@ -251,8 +317,12 @@ def _controls_available(g):
     return g.state == "play" and not g.net_mode
 
 
+def _key_free(key):
+    return all(key not in keys.values() for keys in _KEYS)
+
+
 def _controls_key_free():
-    return all(CONTROLS_KEY not in keys.values() for keys in _KEYS)
+    return _key_free(CONTROLS_KEY)
 
 
 def _toggle_controls(g):
@@ -261,7 +331,7 @@ def _toggle_controls(g):
 
 
 def _almanac_key_free():
-    return all(ALMANAC_KEY not in keys.values() for keys in _KEYS)
+    return _key_free(ALMANAC_KEY)
 
 
 def _toggle_almanac(g):
@@ -270,6 +340,10 @@ def _toggle_almanac(g):
 
 
 def controls_key(g, key):
+    if (key == ALMANAC_TAB_KEY and _controls_available(g) and
+            getattr(g, "_almanac_open", False) and _key_free(ALMANAC_TAB_KEY)):
+        _set_almanac_tab(g, 1 - _almanac_tab(g))
+        return True
     if key == ALMANAC_KEY and _controls_available(g) and _almanac_key_free():
         _toggle_almanac(g)
         return True
@@ -393,6 +467,10 @@ def click_hotbar(g, pos):
         _toggle_almanac(g)
         return True
     if getattr(g, "_almanac_open", False) and _ALMANAC.collidepoint(pos):
+        for index, tab in enumerate(almanac_tabs()):
+            if tab.collidepoint(pos):
+                _set_almanac_tab(g, index)
+                break
         return True
     if pg.key.get_pressed()[pg.K_m]:
         if _MINIMAP.collidepoint(pos):
