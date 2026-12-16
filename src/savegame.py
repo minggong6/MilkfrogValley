@@ -240,6 +240,18 @@ def _validate_farm_tiles(data):
         _check(isinstance(kind, str) and kind)
 
 
+def _validate_json_numbers(tree):
+    """Reject numbers that a later strict write cannot represent."""
+    if isinstance(tree, dict):
+        for value in tree.values():
+            _validate_json_numbers(value)
+    elif isinstance(tree, list):
+        for value in tree:
+            _validate_json_numbers(value)
+    elif type(tree) is float:
+        _check(math.isfinite(tree))
+
+
 def _decode(raw):
     """Validate disk-only metadata; network snapshots keep their old shape."""
     data = json.loads(raw.decode("utf-8"))
@@ -248,6 +260,9 @@ def _decode(raw):
     _check(type(version) is int and version >= 0)
     if version > 1:
         raise UnsupportedVersion("save requires a newer build")
+    # Python's JSON decoder accepts NaN and Infinity and may overflow a large
+    # exponent to infinity. No supported farm can round-trip these values.
+    _validate_json_numbers(data)
     # Old farms predate a number of the hook domains. New saves must carry the
     # complete core; optional extensions remain the responsibility of each hook.
     _check(type(data.get("gold")) is int and data["gold"] >= 0)
@@ -400,6 +415,30 @@ def slot_info(slot, *, prefer_backup=False):
     return info
 
 
+def inspect_slot(slot):
+    """Read a structural status for each file independently. Never open a farm."""
+    files = []
+    for role, path in zip(("primary", "backup", "archive"), _slot_paths(slot)[:3]):
+        info = dict(role=role, status="missing", mtime=None, size=None)
+        try:
+            with open(path, "rb") as file:
+                stat = os.fstat(file.fileno())
+                info.update(mtime=stat.st_mtime, size=stat.st_size)
+                if role == "archive":
+                    info["status"] = "archived"
+                else:
+                    raw = file.read()
+                    info["status"] = "valid" if _candidate(raw) is not None else "corrupt"
+        except FileNotFoundError:
+            pass
+        except UnsupportedVersion:
+            info["status"] = "future"
+        except OSError:
+            info["status"] = "unreadable"
+        files.append(info)
+    return {"id": slot, "files": files}
+
+
 def copy_to_empty(source, destination):
     """Copy exactly the previewed checkpoint. Never change the active writer."""
     main, backup, _, _ = _slot_paths(destination)
@@ -435,12 +474,17 @@ def load_game():
         return None
 
 
-def save_game(data, *, preserve_primary=False):
-    """Save a complete farm; never rotate a rejected primary over a good backup."""
+def save_game(data, *, preserve_primary=False, require_empty=False):
+    """Save a complete farm, optionally claiming an empty slot without replacement."""
     try:
         raw = json.dumps(dict(data, save_schema=1), allow_nan=False,
                          ensure_ascii=False).encode("utf-8")
         _decode(raw)
+        if require_empty:
+            # The read-only slot preview is not a reservation. Another process
+            # may have created this farm while the new world was generated.
+            _atomic_write(SAVE_PATH, raw, empty_companion=BAK_PATH)
+            return True
         old = _read_bytes(SAVE_PATH)
         # The only remaining copy of a newer save may be the backup. Don't
         # replace it on the next autosave after a confirmed new game.

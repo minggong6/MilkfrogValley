@@ -102,7 +102,8 @@ class ShowcaseMixin:
     def begin_demo(self):
         if not self.demo:
             self._before_demo = (self.state, self.started, self.has_save,
-                                 deepcopy(self._collect_save()), deepcopy(self.look))
+                                 deepcopy(self._collect_save()), deepcopy(self.look),
+                                 self._disk_extensions)
             self.demo = True
             self.reset()
             self.gold = 500
@@ -126,10 +127,11 @@ class ShowcaseMixin:
         self.open_showcase(False)
 
     def end_demo(self):
-        state, started, saved, data, look = self._before_demo
+        state, started, saved, data, look, extensions = self._before_demo
         self.look = look
         self.reset()
         self._apply_save(data)
+        self._disk_extensions = extensions
         self.state, self.started, self.has_save = state, started, saved
         self.demo = False
         self._before_demo = None

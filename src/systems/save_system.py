@@ -87,6 +87,9 @@ class SaveMixin:
         return savegame.save_settings(self._settings_dict())
 
     # ---------- game-state persistence ----------
+    def _on_reset_save_disk_extensions(self):
+        self._disk_extensions = {}
+
     def _collect_save(self, *, disk=False):
         w = self.world
         def kstr(k):
@@ -131,6 +134,13 @@ class SaveMixin:
         else:
             out.update(self._gather_hooks("_on_save_"))
         self._keep_unloaded_domain_keys(out)
+        if disk:
+            # Only the writer knows every key this build can serialize. Reduce
+            # the source snapshot to unrecognized fields after the first write
+            # attempt, then carry those through only on the same farm's disk.
+            self._disk_extensions = {key: value for key, value in self._disk_extensions.items()
+                                     if key not in out}
+            out.update(self._disk_extensions)
         return out
 
     def _keep_unloaded_domain_keys(self, out):
@@ -263,6 +273,8 @@ class SaveMixin:
         if respawn:
             self._spawn_area_entities()
         self._update_camera(self.world.area)
+        if disk:
+            self._disk_extensions = d.copy()
 
     def _report_failed_load_hooks(self, failed):
         """Keep a copy of the save, note why, and tell the player once."""
@@ -363,7 +375,7 @@ class SaveMixin:
         try:
             self.save_recovered = self.load_failed = False
             if create:
-                ok = self.new_game()
+                ok = self.new_game(require_empty=True)
             else:
                 ok = self._restore_farm(switched=source != slot)
                 if ok:
@@ -388,7 +400,7 @@ class SaveMixin:
             self.ui.log(f"{action}存档 {slot:02}。")
         return True
 
-    def _new_farm(self, looks):
+    def _new_farm(self, looks, *, require_empty=False):
         """Confirmed replacement: publish the new farm before discarding the old."""
         if self.demo or self.net_mode or getattr(self, "_net_client_session", False):
             self.save_error = "请先退出演示或联机模式。"
@@ -398,13 +410,16 @@ class SaveMixin:
             self.look = [dict(look) for look in looks]
             self.reset()
             data = self._collect_save(disk=True)
-            if not savegame.save_game(data, preserve_primary=self.save_recovered or self.load_failed):
+            if not savegame.save_game(data, require_empty=require_empty,
+                                      preserve_primary=self.save_recovered or self.load_failed):
                 raise OSError("new farm was not committed")
         except Exception:
-            savegame.log_error(traceback.format_exc())
+            if not require_empty:  # Do not write diagnostics into a competing farmer's slot.
+                savegame.log_error(traceback.format_exc())
             vars(self).clear()
             vars(self).update(previous)
-            self.save_error = "新建失败，原进度已保留。"
+            self.save_error = ("空存档已被占用或无法写入，原进度已保留。"
+                               if require_empty else "新建失败，原进度已保留。")
             return False
         self.has_save = True
         self.save_recovered = self.load_failed = False

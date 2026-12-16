@@ -52,7 +52,7 @@ def main():
             game.step(harness.DT)
             game.draw()
         assert read.call_count == len(savegame.SLOT_IDS)
-    assert all(r["card"]["status"] == "empty" for r in menu.layout()[:-1])
+    assert all(r["card"]["status"] == "empty" for r in menu.layout() if "card" in r)
     key(pg.K_RIGHT)
     assert menu.sel == 1
     pos = menu.layout()[1]["hit"].center

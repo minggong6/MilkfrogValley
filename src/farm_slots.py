@@ -8,6 +8,7 @@ from . import assets, savegame
 from .character_images import portrait
 from .player_profiles import model_key, display_name
 from .farm_hud import SEASONS
+from .farm_save_check import SaveCheck
 from .title_valley import can_use_slots, landscape, petals, sprig
 from .ui_kit import ellipsize
 from .wood import bevel, button, dim, font, panel, text, CREAM, INK, LEAF, RED
@@ -15,7 +16,8 @@ from .wood import bevel, button, dim, font, panel, text, CREAM, INK, LEAF, RED
 # Keep confirmation out of every card: double-clicking a card cannot accept.
 _CANCEL = pg.Rect(395, 553, 230, 54)
 _ACCEPT = pg.Rect(655, 553, 230, 54)
-_BACK = pg.Rect(525, 553, 230, 54)
+_BACK = pg.Rect(655, 553, 230, 54)
+_INSPECT = pg.Rect(395, 553, 230, 54)
 _COPY = pg.Rect(465, 481, 350, 49)
 _LOCKED = {"corrupt": "无法读取，原文件已保留。", "future": "请更新游戏后再读取这个存档。"}
 
@@ -27,11 +29,13 @@ def _row(action, label, rect, **extra):
 class FarmSlots:
     def __init__(self, menu):
         self.menu = menu
+        self.check = SaveCheck(self)
 
     def open(self, selected=None):
         if not can_use_slots(self.menu.g):
             return
         self.active = savegame.active_slot()
+        self.check.opened = False
         self.copying = False
         self.cards = [savegame.slot_info(n, prefer_backup=(
             n == self.active and self.menu.g.save_recovered)) for n in savegame.SLOT_IDS]
@@ -46,6 +50,8 @@ class FarmSlots:
                 and not self.menu.g.load_failed and can_use_slots(self.menu.g))
 
     def rows(self):
+        if self.check.opened and self.menu.page == "slot_confirm":
+            return self.check.rows()
         if self.menu.page == "slot_confirm":
             primary = "新建" if self.target["status"] == "empty" else "打开"
             if self.copying:
@@ -68,12 +74,15 @@ class FarmSlots:
                 label = "返回农场"
             rows.append(_row(f"slot_{n}", label, pg.Rect(162 + i * 326, 147, 304, 379),
                              card=card, can_copy=can_copy))
-        return rows + [_row("back", "返回    Esc", _BACK)]
+        return rows + [_row("inspect", "检查存档", _INSPECT), _row("back", "返回    Esc", _BACK)]
 
     def choose(self, row):
         menu = self.menu
         if row["action"] == "back" or not can_use_slots(menu.g):
             menu.page, menu.sel = "main", 0
+            return
+        if row["action"] == "inspect":
+            self.check.open()
             return
         info = row["card"]
         state = info["status"]
@@ -89,6 +98,9 @@ class FarmSlots:
             menu.page, menu.sel = "slot_confirm", 0
 
     def confirm(self, event):
+        if self.check.opened:
+            self.check.handle(event)
+            return
         menu = self.menu
         rows = self.rows()
         if event.type == pg.KEYDOWN:
@@ -170,7 +182,9 @@ class FarmSlots:
         petals(s, menu.motion_t)
         dim(s, 115)
         confirm = menu.page == "slot_confirm"
-        if confirm:
+        if confirm and self.check.opened:
+            box = self.check.draw(s)
+        elif confirm:
             box = panel(s, (356, 177, 568, 458))
             self._draw_confirmation(s)
         else:
@@ -187,7 +201,9 @@ class FarmSlots:
             else:
                 button(s, row["hit"], row["label"], sel, 20)
         note = "方向键选择    回车打开    Esc 返回"
-        if confirm:
+        if confirm and self.check.opened:
+            note = self.check.note()
+        elif confirm:
             note = "方向键选择    回车确定    Esc 取消"
         elif menu.notice_until > menu.t:
             note = menu.notice

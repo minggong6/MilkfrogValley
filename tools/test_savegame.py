@@ -92,6 +92,32 @@ class FarmSaveTests(unittest.TestCase):
         self.assertTrue(loaded.quick_load())
         self.assertTrue(loaded.save_recovered)
 
+    def test_nonfinite_extension_never_enters_a_saveable_session(self):
+        game = self.g
+        base = self.main.read_bytes()
+        expected = json.loads(base)["gold"]
+        for numeric in (b"NaN", b"Infinity", b"-Infinity", b"1e999"):
+            with self.subTest(numeric=numeric):
+                self.bak.write_bytes(base)
+                raw = base[:-1] + b', "add_on": [{"number": ' + numeric + b"}]}"
+                self.main.write_bytes(raw)
+                self.assertEqual(savegame.slot_info(1)["status"], "backup")
+                self.press(pg.K_F6)
+                self.assertTrue(game.save_recovered)
+                self.assertEqual(game.gold, expected)
+                self.assertEqual(self.corrupt.read_bytes(), raw)
+                self.press(pg.K_F5)
+                self.assertEqual(self.bak.read_bytes(), base)
+                self.assertTrue(game.has_save and not game.save_error)
+
+        future = b'{"save_schema":999,"add_on":{"number":NaN}}'
+        self.main.write_bytes(future)
+        self.assertEqual(savegame.slot_info(1)["status"], "future")
+        self.press(pg.K_F6)
+        self.assertTrue(game.load_failed)
+        self.assertFalse(game._save())
+        self.assertEqual(self.main.read_bytes(), future)
+
     def test_broken_idle_counter_cannot_crash_the_next_morning(self):
         g = self.g
         key = ("farm", 13, 14)

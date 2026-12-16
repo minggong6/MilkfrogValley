@@ -314,7 +314,7 @@ class Menu:
             self.slots.open()
             self._notice("这个存档已受保护，请选择其他空存档。")
             return
-        if self.g.new_game() is False:
+        if self.g.new_game(require_empty=status == "empty") is False:
             self._notice(getattr(self.g, "save_error", "") or "新建失败，原进度已保留。")
 
     def _load(self):

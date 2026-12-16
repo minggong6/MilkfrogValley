@@ -207,8 +207,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         if getattr(self, "audio", None):
             self.audio.play_area(self.world.current)
 
-    def new_game(self):
-        return self._new_farm(self.look)
+    def new_game(self, *, require_empty=False):
+        return self._new_farm(self.look, require_empty=require_empty)
 
     def open_profiles(self):
         from .profile_editor import ProfileEditor
