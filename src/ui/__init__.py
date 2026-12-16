@@ -3,7 +3,7 @@ import math
 import time
 import pygame
 from ..settings import (TILE, SCREEN_W, SCREEN_H, WHITE, GOLD, RED, GREEN, BLUE,
-                       UI_BG, UI_BORDER, MAX_ENERGY, MAX_HEALTH, P1_KEYS)
+                       UI_BG, UI_BORDER, MAX_ENERGY, MAX_HEALTH, P1_KEYS, P2_KEYS)
 from ..inventory import Inventory
 from .. import assets
 from .. import ui_kit as _kit
@@ -680,33 +680,37 @@ class UI:
             y -= 3
 
     # ---- shop ----
-    def draw_shop(self, surf, shop):
+    def draw_shop(self, surf, shop, buyer=0):
         """The shop as a parchment modal (the title menu's look): ribbon title,
         ink text, gold row cursor, prices in little wells."""
+        from .. import shop_layout as L
         from ..farmbook import keyname
-        from ..wood import font
+        from ..wood import button, font
         K = _kit
-        w, h = 540, 420
-        x = SCREEN_W // 2 - w // 2
-        y = SCREEN_H // 2 - h // 2
+        x, y, w, h = L.PANEL
         title = getattr(shop, "title", "杂货店")
         K.modal(surf, (x, y, w, h), title, font(26, True), dim_alpha=130)
+        keys = P2_KEYS if buyer == 1 else P1_KEYS
+        back = {pygame.K_COMMA: "逗号", pygame.K_PERIOD: "句号"}.get(
+            keys['prev'], keyname(keys['prev']))
+        action = keyname(keys['action'])
         if getattr(shop, "mode", "main") == "sell":
-            action = keyname(P1_KEYS["action"])
-            shop_hint = f"{action} 卖一件  ·  Shift+{action} 卖一组  ·  {keyname(P1_KEYS['prev'])} 返回"
+            shop_hint = f"{action} 卖一件  ·  Shift+{action} 卖一组  ·  {back} 返回"
         else:
-            shop_hint = (f"{keyname(P1_KEYS['up'])}/{keyname(P1_KEYS['down'])} 选择"
-                         f"  ·  {keyname(P1_KEYS['action'])} 确认"
-                         f"  ·  {keyname(P1_KEYS['prev'])} / Esc 关闭")
+            shop_hint = (f"{keyname(keys['up'])}/{keyname(keys['down'])} 选择"
+                         f"  ·  {action} 确认"
+                         f"  ·  {back} / Esc 关闭")
         # controls hint: centred footer under a rule (as Kitchen / Workbench / Quest Board)
         K.divider(surf, x + w // 2, y + h - 35, w // 2 - 60, heart=False)
-        K.blit_text(surf, font(13), shop_hint, K.INK_SOFT, (x + w // 2, y + h - 20))
+        footer = font(13)
+        K.blit_text(surf, footer, K.ellipsize(footer, shop_hint, w - 48), K.INK_SOFT,
+                    (x + w // 2, y + h - 20))
         # scroll the list so the highlighted row is always visible. The ▲ / ▼
         # hints get their own 12 px lanes above / below the rows.
-        VIS, PITCH, ROW_H = 10, 32, 28
+        VIS, PITCH, ROW_H = L.VISIBLE, L.PITCH, L.ROW_H
         total = len(shop.options)
         sel = shop.sel % max(1, total)
-        start, end = scroll_window(total, VIS, sel)
+        start, end, lines = L.rows(shop)
         list_top = y + 46
         list_h = VIS * PITCH - (PITCH - ROW_H)
         bx, bw = x + 20, w - 50                       # row bands; scrollbar right of them
@@ -715,11 +719,8 @@ class UI:
         pr_w = max([pr_f.size(f"{o[1]}g")[0] for o in shop.options if o[1] is not None]
                    or [0]) + 18
         now = time.perf_counter()
-        iy = list_top
-        for i in range(start, end):
+        for i, band in lines:
             label, price, kind = shop.options[i]
-            band = pygame.Rect(bx, iy, bw, ROW_H)
-            iy += PITCH
             if kind == "header":                     # section label: soft + centred
                 hw = hd_f.size(label)[0]
                 cy = band.centery
@@ -751,6 +752,34 @@ class UI:
                             track=K.WELL_LINE, thumb_col=K.WOOD)
         self.draw_scroll_arrows(surf, start, end, total, bx, list_top - 3, bw, list_h + 6,
                                 vertical=True, color=K.WOOD)
+        pointer = getattr(shop, "pointer", (-1, -1))
+        button(surf, L.CLOSE, "×", L.CLOSE.collidepoint(pointer), 16)
+        button(surf, L.BACK, "返回" if shop.mode == "sell" else "离开",
+               L.BACK.collidepoint(pointer), 15)
+        if total and shop.options[sel][2] not in ("hot", "header"):
+            kind = shop.options[sel][2]
+            label = ("查看物品" if kind == "sellmenu" else "卖一件" if kind.startswith("sellitem:")
+                     else "查看预计收入" if kind == "sell" else "离开" if kind == "leave" else "确认")
+            button(surf, L.CONFIRM, label, L.CONFIRM.collidepoint(pointer), 15)
+        quote = getattr(shop, "sale_quote", None)
+        if quote is not None:
+            K.modal(surf, L.SALE, "批量出货预览", font(23, True), dim_alpha=150)
+            qty = sum(line[2] for line in quote)
+            total_g = sum(line[2] * line[3] for line in quote)
+            for player in range(2):
+                stacks = sum(line[0] == player for line in quote)
+                n = sum(line[2] for line in quote if line[0] == player)
+                K.blit_text(surf, font(16), f"P{player+1}  ·  {stacks} 种 / {n:,} 件", K.INK,
+                            (L.SALE.x + 68, L.SALE.y + 58 + 26 * player), align="left")
+            summary = f"共 {qty:,} 件，预计 {total_g:,} 金币" if quote else "没有可出售的物品"
+            K.blit_text(surf, font(18, True), K.ellipsize(font(18, True), summary, 372),
+                        K.GOLD_TXT, (L.SALE.centerx, L.SALE.y+123))
+            K.blit_text(surf, font(14), "保留种子、料理、工具及纪念品", K.INK_SOFT,
+                        (L.SALE.centerx, L.SALE.y+151))
+            choice = shop.sale_choice
+            button(surf, L.SALE_CANCEL, "返回", not choice or L.SALE_CANCEL.collidepoint(pointer), 15)
+            if quote:
+                button(surf, L.SALE_CONFIRM, "确认出货", choice or L.SALE_CONFIRM.collidepoint(pointer), 15)
 
     # ---- dialogue ----
     def draw_dialogue(self, surf, text, *, still=False):

@@ -108,6 +108,18 @@ def unit_sell_value(player, item_id):
     return val
 
 
+def bulk_sale_quote(players):
+    """Ordered immutable quote: both farmers, eligible stacks, current prices."""
+    lines = []
+    for idx, player in enumerate(players):
+        for item, qty in player.inv.items.items():
+            if qty > 0 and bulk_sellable(item):
+                price = unit_sell_value(player, item)
+                if price > 0:
+                    lines.append((idx, item, qty, price))
+    return tuple(lines)
+
+
 class ShopMenu:
     def __init__(self):
         self.sel = 0
@@ -115,9 +127,15 @@ class ShopMenu:
         self.title = "杂货店"
         self.mode = "main"             # "main" | "sell" (per-item sell list)
         self._args = ("Spring", True, "General Store")   # last build() args (for Back)
+        self.pointer_press = None
+        self.pointer = (-1, -1)
+        self.sale_quote = None
+        self.sale_choice = False
 
     def build(self, season, allow_buy=True, title="General Store"):
         self.title = {"General Store": "杂货店", "Shipping Bin": "出货箱"}.get(title, title)
+        self.pointer_press = None
+        self.sale_quote = None
         self.mode = "main"
         self._args = (season, allow_buy, title)
         opts = []
@@ -152,6 +170,8 @@ class ShopMenu:
         """Per-item sell list for ``player`` (whoever opened the shop). Each row
         shows the held quantity and the UNIT price; rows vanish when sold out."""
         self.mode = "sell"
+        self.pointer_press = None
+        self.sale_quote = None
         self.title = f"出售物品 · {player.name}"
         sel = self.sel if keep_sel else 0
         opts = []
@@ -209,23 +229,120 @@ class ShopMixin:
             self.state = "play"
             return
         command = shop_key_command(key)
+        if self.shop.sale_quote is not None:
+            if key == pygame.K_ESCAPE or command == "prev":
+                self.shop.sale_quote = None
+            elif key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d, pygame.K_TAB) or command in ("up", "down"):
+                self.shop.sale_choice = not self.shop.sale_choice
+            elif command == "action":
+                self._choose_bulk_sale(self.shop.sale_choice)
+            return
         if command in ("up", "down"):
-            step = -1 if command == "up" else 1
-            self.shop.sel = (self.shop.sel + step) % len(self.shop.options)
-            self.shop.skip_labels(step)
-            self.audio.play("ui_move")
+            self._shop_move(-1 if command == "up" else 1)
         elif command == "action":
-            if self.shop.options[self.shop.sel][2] not in _NOSELECT:
-                if getattr(self, "net_mode", None) == "client":
-                    self._client_shop_confirm()
-                else:
-                    self.do_shop_select()
+            self._shop_confirm()
         elif command == "prev":
-            if self.shop.mode == "sell":
-                self.shop.back()
+            self._shop_back()
+
+    def _shop_move(self, step):
+        self.shop.sel = (self.shop.sel + step) % len(self.shop.options)
+        self.shop.skip_labels(step)
+        self.audio.play("ui_move")
+
+    def _shop_confirm(self):
+        if self.shop.options[self.shop.sel][2] not in _NOSELECT:
+            if self.shop.options[self.shop.sel][2] == "sell":
+                self.shop.sale_quote = bulk_sale_quote(self.players)
+                self.shop.sale_choice = False
+                self.audio.play("ui_select")
+            elif getattr(self, "net_mode", None) == "client":
+                self._client_shop_confirm()
+            else:
+                self.do_shop_select()
+
+    def _choose_bulk_sale(self, confirmed):
+        shop = self.shop
+        if not confirmed:
+            shop.sale_quote = None
+            return
+        current = bulk_sale_quote(self.players)
+        if current != shop.sale_quote:
+            shop.sale_quote = current
+            shop.sale_choice = False
+            self.ui.log("库存或价格有变化，请重新确认。")
+            return
+        shop.sale_quote = None
+        if not current:
+            self.ui.log("没有可出售的物品。")
+        elif getattr(self, "net_mode", None) == "client":
+            self._client_shop_confirm()
+        else:
+            self.sell_all()
+
+    def _shop_back(self):
+        if self.shop.mode == "sell":
+            self.shop.back()
+        else:
+            self.state = "play"
+        self.audio.play("ui_move")
+
+    def _state_event_shop(self, event):
+        """A row click selects; only the deliberate confirm button trades."""
+        from .. import shop_layout as layout
+
+        if not getattr(self, "shop", None) or not self.shop.options:
+            self.state = "play"
+            return
+        shop = self.shop
+        if hasattr(event, "pos"):
+            shop.pointer = event.pos
+        if event.type == pygame.KEYDOWN:
+            shop.pointer_press = None
+            if shop.sale_quote is not None:
+                self.shop_input(event.key)
+            else:
+                self.on_keydown(event.key)
+        elif event.type == pygame.WINDOWFOCUSLOST:
+            shop.pointer_press = None
+        elif event.type == pygame.MOUSEWHEEL:
+            shop.pointer_press = None
+            if shop.sale_quote is None and layout.PANEL.collidepoint(shop.pointer) and event.y:
+                for _ in range(min(3, abs(event.y))):
+                    self._shop_move(-1 if event.y > 0 else 1)
+        elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and event.button == 1:
+            pos = event.pos
+            kind = shop.options[shop.sel][2]
+            if shop.sale_quote is not None:
+                target = ("sale", False) if layout.SALE_CANCEL.collidepoint(pos) else (
+                    ("sale", True, shop.sale_quote) if layout.SALE_CONFIRM.collidepoint(pos) else None)
+            elif layout.CLOSE.collidepoint(pos):
+                target = ("close",)
+            elif layout.CONFIRM.collidepoint(pos) and kind not in _NOSELECT:
+                target = ("confirm", shop.mode, shop.sel, shop.options[shop.sel])
+            elif layout.BACK.collidepoint(pos):
+                target = ("back",)
+            else:
+                _, _, lines = layout.rows(shop)
+                idx = next((i for i, rect in lines if rect.collidepoint(pos)
+                            and shop.options[i][2] not in _NOSELECT), None)
+                target = ("row", idx) if idx is not None else None
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                shop.pointer_press = target
+                return
+            pressed, shop.pointer_press = shop.pointer_press, None
+            if not target or target != pressed:
+                return
+            if target[0] == "sale":
+                self._choose_bulk_sale(target[1])
+            elif target[0] == "row":
+                shop.sel = target[1]
+                self.audio.play("ui_move")
+            elif target[0] == "confirm":
+                self._shop_confirm()
+            elif target[0] == "back":
+                self._shop_back()
             else:
                 self.state = "play"
-            self.audio.play("ui_move")
     def do_shop_select(self):
         label, price, kind = self.shop.options[self.shop.sel]
         if kind == "sellmenu":                       # open the per-item sell list

@@ -71,5 +71,96 @@ def run(g, check, H):
             key(pg.K_ESCAPE)
             assert g.state == "play"
 
+    def footer_matches_buyer():
+        from src import ui_kit
+        from src.settings import P2_KEYS
+
+        shop = ShopMenu()
+        shop.build("Spring", False, "Shipping Bin")
+        with patch.dict(P2_KEYS, {"action": pg.K_k, "prev": pg.K_COMMA}), \
+                patch.object(ui_kit, "blit_text", wraps=ui_kit.blit_text) as draw:
+            g.ui.draw_shop(g.screen, shop, 1)
+            labels = [c.args[2] for c in draw.call_args_list]
+            assert any("K 确认" in label and "逗号" in label for label in labels)
+            assert not any("空格 确认" in label for label in labels)
+            draw.reset_mock()
+            shop.build_sell(g.players[1])
+            g.ui.draw_shop(g.screen, shop, 1)
+            labels = [c.args[2] for c in draw.call_args_list]
+            assert any("Shift+K 卖一组" in label for label in labels)
+
+    def pointer_safe_sale():
+        from src import shop_layout as layout
+        p = g.players[0]
+        shop = ShopMenu()
+        shop.build("Spring", False, "Shipping Bin")
+
+        def event(kind, pos):
+            pg.event.post(pg.event.Event(kind, button=1, pos=pos))
+            g.handle_events()
+
+        def click(pos):
+            event(pg.MOUSEBUTTONDOWN, pos)
+            event(pg.MOUSEBUTTONUP, pos)
+
+        with patch.object(g, "state", "shop"), patch.object(g, "shop", shop), \
+                patch.object(g, "net_mode", None), patch.object(g, "shop_buyer", 0), \
+                patch.object(g, "gold", 200), patch.object(p, "inv", Inventory()), \
+                patch.object(g, "emit"), patch.object(g.ui, "messages", []):
+            p.inv.add("stone", 3)
+            _, _, rows = layout.rows(shop)
+            pos = next(rect.center for i, rect in rows if shop.options[i][2] == "sellmenu")
+            click(pos)
+            assert shop.mode == "main"
+            click(layout.CONFIRM.center)
+            assert shop.mode == "sell"
+            _, _, rows = layout.rows(shop)
+            pos = next(rect.center for i, rect in rows if shop.options[i][2] == "sellitem:stone")
+            click(pos)
+            event(pg.MOUSEBUTTONDOWN, layout.CONFIRM.center)
+            event(pg.MOUSEBUTTONUP, pos)
+            assert p.inv.count("stone") == 3 and g.gold == 200
+            click(layout.CONFIRM.center)
+            assert p.inv.count("stone") == 2 and g.gold > 200
+            g.ui.draw_shop(g.screen, shop, 0)
+            H.shot(g, "shop_pointer")
+            click(layout.BACK.center)
+            assert shop.mode == "main" and shop.options[shop.sel][2] == "sellmenu"
+            click(layout.CLOSE.center)
+            assert g.state == "play"
+
+    def bulk_preview():
+        p, q = g.players
+        shop = ShopMenu()
+        shop.build("Spring", False, "Shipping Bin")
+        shop.sel = next(i for i, row in enumerate(shop.options) if row[2] == "sell")
+        with patch.object(g, "state", "shop"), patch.object(g, "shop", shop), \
+                patch.object(g, "net_mode", None), patch.object(g, "gold", 200), \
+                patch.object(p, "inv", Inventory()), patch.object(q, "inv", Inventory()), \
+                patch.object(g, "emit"), patch.object(g.ui, "messages", []):
+            p.inv.add("stone", 3)
+            p.inv.add("fried_egg", 1)
+            q.inv.add("wood", 2)
+            g.shop_input(pg.K_RETURN)
+            assert shop.sale_quote and not shop.sale_choice and g.gold == 200
+            g.ui.draw_shop(g.screen, shop, 0)
+            H.shot(g, "bulk_sale_preview")
+            g.shop_input(pg.K_RETURN)
+            assert shop.sale_quote is None and p.inv.count("stone") == 3
+            g.shop_input(pg.K_RETURN)
+            g.shop_input(pg.K_RIGHT)
+            p.inv.add("stone", 1)
+            g.shop_input(pg.K_RETURN)
+            assert shop.sale_quote and not shop.sale_choice and g.gold == 200
+            g.shop_input(pg.K_RIGHT)
+            award = sum(row[2] * row[3] for row in shop.sale_quote)
+            g.shop_input(pg.K_RETURN)
+            assert shop.sale_quote is None and g.gold == 200 + award
+            assert p.inv.count("stone") == q.inv.count("wood") == 0
+            assert p.inv.count("fried_egg") == 1
+
     check("keyboard overlay: IME only activates for a focused text field", text_focus)
     check("shipping bin: P1/P2 arrows, return, rebind and no auto-sell", shipping_bin)
+    check("shipping bin: footer follows the opening farmer's live bindings", footer_matches_buyer)
+    check("shipping bin: mouse selection and release require deliberate confirmation", pointer_safe_sale)
+    check("shipping bin: bulk sale previews both players, cancels and rechecks the quote", bulk_preview)

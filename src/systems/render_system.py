@@ -168,7 +168,7 @@ class RenderMixin:
         self._run_hooks("_draw_hud_")                       # domain HUD widgets
 
         if self.state == "shop":
-            self.ui.draw_shop(self.screen, self.shop)
+            self.ui.draw_shop(self.screen, self.shop, getattr(self, "shop_buyer", 0))
         elif self.state == "dialogue":
             self.ui.draw_dialogue(self.screen, self.dialogue_text, still=getattr(self, "reduce_motion", False))
         elif self.state == "craft":
