@@ -575,3 +575,58 @@ Select-String -Path src\systems\*.py -Pattern '"crop_planted"|"harvest"|"item_so
 | 改配置生效 | `goods.json` 的 sardine 改 99 → `price_of("sardine") == 99`；`machine_keg` 改 7777 → 机器价 7777；还原后复原 |
 | 配置写错 | 注入 8 处错误（字符串数字、小数、`"false"`、未知作物、未知鱼、未知机器）→ 8 条 stderr 警告，0 处生效，注册表原值不动 |
 | 新回归锁 | `shipped config only tunes independent prices`（20 作物 / 30 of 30 loot 字面量 id / 0 派生钉死）、`config typos warn on stderr and change nothing`、`FLAT_SELL agrees with loot.MATERIALS` |
+
+---
+
+## 附录 D — 合并 main（成员 5 的内容与 UI 分支）
+
+### D.1 合入的东西
+
+`main` 领先我的分支 15 个提交，顶端 `0b8e7dd 完善奶娃谷物语成员 5：游戏 UI、双人交互与存档 (#1)`。与农业/经济直接相关的四项：
+
+| 新增 | 内容 |
+| --- | --- |
+| `data/crops.json` | 5 个谷地作物（carrot / tomato / strawberry / sunflower / naiwa_fruit），带中文 label；**无 `regrow` 字段** |
+| `data/items.json` | `naishi`（奶屎，1）、`weed`（神秘杂草，1）、`loofah_soup`（丝瓜汤，15） |
+| `src/core/content.py` | `read()` 把三张表读成 `CROP_DATA` / `ITEMS` / `QUESTS` |
+| `actions_system.py` / `shop_system.py` | 谷地全年可种、湿土播种即浇水、`valley_tilled` 事件；商店改用 `ITEMS` 现搭一份 `SELL` |
+
+### D.2 三处冲突与解法
+
+原则：**不动他们新增的行为，把我的规则层折过去。**
+
+| 文件 | 冲突形态 | 解法 |
+| --- | --- | --- |
+| `crops.py` | 他们用循环把 `CROP_DATA` 覆盖进 `CROPS`；我在字面量后调 `apply_crops` | 两段都留，顺序定为"内容表在前、平衡表在后"，并写注释说明一个数字只有一个归属 |
+| `actions_system.py` 播种块 | 他们改成内联建 `Crop` + 湿土标记；我改成调 `farming.plant` | 回到 `plant(...)`，新增 `soaked=` 参数承接"湿土即刻浇水"，事件与音效全保留 |
+| `actions_system.py` 锄地块 | 他们发 `valley_tilled`；我调 `farming.till` | `till` 返回列表后逐格 `emit("valley_tilled", p=p)` |
+| `shop_system.py` | 他们新建 `SELL = {**ITEMS...}`；我保留 `economy` 别名 | 保留别名（下游 4 个模块依赖它），价格改由 `economy` 从 `ITEMS` 并入 `FLAT_SELL` |
+
+### D.3 两处 farm 侧适配
+
+- `can_plant` 认识 `crops.VALLEY`：这 5 个 id 跳过季节检查。"全年可种"从调用方的 `or` 条件变成规则层的一条分支。
+- `plant(..., soaked=False)`：成功种下且地块湿时调 `_soak`，把原本重复的两行（`crop.watered = True` + `world.watered.add`）收进同一个入口。
+
+### D.4 数值归属：谁的表里有这个 id，谁说了算
+
+一度把 `tomato` / `strawberry` 从 `data/crops.json` 抄进 `config/crops.json` 并沿用旧的 `regrow=4`，实测草莓日均 20.2、ROI 1883%，明显破坏平衡。判断：成员 5 的 `regrow=0` 不是漏字段，而是"低种价 + 短周期 + 一次性"的分层设计（配套把 grow 从 8 缩到 4、种价从 150 降到 30）。**因此把这两项从我的配置里删除**，5 个谷地作物完全交给 `data/crops.json`，`config/crops.json` 只管其余 18 项。
+
+最终 23 种作物、日均 3.8（parsnip）到 20.7（ice_berry）；春季商店种子顺序 parsnip / potato / cauliflower / green_bean / carrot / sunflower / naiwa_fruit。
+
+### D.5 三处测试修正
+
+都是我的测试，都是既有隐患被新数据触发：
+
+| check | 症状 | 修法 |
+| --- | --- | --- |
+| `empty_and_unsellable_sell_nothing` | 没隔离 `HOT`；作物从 20 变 23 后当日热销品变成 parsnip，期望 70 实得 104 | try/finally 里置 `HOT["item"]=None` 再断言 |
+| `flat_sell_agrees_with_loot` | 假设 `FLAT_SELL` 每个 id 都在 `loot.MATERIALS`，新道具会 KeyError | 分两类：来自 `data/items.json` 的必须与文件一致且不在 `loot`；其余必须与 `loot` 一致 |
+| `stand_ins_without_skills` | `got = int(want*MULT)` 之后仍断言 `got == want`，逻辑写反，只是此前未触发 | 热销时先把 `want` 乘上倍率再比较 |
+
+### D.6 合并后验证
+
+| 项目 | 结果 |
+| --- | --- |
+| 全量 smoke test | **483 passed, 0 failed**（此前 470/1 的 `piano: pedal voices` 由 main 的 `9869f16` 隔离修复） |
+| 配置自检 | `no overrides` + `OK: every id resolved`，退出码 0 |
+| 提交 | `8d5ffdd`（merge）、`f5fe5c0`（把番茄/草莓让给 data 表） |
