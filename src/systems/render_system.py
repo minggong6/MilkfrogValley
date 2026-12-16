@@ -74,6 +74,10 @@ class RenderMixin:
 
     # ---------- draw ----------
     def draw(self):
+        if self.menu.exit_prompt is not None:
+            self.menu.exit_prompt.draw(self.screen)
+            pygame.display.flip()
+            return
         if self.meme.active:
             self.meme.draw(self.screen)
             pygame.display.flip()

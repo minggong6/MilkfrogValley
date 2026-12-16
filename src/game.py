@@ -111,6 +111,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self.fullscreen = pygame.display.is_fullscreen()
         self.clock = pygame.time.Clock()
         self.running = True
+        self._exit_handled = False
         self.movement = MovementInput()
         self._text_input_enabled = None
         self.started = False
@@ -445,14 +446,25 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             dt = self.clock.tick(FPS) / 1000.0
             dt = min(dt, 0.05)
             self.handle_events()
+            if not self.running:
+                break
             self.step(dt)
             self.draw()
         self.net_stop()
-        self._save()
+        if not self._exit_handled:
+            self._save()
         pygame.quit()
 
     def step(self, dt):
         """One frame of simulation (everything but input events and drawing)."""
+        if self.menu.exit_prompt is not None:
+            if self.net_mode == "client":
+                self._net_client_step(dt)
+            elif self.net_mode == "host" and self.net:
+                self._net_host_ingest()
+                self._net_host_overlay_step(dt)
+                self._net_host_broadcast(dt)
+            return
         if self.meme.active:
             self.meme.update(dt)
             self.finish_clip()
@@ -495,7 +507,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         # IME captures navigation/confirmation keys when text input is active.
         # Enable it only for editable fields, not keyboard-driven game panels.
         state = self.state
-        if state == "profiles":
+        if getattr(getattr(self, "menu", None), "exit_prompt", None) is not None:
+            enabled = False
+        elif state == "profiles":
             enabled = getattr(getattr(self, "profiles", None), "focus", None) is not None
         elif state == "create":
             enabled = getattr(self.creator, "focus", None) is not None
@@ -526,7 +540,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self._set_text_input()
         from .systems.net_system import CLIENT_KEYS
         for e in pygame.event.get():
-            active = self.state == "play" and not self.meme.active
+            if not self.running:
+                break
+            active = self.state == "play" and not self.meme.active and self.menu.exit_prompt is None
             if not active:
                 self.movement.held.clear()
             bindings = (CLIENT_KEYS,) if self.net_mode == "client" else (P1_KEYS, P2_KEYS)
@@ -534,7 +550,9 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             if self.menu.block_repeat(e):
                 continue
             if e.type == pygame.QUIT:
-                self.running = False
+                self.menu.request_exit()
+            elif self.menu.exit_prompt is not None:
+                self.menu.exit_prompt.handle_event(e)
             elif (e.type == pygame.KEYDOWN and e.key == pygame.K_F11
                   and not (self.state == "menu" and self.menu.binding)):
                 self.toggle_fullscreen()
@@ -573,7 +591,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                         self._client_capture_key(e.key)   # relay action/cycle to host
                 else:
                     self.on_keydown(e.key)
-        if self.state != "play" or self.meme.active:
+        if self.state != "play" or self.meme.active or self.menu.exit_prompt is not None:
             self.movement.held.clear()
         self._set_text_input()
 

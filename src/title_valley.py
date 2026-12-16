@@ -163,6 +163,9 @@ def title_rows(menu):
                  ("settings", "设置"), ("quit", "退出"))
     for idx, (action, label) in enumerate(shortcuts):
         add(action, label, 291 + 141 * idx, 584, 134, 58)
+    if not g.net_mode:
+        add("theatre", "F8   放映室", *THEATRE)
+        add("preview", "F9   演示场", *PREVIEW)
     if can_use_slots(g):
         label = f"切换存档  {savegame.active_slot():02}" if _has_progress(g) else "选择存档"
         add("slots", label, 33, 24, 174, 47)
@@ -226,9 +229,10 @@ def draw_title(menu, s):
         action = row["action"]
         r = row["hit"].move(0, -round(4 * menu.focus.get(action, 0)))
         active = menu.sel == i
-        if action in ("fullscreen", "slots", "profiles"):
+        if action in ("fullscreen", "slots", "profiles", "theatre", "preview"):
             panel(s, r, "active" if active else "green")
-            text(s, row["label"], r.center, 18, INK if active else CREAM, "center", True)
+            size = 21 if action in ("theatre", "preview") else 18
+            text(s, row["label"], r.center, size, INK if active else CREAM, "center", True)
         elif action not in icons:
             button(s, r, row["label"], active, 31 if not i else 21)
         else:
@@ -236,10 +240,6 @@ def draw_title(menu, s):
             s.blit(pg.transform.scale(assets.item_icon(icons[action]), (34, 34)), (r.x + 17, r.y + 11))
             text(s, row["label"], (r.x + 84, r.centery), 19 if len(row["label"]) > 2 else 21,
                  INK, "center", True)
-    if not g.net_mode:
-        for rect, label in ((THEATRE, "F8   放映室"), (PREVIEW, "F9   演示场")):
-            panel(s, rect, "green")
-            text(s, label, rect.center, 21, CREAM, "center", True)
 
     for side, expiry in enumerate(menu.greet):
         if expiry > menu.t:
@@ -288,8 +288,9 @@ def draw_confirm(menu, s):
     note = "当前未保存的更改将丢失。" if loading else "想保留原农场？取消后在左上角选择空存档。"
     text(s, action, (640, 372), 25, INK, "center", True)
     text(s, note, (640, 421), 18, INK, "center")
-    button(s, CANCEL, "取消    Esc", True, 19)
-    button(s, CONFIRM, "读取    Y" if loading else "新建    Y", False, 19)
+    for i, row in enumerate(menu.layout()):
+        button(s, row["hit"], row["label"], menu.sel == i, 19)
+    text(s, "左右键选择   ·   回车确认", (640, 552), 16, LEAF, "center")
 
 
 def _switch(s, rect, enabled):
@@ -332,9 +333,12 @@ def _binding_row(s, menu, row, selected):
         bevel(s, (hit.left, r.y+3, 5, r.h-6), accent, 2)
     text(s, row["label"], (hit.left+14, r.centery), 17, INK, "midleft", selected)
     if value != row["default"]:
-        badge = pg.Rect(r.x - 58, r.centery - 11, 46, 22)
-        bevel(s, badge, LEAF)
-        text(s, "已改", badge.center, 14, CREAM, "center", True)
+        reset_hit = row["restore"]
+        hovered = not waiting and menu.pointer is not None and reset_hit.collidepoint(menu.pointer)
+        badge = reset_hit.inflate(-6, -9)
+        bevel(s, badge.move(0, 2), "#71482b")
+        bevel(s, badge, "#55734b" if hovered else LEAF)
+        text(s, "还原", badge.center, 14, CREAM, "center", True)
     panel(s, r, "green" if waiting else "active" if selected else "paper")
     label = "请按键" if waiting else keyname(value)
     size = 20 if label in ("↑", "↓", "←", "→") else 16
@@ -406,6 +410,9 @@ def draw_options(menu,s,box):
     note="方向键选择和调整     回车确认     Esc 返回"
     if menu.page == "controls":
         note = "上下选动作     左右换玩家     回车改键     Esc 返回"
+        row = menu.layout()[menu.sel]
+        if row["kind"] == "rebind" and row["kd"][row["act"]] != row["default"]:
+            note = f"退格还原本项为 {keyname(row['default'])}   ·   回车重设   ·   Esc 返回"
         if menu.bind_msg_t > 0:
             note = menu.bind_msg
     if menu.settings_error and menu.page in ("settings", "controls"):

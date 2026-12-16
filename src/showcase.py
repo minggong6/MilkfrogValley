@@ -158,8 +158,12 @@ class ShowcaseMixin:
         if self.state not in ("play", "menu"):
             return False
         if key == pg.K_F9:
+            if self.state == "menu":
+                self.menu._return_to("main", "preview")
             self.begin_demo()
         elif key == pg.K_F8:
+            if self.state == "menu":
+                self.menu._return_to("main", "theatre")
             self.open_showcase(True)
         elif key == pg.K_TAB:
             self.swap_players()
@@ -258,7 +262,7 @@ class ShowcaseMixin:
             self.state = self.show_origin
         elif key == pg.K_F9 and not self.demo:
             self.state = self.show_origin
-            self.begin_demo()
+            self.local_shortcut(key)
         elif key == pg.K_TAB and self.demo:
             self.movies = not self.movies
             self.cinema_index = 0
