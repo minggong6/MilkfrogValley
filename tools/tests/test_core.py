@@ -172,7 +172,15 @@ def run(g, check, H):
             t = next(iter(area.trees))
             assert select(p1, "tool", "axe")
             n0 = sum(g.stats_today["n"]["trees"])
+            wood = p1.inv.count("wood")
+            for hits in (1, 2):
+                g.use_tool(0, t)
+                assert t in area.trees and area.is_solid(*t)
+                assert area.tree_hits[t] == hits and p1.inv.count("wood") == wood
+                assert sum(g.stats_today["n"]["trees"]) == n0
             g.use_tool(0, t)
+            assert t not in area.trees and t not in area.tree_hits
+            assert p1.inv.count("wood") > wood
             assert sum(g.stats_today["n"]["trees"]) == n0 + 1
         g.world.regen_mine(max(1, g.world.mine_level))
         g.warp(AREA_MINE, sp.get(AREA_MINE, (5, 3)))

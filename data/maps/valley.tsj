@@ -1,0 +1,362 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "tiledversion": "1.12.2",
+  "margin": 0,
+  "spacing": 0,
+  "name": "Valley",
+  "image": "valley.png",
+  "imagewidth": 384,
+  "imageheight": 192,
+  "tilewidth": 48,
+  "tileheight": 48,
+  "tilecount": 29,
+  "columns": 8,
+  "tiles": [
+    {
+      "id": 0,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": "."
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": ","
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": "P"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": "o"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": "W"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": "k"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": "K"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "properties": [
+        {
+          "name": "terrain",
+          "type": "string",
+          "value": "d"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "tree"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "bin"
+        },
+        {
+          "name": "anchor",
+          "type": "string",
+          "value": "shop"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "boulder"
+        },
+        {
+          "name": "solidWidth",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "dock"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "flowerbed"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "fruit_tree"
+        },
+        {
+          "name": "solidWidth",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "lamp_post"
+        },
+        {
+          "name": "solidWidth",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "lily_flower"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "lily_pad"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "mist_gate"
+        },
+        {
+          "name": "solidWidth",
+          "type": "int",
+          "value": 1
+        },
+        {
+          "name": "anchor",
+          "type": "string",
+          "value": "mist_gate"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "picnic_bench"
+        },
+        {
+          "name": "solidWidth",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "picnic_blanket"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "reeds"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "restoration_board"
+        },
+        {
+          "name": "solidWidth",
+          "type": "int",
+          "value": 1
+        },
+        {
+          "name": "anchor",
+          "type": "string",
+          "value": "restoration_board"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "scarecrow"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "stall"
+        },
+        {
+          "name": "anchor",
+          "type": "string",
+          "value": "shop"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "stump"
+        },
+        {
+          "name": "solidWidth",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "temple_gate"
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "wildflowers"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "wildflowers2"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "properties": [
+        {
+          "name": "kind",
+          "type": "string",
+          "value": "windmill"
+        }
+      ]
+    }
+  ]
+}

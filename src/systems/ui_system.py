@@ -278,7 +278,7 @@ class UIMixin:
     def _ui_draw_toasts(self):
         y = _TOAST_Y0
         prev_bottom = -999
-        reserved = self.hud_reserved()
+        reserved = sorted(self.hud_reserved(), key=lambda rect: rect.top)
         self._toast_rects_last = []
         for t in self.toasts[:3]:
             while len(t) < 8:
@@ -295,21 +295,17 @@ class UIMixin:
             out = 1.0 - ttl / _TOAST_OUT if ttl < _TOAST_OUT else 0.0
             x = SCREEN_W - w - 12 + int(slide * (w + 24))      # leaves by fading in place
             a = int(255 * max(0.0, min(1.0, (1.0 - slide) * (1.0 - out))))
-            # cards below one that leaves glide up instead of jumping
-            ty = t[7] if t[7] is not None else y
-            ty += (y - ty) * 0.25
-            if abs(ty - y) < 0.5:
-                ty = y
-            # never over the card above it (while the stack re-shuffles), nor
-            # over a reserved HUD element (e.g. the boss plate): step below it
-            ty = max(ty, prev_bottom + 8)
-            slot = pygame.Rect(SCREEN_W - w - 12, int(ty), w, h)
-            for _ in range(4):
-                hit = next((r for r in reserved if slot.colliderect(r)), None)
-                if hit is None:
-                    break
-                slot.top = hit.bottom + 8
-            ty = max(ty, slot.top)
+            # Resolve the destination before easing. Otherwise the clock pushes
+            # the card down every time it drifts back toward the nominal top.
+            slot = pygame.Rect(SCREEN_W - w - 12, max(y, prev_bottom + 8), w, h)
+            for rect in reserved:
+                if slot.colliderect(rect):
+                    slot.top = rect.bottom + 8
+            ty = slot.top
+            if t[7] is not None and t[7] > ty + 0.5:
+                candidate = ty + (t[7] - ty) * 0.75
+                if slot.move(0, int(candidate) - ty).collidelist(reserved) == -1:
+                    ty = candidate
             t[7] = ty
             ty = int(ty)
             prev_bottom = ty + h
@@ -832,7 +828,7 @@ class UIMixin:
                 self._keycap(surf,col+115,cy-10,key_label(keys[act]))
         text(surf,"两人共用",(x,y+311),20,LEAF,"midleft",True)
         shared=[("农场手册",pygame.K_h),("双人背包",pygame.K_i),
-                ("斗舞",pygame.K_g),("布置场景",BUILD_KEY),("按住看地图",pygame.K_m),
+                ("斗舞",pygame.K_g),("布置场景",BUILD_KEY),("全谷地图",pygame.K_m),
                 ("日志",JOURNAL_KEY),("暂停",pygame.K_ESCAPE),("全屏",pygame.K_F11)]
         for j,(desc,k) in enumerate(shared):
             col=x+(j%2)*258
@@ -843,7 +839,7 @@ class UIMixin:
         text(surf,"奶娃的摸鱼指南",(left,y+16),22,INK,"midleft",True)
         tips=[("hoe","先锄地，后播种","面向空地，依次选锄头、种子和水壶。"),
               ("watering_can","作物也要喝水","每天浇一次，下雨就休假。过夜后作物生长。"),
-              ("carrot","胡萝卜两天就熟","面向成熟作物按使用键，去小麦商店卖掉。"),
+              ("carrot","胡萝卜两天就熟","面向成熟作物按使用键，去蛙谷商店卖掉。"),
               ("wood","出门靠朋友","两人靠近可恢复体力，手持物品能给对方送礼。"),
               ("naiwa_fruit","整活也得讲默契","试试两人一起做表情，累了就回农场睡觉。")]
         for j,(name,head,body) in enumerate(tips):

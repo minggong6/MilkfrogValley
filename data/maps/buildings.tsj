@@ -1,0 +1,135 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "tiledversion": "1.12.2",
+  "margin": 0,
+  "spacing": 0,
+  "name": "Buildings",
+  "tilewidth": 336,
+  "tileheight": 240,
+  "tilecount": 5,
+  "columns": 0,
+  "objectalignment": "bottomleft",
+  "grid": {
+    "orientation": "orthogonal",
+    "width": 1,
+    "height": 1
+  },
+  "tiles": [
+    {
+      "id": 0,
+      "image": "home.png",
+      "imagewidth": 240,
+      "imageheight": 192,
+      "properties": [
+        {
+          "name": "wall",
+          "type": "string",
+          "value": "#b49a84"
+        },
+        {
+          "name": "roof",
+          "type": "string",
+          "value": "#96463c"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "value": "Home"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "image": "coop.png",
+      "imagewidth": 240,
+      "imageheight": 192,
+      "properties": [
+        {
+          "name": "wall",
+          "type": "string",
+          "value": "#c8a884"
+        },
+        {
+          "name": "roof",
+          "type": "string",
+          "value": "#966046"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "value": "Coop"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "image": "shop.png",
+      "imagewidth": 336,
+      "imageheight": 192,
+      "properties": [
+        {
+          "name": "wall",
+          "type": "string",
+          "value": "#786e96"
+        },
+        {
+          "name": "roof",
+          "type": "string",
+          "value": "#5a5082"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "value": "Shop"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "image": "quests.png",
+      "imagewidth": 240,
+      "imageheight": 192,
+      "properties": [
+        {
+          "name": "wall",
+          "type": "string",
+          "value": "#96826e"
+        },
+        {
+          "name": "roof",
+          "type": "string",
+          "value": "#785a46"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "value": "Quests"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "image": "temple.png",
+      "imagewidth": 240,
+      "imageheight": 240,
+      "properties": [
+        {
+          "name": "wall",
+          "type": "string",
+          "value": "#b8483c"
+        },
+        {
+          "name": "roof",
+          "type": "string",
+          "value": "#d69640"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "value": "Temple"
+        }
+      ]
+    }
+  ]
+}

@@ -140,6 +140,10 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), flags)
         except Exception:
             self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+        # SDL enables text input by default on desktop. A new window may
+        # have a new IME context, including after toggling fullscreen.
+        pygame.key.stop_text_input()
+        self._text_input = False
 
     def toggle_fullscreen(self):
         self.fullscreen = not self.fullscreen
@@ -200,6 +204,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.world = World()
         self.time = TimeSystem()
         self.cam = Camera()
+        self.leash_hint = 0.0
         self.ui = UI()
         self.gold = 200
         self.slept_in_bed = False
@@ -229,6 +234,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self.cook = None           # active CookingMenu (state == "cook")
         self.storage = None        # active StorageMenu (state == "storage")
         self.inv_screen = None     # lazy InventoryScreen (state == "inventory")
+        self.atlas = None
         self.weather = weather.pick(self.time.season)
         self.tilled_idle = {}      # (area,gx,gy) -> mornings a tilled tile sat empty
                                    #   (farm_system._revert_idle_tilled reverts to grass)
@@ -317,9 +323,11 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         """Home is fixed & centred in the clear zone; other areas follow the players.
         ``focus`` pins the camera to one player (a partner's own area)."""
         if area.name == AREA_HOME:
+            self.cam.area = area
             self.cam.x = -((SCREEN_W - area.w * TILE) // 2)
             self.cam.y = self.HOME_CAM_Y
         elif area.name == AREA_COOP:
+            self.cam.area = area
             # small barn room: centre it on screen, just below the HUD
             self.cam.x = -((SCREEN_W - area.w * TILE) // 2)
             self.cam.y = -((SCREEN_H - area.h * TILE) // 2)
@@ -345,6 +353,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     self._view_arrived()           # (at rest warp_player already did)
             return
         self.p_area = [target, target]
+        self.leash_hint = 0.0
         if getattr(self, "audio", None):
             self.audio.stop_song()                  # end the anniversary song on leaving
         self.world.current = target
@@ -420,7 +429,25 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self._ctx_rest_tasks()           # sleep etc. (nobody parked here)
 
     # ---------- events ----------
+    def _sync_text_input(self, *, force=False):
+        # Shift can switch the Chinese IME into composition mode. Keep it
+        # out of gameplay so letters and Space remain game controls.
+        editing = (
+            (self.state == "menu" and self.menu.editing_ip)
+            or (self.state == "create" and self.creator.focus is not None)
+            or (self.state == "cattower"
+                and getattr(getattr(self, "cat_card", None), "naming", None) is not None)
+        )
+        if force or editing != self._text_input:
+            if editing:
+                pygame.key.start_text_input()
+            else:
+                pygame.key.stop_text_input()
+            self._text_input = editing
+
     def handle_events(self):
+        from .farm_hud import MAP_BUTTON
+        self._sync_text_input()
         # Key-repeat: enable hold-to-scroll only in menu/overlay states (they consume
         # KEYDOWN via on_keydown / handle_event). Off during play, so actions and F11
         # fire once per physical press; player movement uses key.get_pressed() polling
@@ -434,6 +461,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             self._kr = want
             pygame.key.set_repeat(*want) if want else pygame.key.set_repeat()
         for e in pygame.event.get():
+            if e.type == pygame.WINDOWFOCUSGAINED:
+                self._sync_text_input(force=True)
             if e.type == pygame.QUIT:
                 self.running = False
             elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
@@ -441,6 +470,13 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             elif self.meme.active:
                 self.meme.handle_event(e)
                 self.finish_clip()
+            elif self.state == "atlas":
+                self.atlas.handle_event(self, e)
+            elif self.state in ("play", "mistcity") and e.type == pygame.KEYDOWN and e.key == pygame.K_m:
+                self._open_atlas()
+            elif (self.state == "play" and e.type == pygame.MOUSEBUTTONDOWN
+                  and e.button == 1 and MAP_BUTTON.collidepoint(e.pos)):
+                self._open_atlas()
             elif e.type == pygame.KEYDOWN and self.local_shortcut(e.key):
                 continue
             elif (self.state == "play" and not self.net_mode and
@@ -473,6 +509,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                         self._client_capture_key(e.key)   # relay action/cycle to host
                 else:
                     self.on_keydown(e.key)
+        self._sync_text_input()
 
     def on_keydown(self, key):
         # menu states route keys to their overlay object. If the object is
@@ -531,6 +568,12 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                 elif key == K["action"]:
                     with self.area_ctx(self.p_area[idx]):
                         self.player_action(idx)
+
+    def _open_atlas(self):
+        from .atlas import Atlas
+        self.atlas = Atlas(self)
+        self.state = "atlas"
+        self.audio.play("ui_select")
 
     def _open_inventory(self, pi=0):
         """Open the hotbar-arrange screen (press I; I/ESC inside it closes back
@@ -710,6 +753,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
                     self.parts.footstep(p.x, p.y + 6)
                 self.audio.play("step")
         if not self.independent():
+            self.leash_hint = max(0.0, self.leash_hint - dt)
             self._leash(area, prev)             # one shared screen: nobody walks off it
 
         # warps: online each farmer takes their own door; local co-op moves together
@@ -830,6 +874,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
             d_new = abs(getattr(a, axis) - getattr(b, axis))
             d_old = abs(prev[0][k] - prev[1][k])
             if d_new > lim and d_new > d_old:
+                self.leash_hint = 2.0
                 setattr(a, axis, prev[0][k])
                 setattr(b, axis, prev[1][k])
 

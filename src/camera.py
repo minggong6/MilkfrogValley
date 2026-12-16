@@ -6,6 +6,7 @@ class Camera:
     def __init__(self):
         self.x = 0.0
         self.y = 0.0
+        self.area = None
 
     def update(self, players, area):
         mx = sum(p.x for p in players) / len(players)
@@ -23,6 +24,10 @@ class Camera:
             ty = (mh - SCREEN_H) / 2
         else:
             ty = min(max(0, ty), mh - SCREEN_H)
-        # smooth follow
+        # Never interpolate across two unrelated coordinate systems.
+        if self.area is not area:
+            self.area = area
+            self.x, self.y = tx, ty
+            return
         self.x += (tx - self.x) * 0.12
         self.y += (ty - self.y) * 0.12

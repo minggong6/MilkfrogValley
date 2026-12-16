@@ -166,6 +166,24 @@ def run(g, check, H):
     check("world: orchard shake", orchard)
 
     # ---------------------------------------------------------------- meadow
+    def continuous_trails():
+        for area in (W.build_forest(), W.build_meadow()):
+            trail = {(x, y) for y, row in enumerate(area.grid) for x, t in enumerate(row)
+                     if t in (W.PATH, W.PIER, W.PIER2) and not area.is_solid(x, y)}
+            wp = area.warps[0]
+            start = (wp["gx"], wp["gy"])
+            assert start in trail
+            trail.remove(start)
+            stack = [start]
+            while stack:
+                x, y = stack.pop()
+                for p in ((x+1, y), (x-1, y), (x, y+1), (x, y-1)):
+                    if p in trail:
+                        trail.remove(p)
+                        stack.append(p)
+            assert not trail, (area.name, "unconnected path", sorted(trail)[:5])
+    check("world: forest bridges and meadow trails connect to the entrance", continuous_trails)
+
     def meadow_walk():
         assert AREA_MEADOW in g.world.areas
         farm = g.world.areas[AREA_FARM]

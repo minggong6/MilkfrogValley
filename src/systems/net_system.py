@@ -212,6 +212,10 @@ class NetMixin:
             down.add(P2_KEYS["right"])
         return _Keystate(down)
 
+    def _host_activity(self):
+        # Looking at the map during a Mist City run must keep the run paused.
+        return self.atlas.previous if self.state == "atlas" and self.atlas.previous == "mistcity" else self.state
+
     def _apply_remote_event(self, ev):
         """A discrete action the client pressed, applied to Player 2 on the host."""
         if self.state == "day_report" and ev == "action":
@@ -225,7 +229,7 @@ class NetMixin:
             return
         apart = self.apart()
         if self.state != "play":
-            if self.state in _HOST_FROZEN_STATES:
+            if self._host_activity() in _HOST_FROZEN_STATES:
                 return
             if not apart:
                 self._net_overlay_event(ev)      # beside P1's open screen: tools only
@@ -291,7 +295,7 @@ class NetMixin:
         screen open (Game.run only calls update() in "play") -- P2 walks, fishes,
         fights, and the monsters / villagers around them carry on."""
         if (self.net_mode != "host" or not self.net or not self.net.connected
-                or self.state in _HOST_FROZEN_STATES):
+                or self._host_activity() in _HOST_FROZEN_STATES):
             return
         try:
             self.partner_update(dt)
@@ -656,7 +660,8 @@ class NetMixin:
                 self._net_send_report()
         else:
             self._net_dr_sent = False
-        key = st if st in ("mistcity", "create") else "play"
+        activity = self._host_activity()
+        key = activity if activity in ("mistcity", "create") else "play"
         prev = getattr(self, "_net_host_notified_state", None)
         if prev is None:                         # first frame of a link: no notice
             self._net_host_notified_state = key

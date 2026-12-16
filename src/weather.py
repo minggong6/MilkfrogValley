@@ -45,3 +45,14 @@ def valid(kind, season):
 
 def waters(w):
     return w in (RAIN, STORM)
+
+
+def fog_strength(minutes):
+    """Full morning mist through 09:00, clear skies at noon."""
+    return max(0.0, min(1.0, (12 * 60 - minutes) / 180.0))
+
+
+def current(kind, minutes):
+    if kind == FOG and fog_strength(minutes) == 0:
+        return SUNNY
+    return kind

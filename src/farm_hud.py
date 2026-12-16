@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import pygame as pg
 
-from . import assets
+from . import assets, weather
 from .crops import VALLEY
 from .inventory import HOTBAR_SIZE, Inventory
 from .settings import (MAX_ENERGY, MAX_HEALTH, AREA_FARM, AREA_MINE, AREA_HOME,
@@ -22,6 +22,7 @@ PINK = "#a12c58"
 ACCENT = (RED, PINK)
 TINT = ("#ffca83", "#f9b8c9")
 _KEYS = (P1_KEYS, P2_KEYS)
+MAP_BUTTON = pg.Rect(1178, 124, 76, 26)
 _BAR_WIDTH = 614
 _BAR_HEIGHT = 69
 _BAR_Y = SCREEN_H - 82
@@ -136,18 +137,18 @@ def clock(g, s):
     t = g.time
     panel(s, (1040, 13, 227, 148))
     mins = int(t.minutes) % 1440
-    night = mins >= 18*60 or mins < DAY_START_MIN
+    night = t.is_night
     inset(s, (1056, 29, 51, 51), "#626789" if night else "#98daed")
-    weather = WEATHERS.get(g.weather, "晴")
-    if night and weather == "晴":
+    sky = weather.current(g.weather, t.minutes)
+    if night and sky == weather.SUNNY:
         pg.draw.circle(s, "#fff5bc", (1080, 54), 14)
         pg.draw.circle(s, "#626789", (1086, 49), 12)
         pg.draw.circle(s, "#ffe2ad", (1094, 51), 2)
     else:
-        s.blit(assets.hud.weather_icon(g.weather, 38), (1062, 35))
+        s.blit(assets.hud.weather_icon(sky, 38), (1062, 35))
     s.blit(assets.hud.season_icon(t.season, 20), (1114, 28))
     text(s, f"{SEASONS[t.season]} {t.day} 日", (1138, 36), 17, INK, "midleft", True)
-    text(s, weather, (1247, 36), 15, "#794627", "midright")
+    text(s, WEATHERS.get(sky, "晴"), (1247, 36), 15, "#794627", "midright")
     text(s, f"{mins//60:02d}:{mins%60:02d}", (1116, 63), 24, INK, "midleft", True)
     text(s, ellipsize(font(14), f"第 {t.year} 年", 60), (1247, 65), 14, "#794627", "midright")
     # The game day runs past midnight until forced sleep. Never rewind at 00:00.
@@ -158,7 +159,7 @@ def clock(g, s):
     pg.draw.circle(s, "#ffdf76", (1057 + int(day*192), 88), 2)
     draw_balance(g, s, (1056, 96, 194, 28))
     text(s, ellipsize(font(15), location(g), 133), (1058, 135), 15, INK, "midleft")
-    text(s, "M 地图", (1248, 135), 14, "#98512d", "midright")
+    text(s, "M 全谷地图", (1248, 135), 14, "#98512d", "midright")
 
 
 def selected_name(p):
@@ -243,6 +244,11 @@ def hotbar(g, s, side):
 def field_tip(g):
     if g.net_mode:
         return f"I 背包      {binding(JOURNAL_KEY)} 日志      Esc 菜单"
+    if g.leash_hint > 0:
+        hint = "两人已到同屏边界，请靠近一些"
+        if all(pg.K_F7 not in keys.values() for keys in _KEYS):
+            hint += "    F7 让二号玩家集合到一号身边"
+        return hint
     if g.world.current==AREA_FARM:
         for i,p in enumerate(g.players):
             crop=g.world.crops.get((AREA_FARM,*p.target_tile()))
@@ -328,10 +334,7 @@ def draw(g):
             g._hud_faded(rect, 90, fn)
         else:
             fn(g.screen)
-    if g.state=="play" and pg.key.get_pressed()[pg.K_m]:
-        g.ui.draw_minimap(g.screen, g.world.area, g.players, g.npcs, g.world.current.upper())
-    else:
-        show((0,0,245,190), lambda s:status(g,s))
+    show((0,0,245,190), lambda s:status(g,s))
     show((1030,0,250,165), lambda s:clock(g,s))
     for i in range(2):
         show((i*640,620,640,100),lambda s:hotbar(g,s,i))

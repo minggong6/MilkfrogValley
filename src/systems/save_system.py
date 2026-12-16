@@ -39,7 +39,7 @@ class SaveMixin:
         # global single-purpose hotkeys (same set menu._reserved_keys refuses):
         # a settings.json from before that guard may still bind them to a player
         # action, which would make Build / Inventory / Journal unreachable
-        reserved = {_pg.K_i, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
+        reserved = {_pg.K_i, _pg.K_m, _pg.K_F11, _pg.K_ESCAPE, JOURNAL_KEY, BUILD_KEY,
                     _pg.K_TAB, _pg.K_h, _pg.K_f, _pg.K_F5, _pg.K_F6, _pg.K_F8, _pg.K_F9}
         reset_who = []
         for dst, src, dflt, who in ((P1_KEYS, keys.get("p1", {}), DEFAULT_P1_KEYS, "P1"),
@@ -105,8 +105,7 @@ class SaveMixin:
                   "watered": c.watered, "dead": c.dead} for k, c in w.crops.items()]
         out = {
             "gold": self.gold,
-            "time": {"minutes": self.time.minutes, "day": self.time.day,
-                     "season_idx": self.time.season_idx, "year": self.time.year},
+            "time": self.time.save_clock(),
             "mine_level": w.mine_level, "current": w.current,
             "players": players,
             "tilled": sorted(kstr(k) for k in w.tilled),     # §0.3: sorted lists
@@ -160,11 +159,7 @@ class SaveMixin:
     def _apply_save(self, d, respawn=True, *, disk=False):
         w = self.world
         self.gold = d.get("gold", self.gold)
-        t = d.get("time", {})
-        self.time.minutes = t.get("minutes", self.time.minutes)
-        self.time.day = t.get("day", self.time.day)
-        self.time.season_idx = t.get("season_idx", self.time.season_idx)
-        self.time.year = t.get("year", self.time.year)
+        self.time.load_clock(d.get("time", {}))
         lvl = d.get("mine_level", 1)
         if lvl != 1:
             w.regen_mine(lvl)

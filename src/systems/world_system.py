@@ -21,7 +21,7 @@ import math
 import random
 import time
 import pygame
-from ..settings import (TILE, SCREEN_W, SCREEN_H, AREA_FARM, AREA_MEADOW, AREA_MINE,
+from ..settings import (TILE, SCREEN_W, SCREEN_H, AREA_FARM, AREA_MEADOW, AREA_MINE, AREA_TOWN,
                         P1_KEYS, P2_KEYS, MAX_ENERGY, BUILD_KEY)
 from ..ui import key_label
 from .. import world as W
@@ -172,9 +172,28 @@ class WorldMixin:
             # visit: don't hint (or record a hint) there -- keeps the round-trip exact
             self._wh_quiet = True
         self._world_sync_decor(force=True)
+        self._restore_trees(d.get("tree_changes", {}))
         self._world_unblock_tilled()
         self._world_apply_season()
         self._world_unstick_players()
+        self._relocate_blocked_forage()
+
+    def _relocate_blocked_forage(self):
+        """Keep yesterday's map edits from stranding saved pickups in the river."""
+        for name in (AREA_FARM, W.AREA_FOREST):
+            area = self.world.areas[name]
+            items = self.forage_spawns.get(name, {})
+            blocked = [cell for cell in items if area.is_solid(*cell)
+                       or area.tile(*cell) in (W.PIER, W.PIER2, W.COBBLE, W.PATH)]
+            if not blocked:
+                continue
+            free = set(self._forage_candidates(area)) - items.keys()
+            for x, y in blocked:
+                if not free:
+                    break
+                dest = min(free, key=lambda c: (abs(c[0] - x) + abs(c[1] - y), c))
+                items[dest] = items.pop((x, y))
+                free.remove(dest)
 
     def _world_unstick_players(self):
         """A save made before the 2026-09 map changes may park a player on a tile
@@ -194,8 +213,36 @@ class WorldMixin:
                     p.x, p.y = fx * TILE + TILE / 2, fy * TILE + TILE / 2
                     break
 
+    def _restore_trees(self, changes):
+        for name, original in self.world.initial_trees.items():
+            area = self.world.areas[name]
+            delta = changes.get(name, {})
+            area.trees = set(original)
+            area.trees.difference_update(map(tuple, delta.get("cut", [])))
+            if name == W.AREA_FOREST:
+                for x, y in delta.get("grown", []):
+                    if (area.tile(x, y) in (W.GRASS, W.GRASS2)
+                            and (x, y) not in area.no_regrowth and not area.is_solid(x, y)):
+                        area.trees.add((x, y))
+            area.tree_hits.clear()
+            for entry in delta.get("hits", []):
+                if (isinstance(entry, (list, tuple)) and len(entry) == 3
+                        and all(type(n) is int for n in entry)):
+                    x, y, count = entry
+                    if (x, y) in area.trees and 0 < count < W.TREE_HITS_REQUIRED:
+                        area.tree_hits[x, y] = count
+
     def _on_save_world(self):
-        return {"world_promise": {"carved": self.world_promise.get("carved", ""),
+        changes = {}
+        for name, original in self.world.initial_trees.items():
+            area = self.world.areas[name]
+            trees = area.trees
+            if trees != original or area.tree_hits:
+                changes[name] = {"cut": sorted(original - trees), "grown": sorted(trees - original)}
+                if area.tree_hits:
+                    changes[name]["hits"] = sorted((x, y, n) for (x, y), n in area.tree_hits.items())
+        return {"tree_changes": changes,
+                "world_promise": {"carved": self.world_promise.get("carved", ""),
                                   "day": self.world_promise.get("day", ""),
                                   "count": int(self.world_promise.get("count", 0))},
                 "world_orchard": {"day": self.world_orchard.get("day", ""),
@@ -310,6 +357,12 @@ class WorldMixin:
         farm = self.world.areas.get(AREA_FARM)
         if farm is None:
             return
+        for name, gx, gy in self.world.tilled | self.world.crops.keys():
+            if name == AREA_FARM:
+                farm.trees.discard((gx, gy))
+        farm.trees.difference_update(self.world.farm_objects)
+        for cell in farm.tree_hits.keys() - farm.trees:
+            del farm.tree_hits[cell]
         for (gx, gy) in list(farm.solid_extra):
             k = (AREA_FARM, gx, gy)
             if k in self.world.tilled or k in self.world.crops:
@@ -706,6 +759,11 @@ class WorldMixin:
             return out
         for (gx, gy) in getattr(area, "lamps", ()):
             add(gx * TILE + TILE / 2, gy * TILE - TILE * 0.2, 112, (255, 214, 140))
+        if name == AREA_TOWN:
+            for x, y, w, h, _, _, label in area.buildings:
+                fractions = (.10, .90) if label == "Temple" else (.22, .78)
+                for u in fractions:
+                    add((x+w*u)*TILE, (y+h*.73)*TILE, 98, (255, 185, 92))
         if name == AREA_FARM:
             for (gx, gy), kind in self.world.farm_objects.items():
                 if kind == "decor_lamp_post":

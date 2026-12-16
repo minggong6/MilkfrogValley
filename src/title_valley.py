@@ -7,7 +7,7 @@ import random
 import pygame as pg
 from .wood import panel, text, dim, button, font, bevel, CREAM, INK, LEAF
 from .naiwa_poses import large_pose
-from . import assets
+from . import assets, weather
 
 
 @lru_cache(1)
@@ -187,7 +187,7 @@ def _farm_pass(menu, s):
     text(s, state, (500, 235), 18, CREAM, "center", True)
     text(s, date, (702, 235), 22, INK, "center", True)
     pg.draw.line(s, "#d79656", (447, 261), (833, 261), 2)
-    s.blit(assets.hud.weather_icon(g.weather, 26), (457, 264))
+    s.blit(assets.hud.weather_icon(weather.current(g.weather, stamp.minutes), 26), (457, 264))
     text(s, f"{mins//60:02d}:{mins%60:02d}", (502, 276), 18, LEAF, "midleft", True)
     s.blit(assets.hud.coin_icon(22), (642, 266))
     text(s, f"{g.gold:,} G", (822, 276), 18, INK, "midright", True)

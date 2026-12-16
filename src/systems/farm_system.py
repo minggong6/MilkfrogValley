@@ -33,22 +33,23 @@ class FarmMixin:
     def _regrow_forest(self, lo=3, hi=6, cap=120):
         """Sprout a few new forest trees overnight, leaving the hunting clearing,
         pond and warp tiles clear. Caps total trees so the forest never fills in."""
-        import random as _r
         forest = self.world.areas[AREA_FOREST]
-        warp_tiles = {(18, 2), (19, 2)}
-        want = _r.randint(lo, hi)
+        protected = set(forest.no_regrowth)
+        protected.update((x, y) for _, x, y in forest.props)
+        protected.update((w["gx"], w["gy"]) for w in forest.warps)
+        protected.update((int(p.x // TILE), int(p.y // TILE))
+                         for p, name in zip(self.players, self.p_area) if name == AREA_FOREST)
+        want = random.randint(lo, hi)
         grown = attempts = 0
         while grown < want and attempts < 120:
             attempts += 1
             if len(forest.trees) >= cap:
                 break
-            x = _r.randint(1, forest.w - 2)
-            y = _r.randint(3, forest.h - 2)
-            if 13 <= x <= 25 and 9 <= y <= 18:            # keep the central clearing open
-                continue
+            x = random.randint(1, forest.w - 2)
+            y = random.randint(1, forest.h - 2)
             if forest.tile(x, y) not in (GRASS, GRASS2):  # grass only (skip pond/path)
                 continue
-            if (x, y) in forest.trees or (x, y) in warp_tiles:
+            if (x, y) in protected or forest.is_solid(x, y):
                 continue
             forest.trees.add((x, y))
             grown += 1

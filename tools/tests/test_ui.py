@@ -566,6 +566,11 @@ def run(g, check, H):
                 for dx in range(18, 23) for dy in range(-5, 6)
             )
             assert accent_pixels >= 8, "toast medallion did not appear after panel closed"
+            # Previously the clock pushed a single toast down again every five frames.
+            for _ in range(12):
+                g._on_update_ui_toasts(H.DT)
+                g.draw()
+                assert g._toast_rects_last == [rect], "toast bounced under a fixed HUD card"
         finally:
             g.state, g.toasts = saved[0], saved[1]
             g.quest, g.craft, g.cook = saved[2], saved[3], saved[4]

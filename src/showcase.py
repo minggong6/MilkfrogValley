@@ -6,7 +6,7 @@ from pathlib import Path
 import pygame as pg
 
 from .core.events import EventBus, TRIGGER_MEME_POPUP
-from .settings import AREA_HOME, TILE
+from .settings import AREA_HOME, TILE, P1_KEYS, P2_KEYS
 from .ui.meme_overlay import MemeOverlay, MEMES
 from .wood import panel, text, button, dim, INK, CREAM, LEAF, RED
 
@@ -165,6 +165,10 @@ class ShowcaseMixin:
             self.swap_players()
         elif self.state != "play":
             return False
+        elif key == pg.K_F7 and all(key not in keys.values() for keys in (P1_KEYS, P2_KEYS)):
+            self._regroup_p2()
+            self.leash_hint = 0.0
+            self.ui.log("二号玩家已集合。")
         elif key == pg.K_F5:
             if self.demo:
                 self.ui.log("演示模式不覆盖存档。")
