@@ -16,6 +16,23 @@ class TimeSystem:
     def season(self):
         return SEASONS[self.season_idx]
 
+    @property
+    def is_night(self):
+        return self.minutes >= 18 * 60 or self.minutes < DAY_START_MIN
+
+    def save_clock(self):
+        return {"minutes": self.minutes, "day": self.day, "season_idx": self.season_idx,
+                "year": self.year, "elapsed": self._acc}
+
+    def load_clock(self, data):
+        self.minutes = data.get("minutes", self.minutes)
+        self.day = data.get("day", self.day)
+        self.season_idx = data.get("season_idx", self.season_idx)
+        self.year = data.get("year", self.year)
+        elapsed = data.get("elapsed", 0.0)
+        self._acc = elapsed if isinstance(elapsed, (int, float)) and 0 <= elapsed < SECONDS_PER_STEP else 0.0
+        self.new_day_flag = False
+
     def update(self, dt):
         self.new_day_flag = False
         self._acc += dt
@@ -24,10 +41,12 @@ class TimeSystem:
             self.minutes += 10
             if self.minutes >= DAY_END_MIN:
                 self.sleep()             # auto pass out at 2am
+                break
 
     def sleep(self):
         """Advance to 06:00 next day; returns True so caller can run day-change logic."""
         self.minutes = DAY_START_MIN
+        self._acc = 0.0
         self.day += 1
         if self.day > DAYS_PER_SEASON:
             self.day = 1

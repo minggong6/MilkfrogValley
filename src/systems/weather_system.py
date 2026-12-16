@@ -248,16 +248,11 @@ class WeatherMixin:
         return self.world.current in OUTDOOR
 
     def _fog_strength(self):
-        m = self.time.minutes
-        if m <= 9 * 60:
-            return 1.0
-        if m >= 12 * 60:
-            return 0.0
-        return 1.0 - (m - 9 * 60) / 180.0
+        return weather.fog_strength(self.time.minutes)
 
     def _on_update_weather(self, dt):
         wx = self._wx
-        w = self.weather
+        w = weather.current(self.weather, self.time.minutes)
         out = self._outdoors()
         # sky grading for lighting.apply (outdoors only; lighting checks area too)
         if not out:

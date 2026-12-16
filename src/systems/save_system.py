@@ -105,8 +105,7 @@ class SaveMixin:
                   "watered": c.watered, "dead": c.dead} for k, c in w.crops.items()]
         out = {
             "gold": self.gold,
-            "time": {"minutes": self.time.minutes, "day": self.time.day,
-                     "season_idx": self.time.season_idx, "year": self.time.year},
+            "time": self.time.save_clock(),
             "mine_level": w.mine_level, "current": w.current,
             "players": players,
             "tilled": sorted(kstr(k) for k in w.tilled),     # §0.3: sorted lists
@@ -160,11 +159,7 @@ class SaveMixin:
     def _apply_save(self, d, respawn=True, *, disk=False):
         w = self.world
         self.gold = d.get("gold", self.gold)
-        t = d.get("time", {})
-        self.time.minutes = t.get("minutes", self.time.minutes)
-        self.time.day = t.get("day", self.time.day)
-        self.time.season_idx = t.get("season_idx", self.time.season_idx)
-        self.time.year = t.get("year", self.time.year)
+        self.time.load_clock(d.get("time", {}))
         lvl = d.get("mine_level", 1)
         if lvl != 1:
             w.regen_mine(lvl)

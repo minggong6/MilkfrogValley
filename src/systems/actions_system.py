@@ -21,7 +21,7 @@ from ..settings import (TILE, MAX_ENERGY, TOOL_ENERGY, AREA_FARM, AREA_TOWN,
 from ..world import GRASS, GRASS2, PATH, DIRT
 from ..crops import Crop, CROPS
 from ..progress import XP as SKILL_XP
-from .. import loot, cooking, craft, storage, festival, quests, furniture
+from .. import loot, cooking, craft, storage, festival, quests, furniture, weather
 
 # Sims-style furniture interactions: kind -> (verb, energy restored)
 FURN_ACTION = {
@@ -682,7 +682,6 @@ class ActionsMixin:
                     from ..crops import VALLEY
                     if crop_name in VALLEY or CROPS[crop_name]["season"] == self.time.season:
                         self.world.crops[key] = Crop(crop_name)
-                        from .. import weather
                         if key in self.world.watered or weather.waters(self.weather):
                             self.world.crops[key].watered = True
                             self.world.watered.add(key)
@@ -709,6 +708,8 @@ class ActionsMixin:
                 if area.name == AREA_FARM and area.tile(gx, gy) in (GRASS, GRASS2, DIRT, PATH) \
                         and not area.is_solid(gx, gy) and k not in self.world.tilled:
                     self.world.tilled.add(k)
+                    if weather.waters(self.weather):
+                        self.world.watered.add(k)
                     self.emit("valley_tilled", p=p)
                     self.parts.dust(gx * TILE + TILE / 2, gy * TILE + TILE / 2, n=4)
                     tilled_any = True
