@@ -22,13 +22,19 @@ from ..animals import Animal
 class SaveMixin:
     """Round-trips settings and the full game state to/from disk."""
 
+    # This is a device preference, not part of a farm or a LAN snapshot.
+    reduce_motion = False
+
     # ---------- settings persistence ----------
     def _settings_dict(self):
         return {"master": self.audio.master, "sfx": self.audio.sfx_vol,
                 "music": self.audio.music_vol, "fullscreen": self.fullscreen,
+                "reduce_motion": self.reduce_motion,
                 "keys": {"p1": dict(P1_KEYS), "p2": dict(P2_KEYS)}}
 
     def _apply_settings(self, s):
+        # Don't enable a preference from a malformed value such as "false".
+        self.reduce_motion = s.get("reduce_motion") is True
         self.audio.set_master(s.get("master", self.audio.master))
         self.audio.set_sfx(s.get("sfx", self.audio.sfx_vol))
         self.audio.set_music(s.get("music", self.audio.music_vol))
@@ -219,7 +225,11 @@ class SaveMixin:
         w.refresh_home_solids()
         for i, pd in enumerate(d.get("players", [])[:2]):
             p = self.players[i]
-            if "look" in pd:
+            if disk and not pd.get("look") and pd.get("name"):
+                # Older farmers could have a name but no appearance yet.
+                self.look[i]["name"] = pd["name"]
+                p.set_appearance(self.look[i], pd["name"])
+            elif "look" in pd:
                 self.look[i] = dict(pd["look"])
                 p.set_appearance(pd["look"], pd.get("name"))
             p.x, p.y = pd.get("x", p.x), pd.get("y", p.y)
@@ -276,7 +286,7 @@ class SaveMixin:
         except Exception:
             pass
 
-    def _restore_farm(self):
+    def _restore_farm(self, *, switched=False):
         """Apply the first *playable* candidate, retaining live objects on failure.
 
         reset() allocates new world, players, UI and domain state. Keep references
@@ -293,6 +303,13 @@ class SaveMixin:
             for data, backup in savegame.candidates():
                 try:
                     self.look = [dict(look) for look in previous["look"]]
+                    if switched:
+                        # No appearance in a legacy farm must mean the same
+                        # thing as on a clean boot, not the last slot's skin.
+                        saved = data.get("players", ())
+                        for i, default in enumerate(self.default_looks()):
+                            if i >= len(saved) or not saved[i].get("look"):
+                                self.look[i] = default
                     self.reset()
                     self._apply_save(data, disk=True)
                 except Exception:
@@ -315,6 +332,61 @@ class SaveMixin:
         self.save_error = error
         self.save_recovered = False
         return False
+
+    def switch_slot(self, slot, *, create=False):
+        """Open a confirmed local slot. Never use a failed target for autosaves."""
+        if self.demo or self.net_mode or getattr(self, "_net_client_session", False):
+            self.save_error = "请先退出演示或联机模式。"
+            return False
+        source = savegame.active_slot()
+        status = savegame.slot_info(slot)["status"]
+        # The file may have changed since the selection screen was opened.
+        if status not in (("empty",) if create else ("valid", "backup")):
+            self.save_error = "存档状态已变化，请重新选择。"
+            return False
+        if source == slot and (self.started or self.has_save) and not self.load_failed:
+            if create:
+                self.save_error = "当前农场仍在使用，请选择其他空档。"
+                return False
+            self.begin_play()  # Keep in-memory edits; only F6 requests a reload.
+            return True
+        if self.started:
+            if (self.load_failed or savegame.slot_info(source)["status"] in ("corrupt", "future")
+                    or not self._save()):
+                self.save_error = "当前农场未能保存，已取消切换。"
+                return False
+
+        # Both farm constructors already roll back failed world/domain changes.
+        # Also restore the source's writer, protection flags and error reporting.
+        previous = vars(self).copy()
+        savegame.select_slot(slot)
+        try:
+            self.save_recovered = self.load_failed = False
+            if create:
+                ok = self.new_game()
+            else:
+                ok = self._restore_farm(switched=source != slot)
+                if ok:
+                    self.begin_play()
+        except Exception:
+            savegame.log_error(traceback.format_exc())
+            self.save_error = "打开存档失败，原农场已保留。"
+            ok = False
+        if not ok:
+            error = self.save_error
+            savegame.select_slot(source)
+            vars(self).clear()
+            vars(self).update(previous)
+            self.save_error = error or "未能切换存档，原农场已保留。"
+            return False
+
+        if not savegame.remember_slot(slot):
+            self.save_error = f"存档 {slot:02} 已打开，但未能记住选择。"
+            self.ui.log(self.save_error)
+        else:
+            action = "已从备份恢复" if self.save_recovered else ("已新建" if create else "已打开")
+            self.ui.log(f"{action}存档 {slot:02}。")
+        return True
 
     def _new_farm(self, looks):
         """Confirmed replacement: publish the new farm before discarding the old."""

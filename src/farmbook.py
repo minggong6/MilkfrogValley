@@ -3,13 +3,13 @@ import pygame as pg
 from . import assets
 from .crops import CROPS, VALLEY
 from .naiwa_poses import pose, large_pose
+from .player_profiles import model_index, short_name
 from .settings import AREA_FARM, P1_KEYS, P2_KEYS
 from .systems.shop_system import unit_sell_value
 from .villagers import VILLAGERS, portrait
 from .ui.conversation import meter
 from .wood import text, panel, button, bevel, dim, LEAF, INK, CREAM, RED
 
-NAMES = ("奶娃", "奶粉")
 from .core.content import QUESTS
 RANKS = QUESTS["titles"]
 TABS = ("上手指南", "小麦商店", "村民委托", "村民图鉴", "休息过夜")
@@ -46,13 +46,13 @@ def guide(s, game):
                             f"{keyname(keys['action'])}  使用或对话     {keyname(keys['emote'])}  整活"))
     face = game.menu._help_player_font(guide_lines[0] + guide_lines[1], 252)
     for i, lines in enumerate(guide_lines):
-        skin = game.skin(i)
+        skin = model_index(game.players[i])
         x = 185+i*469
         panel(s,(x,191,441,166),"wood")
         panel(s,(x+13,204,415,140))
         pic=pg.transform.smoothscale(large_pose(skin,("wave","belly")[i],t),(132,132))
         s.blit(pic,(x+14,202))
-        text(s,f"{NAMES[skin]}  P{i+1}",(x+161,229),23,RED,"midleft",True)
+        text(s,f"{short_name(game.players[i], 196, 23)}  P{i+1}",(x+161,229),23,RED,"midleft",True)
         for j, line in enumerate(lines):
             image = face.render(line, True, INK)
             if image.get_width() > 252:
@@ -138,7 +138,7 @@ def draw_tasks(g, s, t):
             text(s, f"{have} / {goal}", (x + stride - 25, r.y + 73), 17,
                  LEAF if have == goal else INK, "midright", True)
             meter(s, (x, r.y + 91, stride - 25, 12), have, goal)
-    who = NAMES[g.skin(g.book_player)]
+    who = short_name(g.players[g.book_player], 208, 18, False)
     text(s, f"领取人   P{g.book_player+1}  {who}     P 切换", (206, 532), 18, LEAF, "midleft")
     i = g.book_row
     _, done, group = tasks[i]
@@ -162,7 +162,7 @@ def draw_book(g):
     s=g.screen
     t=pg.time.get_ticks()/1000
     panel_frame(s,"奶娃农场手册")
-    button(s,SWAP,f"P{g.book_player+1}   {NAMES[g.skin(g.book_player)]}",False,18)
+    button(s,SWAP,f"P{g.book_player+1}   {short_name(g.players[g.book_player], 84, 18)}",False,18)
     panel(s,CLOSE,"wood")
     text(s,"×",CLOSE.center,28,INK,"center",True)
     money=panel(s,(952,49,130,50),"paper")
@@ -180,7 +180,7 @@ def draw_book(g):
         draw_neighbours(g,s,t)
     else:
         for i in range(2):
-            s.blit(large_pose(g.skin(i),"sleep",t+i*.35),(456+i*178,183))
+            s.blit(large_pose(model_index(g.players[i]),"sleep",t+i*.35),(456+i*178,183))
             text(s,"Z z z",(589+i*180,225+int(t*3)%5),22,LEAF,"center",True)
         growing=[c for c in g.world.crops.values() if not c.grown]
         text(s,f"还在长的作物有 {len(growing)} 株，今天已浇水 {sum(c.watered for c in growing)} 株。",

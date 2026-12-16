@@ -843,6 +843,7 @@ class UIMixin:
         from ..wood import text, INK, LEAF
         from ..naiwa_poses import pose
         from ..farm_hud import ACCENT
+        from ..player_profiles import short_name
         x,y = rect.x+10, rect.y+6
         mid=rect.centerx+8
         pygame.draw.line(surf,"#d09252",(mid,y+3),(mid,rect.bottom-8),2)
@@ -850,7 +851,7 @@ class UIMixin:
                  "action":"使用 / 交谈","prev":"上一件","next":"下一件","emote":"表情动作"}
         for i,keys in enumerate((P1_KEYS,P2_KEYS)):
             col=x+i*258
-            text(surf,f"P{i+1}   "+("奶娃","奶粉")[self.skin(i)],(col,y+16),22,ACCENT[i],"midleft",True)
+            text(surf,f"P{i+1}   "+short_name(self.players[i], 177, 22),(col,y+16),22,ACCENT[i],"midleft",True)
             for j,(act,_) in enumerate(KEY_ACTIONS):
                 cy=y+57+j*31
                 text(surf,actions.get(act,act),(col,cy),17,INK,"midleft")

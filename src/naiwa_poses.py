@@ -3,7 +3,8 @@ from functools import lru_cache
 import math
 import pygame as pg
 
-from .character_images import HEROES, sprite, shadow
+from .character_images import sprite, shadow
+from .player_profiles import MODELS, model_index
 
 
 def _beat(t, tempo):
@@ -46,7 +47,7 @@ def _frame(side, name, t, facing, height):
         height = round(height*.8)
         facing = "left"
         motion = "sleep"
-    pic = sprite(HEROES[int(bool(side))], t, height=height, facing=facing, motion=motion)
+    pic = sprite(MODELS[side], t, height=height, facing=facing, motion=motion)
     return pic, round(height*jump)
 
 
@@ -106,7 +107,9 @@ def _accent(canvas, name, t):
 
 
 def _panel(side, name, t, facing, size):
-    frame, dy = _frame(side, name, t, facing, round(size*.81))
+    # Wing tips of the angel extend considerably wider than the other actors.
+    ratio = .65 if MODELS[side] == "naitianshi" else .81
+    frame, dy = _frame(side, name, t, facing, round(size*ratio))
     canvas = pg.Surface((size, size), pg.SRCALPHA)
     canvas.blit(frame, _grounded(frame, size//2, round(size*.96)-dy))
     _accent(canvas, name, t)
@@ -128,7 +131,7 @@ def small_frame(side, direction, step):
 
 @lru_cache(None)
 def seated(side):
-    key = HEROES[int(bool(side))]
+    key = MODELS[side]
     return {d: sprite(key, facing=d, height=50) for d in ("left", "right", "up", "down")}
 
 
@@ -182,7 +185,7 @@ def _draw_prop(player, surf, x, y, kind, item):
 
 
 def draw_player(player, surf, cam):
-    side = player.appearance.get("naiwa", 0)
+    side = model_index(player)
     x, feet = round(player.x - cam.x), round(player.y - cam.y) + 10
     shadow(surf, x, feet)
     meme = getattr(player, "meme_name", "")
@@ -193,7 +196,8 @@ def draw_player(player, surf, cam):
         action, t = "walk", player.anim_t / 8
     else:
         action, t = "idle", player.idle_t
-    frame, lift = _frame(side, action, t, player.dirname, 68)
+    height = 51 if MODELS[side] == "naitianshi" else 68
+    frame, lift = _frame(side, action, t, player.dirname, height)
     if player.hop_t > 0:
         lift += round(7 * math.sin(math.pi * player.hop_t / player.hop_dur))
     if player.hurt_cd > .6:

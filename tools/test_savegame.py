@@ -92,6 +92,33 @@ class FarmSaveTests(unittest.TestCase):
         self.assertTrue(loaded.quick_load())
         self.assertTrue(loaded.save_recovered)
 
+    def test_broken_idle_counter_cannot_crash_the_next_morning(self):
+        g = self.g
+        key = ("farm", 13, 14)
+        g.world.tilled.add(key)
+        g.tilled_idle[key] = 1
+        g.gold = 831
+        self.assertTrue(g._save())
+        good = self.main.read_bytes()
+        self.bak.write_bytes(good)
+        broken = json.loads(good)
+        broken["gold"] = 1
+        broken["tilled_idle"]["farm|13|14"] = "1"
+        raw = json.dumps(broken).encode()
+        self.main.write_bytes(raw)
+
+        preview = savegame.slot_info(1)
+        self.assertEqual((preview["status"], preview["gold"]), ("backup", 831))
+        self.assertTrue(g.quick_load())
+        self.assertTrue(g.save_recovered)
+        self.assertEqual(g.gold, 831)
+        self.assertEqual(self.corrupt.read_bytes(), raw)
+        g._revert_idle_tilled()
+        self.assertNotIn(key, g.world.tilled)
+        self.assertNotIn(key, g.tilled_idle)
+        self.assertTrue(g._save())
+        self.assertEqual(self.bak.read_bytes(), good)
+
     def test_failed_domain_load_restores_all_live_objects(self):
         g = self.g
         g.gold = 878

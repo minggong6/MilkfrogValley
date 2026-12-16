@@ -11,6 +11,9 @@ savegame.bak
 savegame.tmp
 savegame.corrupt
 savegame_error.txt
+savegame-[23].*
+savegame-[23]_error.txt
+last_slot.json
 settings.json
 .migrated
 

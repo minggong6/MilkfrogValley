@@ -104,6 +104,11 @@ class RenderMixin:
             pygame.display.flip()
             return
 
+        if self.state == "profiles":
+            self.profiles.draw(self.screen)
+            pygame.display.flip()
+            return
+
         if self.state == "create":
             self.creator.update(self.clock.get_time() / 1000.0)
             self.creator.draw(self.screen)

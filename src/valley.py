@@ -3,7 +3,8 @@ import pygame as pg
 from .crops import CROPS, VALLEY, Crop
 from .wood import INK
 from .settings import AREA_FARM, TILE
-from .farmbook import NAMES, draw_book, book_event
+from .farmbook import draw_book, book_event
+from .player_profiles import display_name
 
 TOOLS = dict(stone="石头",hoe="锄头", watering_can="水壶", axe="斧头", fishing_rod="鱼竿",
              pickaxe="镐子", sword="剑", wood="木材")
@@ -131,7 +132,7 @@ class ValleyMixin:
             self.gold-=cost
             p.inv.add("seed:"+crop)
             self.audio.play("coin")
-            return f"{NAMES[self.skin(self.book_player)]}获得{VALLEY[crop]}种子 × 1"
+            return f"{display_name(self.players[self.book_player])}获得{VALLEY[crop]}种子 × 1"
         earned=self._sell_items(p,crop,1)
         return f"已售出，收到 {earned} G" if earned else "这位玩家的背包里没有这种作物"
 
@@ -146,7 +147,7 @@ class ValleyMixin:
             self.gold+=STARTER["gold"]
             self.players[self.book_player].inv.add(STARTER["reward"],STARTER["qty"])
             self.audio.play("coin")
-            return f"金币 +{STARTER['gold']}，{NAMES[self.skin(self.book_player)]}获得奶娃果种子 × {STARTER['qty']}"
+            return f"金币 +{STARTER['gold']}，{display_name(self.players[self.book_player])}获得奶娃果种子 × {STARTER['qty']}"
         if v["wood"]:
             return "已交付"
         if self._count_all(LUMBER["item"])<LUMBER["qty"]:

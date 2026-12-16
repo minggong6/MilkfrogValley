@@ -6,11 +6,13 @@ import pygame
 from .settings import (SCREEN_W, SCREEN_H, P1_KEYS, P2_KEYS, DEFAULT_P1_KEYS,
                        DEFAULT_P2_KEYS, KEY_ACTIONS)
 from .ui import key_label as keyname
+from .farm_slots import FarmSlots
+from . import savegame
 from .title_valley import (CONFIRM, CANCEL, draw_title, draw_options, draw_confirm,
                            landscape, title_rows, can_use_slots)
 
 _CTRL_STEP = 40           # Controls page row pitch (8 actions fit above the footer)
-_PAGE_SIZE = {"settings": (620, 456), "controls": (710, 536), "online": (600, 444)}
+_PAGE_SIZE = {"settings": (620, 516), "controls": (710, 536), "online": (600, 444)}
 _HELP_BACK = pygame.Rect(526, 565, 228, 48)
 _BAND_TOP, _BAND_BOT = 60, SCREEN_H - 56
 
@@ -55,6 +57,12 @@ class Menu:
         self._gallery = None      # lazily-built GalleryScreen (the "gallery" page)
         self.greet = [0,0]
         self.booth = None
+        self.slots = FarmSlots(self)
+
+    @property
+    def motion_t(self):
+        """Pause decoration only. Notice expiry, clicks and game time still run."""
+        return 0.0 if getattr(self.g, "reduce_motion", False) else self.t
 
     def main_items(self):
         return [(r["label"], r["action"]) for r in title_rows(self)]
@@ -63,13 +71,20 @@ class Menu:
         rows = []
         if self.page == "main":
             return title_rows(self)
+        elif self.page in ("slots", "slot_confirm"):
+            return self.slots.rows()
         elif self.page == "settings":
             P = _page_rect("settings")
             inner_l, inner_r = P.x + 40, P.right - 40
             ry = P.y + 67
-            tog = pygame.Rect(inner_r - 104, ry + 1, 104, 36)
-            rows.append({"kind": "toggle", "label": "全屏显示", "action": "fullscreen",
-                         "hit": pygame.Rect(inner_l, ry, inner_r - inner_l, 38), "ctrl": tog})
+
+            def toggle(action, label, hint, enabled):
+                rows.append({"kind": "toggle", "label": label, "action": action,
+                             "enabled": enabled, "hint": hint,
+                             "hit": pygame.Rect(inner_l, ry, inner_r - inner_l, 38),
+                             "ctrl": pygame.Rect(inner_r - 104, ry + 1, 104, 36)})
+
+            toggle("fullscreen", "全屏显示", "F11 快速切换", self.g.fullscreen)
             for label, which in (("主音量", "master"), ("动作音效", "sfx"),
                                  ("背景音乐", "music")):
                 ry += 60
@@ -78,6 +93,8 @@ class Menu:
                 rows.append({"kind": "slider", "label": label, "which": which,
                              "hit": pygame.Rect(inner_l, ry, inner_r - inner_l, 38),
                              "track": track})
+            ry += 60
+            toggle("reduce_motion", "减少动效", "停用菜单和工具栏动画", getattr(self.g, "reduce_motion", False))
             ry += 73
             ctrl_btn = pygame.Rect(P.centerx - 177, ry, 354, 46)
             rows.append({"kind": "button", "label": "自定义按键",
@@ -131,9 +148,12 @@ class Menu:
     def update(self, dt):
         self.t += dt
         self.bind_msg_t = max(0, self.bind_msg_t - dt)
-        if self.page == "main" or self.page in _PAGE_SIZE:
+        if self.page in ("main", "slots") or self.page in _PAGE_SIZE:
             rows = self.layout()
             self.sel %= len(rows)
+            if getattr(self.g, "reduce_motion", False):
+                self.focus.clear()
+                return
             ease = 1.0 - exp(-17 * dt)
             for i, row in enumerate(rows):
                 if row["kind"] != "button":
@@ -195,10 +215,18 @@ class Menu:
             if can_use_slots(self.g):
                 self._load()
         else:
-            self._new_game()
+            self._new_game(confirmed=True)
 
-    def _new_game(self):
-        if can_use_slots(self.g) and self.g.new_game() is False:
+    def _new_game(self, *, confirmed=False):
+        if not can_use_slots(self.g):
+            return
+        slot = savegame.active_slot()
+        status = savegame.slot_info(slot)["status"]
+        if (not confirmed and status != "empty") or status in ("future", "corrupt"):
+            self.slots.open()
+            self._notice("这个存档已受保护，请选择其他空存档。")
+            return
+        if self.g.new_game() is False:
             self._notice(getattr(self.g, "save_error", "") or "新建失败，原进度已保留。")
 
     def _load(self):
@@ -214,7 +242,7 @@ class Menu:
             if not g.started or g.load_failed:
                 self._notice("当前存档受保护，暂时不能覆盖。")
             elif g._save():
-                self._notice("农场已保存")
+                self._notice(f"农场已保存至存档 {savegame.active_slot():02}")
             else:
                 self._notice(getattr(g, "save_error", "") or "保存失败，原进度已保留。")
         elif g.started:
@@ -249,6 +277,10 @@ class Menu:
                     pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE, pygame.K_TAB,
                     pygame.K_F5, pygame.K_F6, pygame.K_F8, pygame.K_F9, pygame.K_F11,
                     pygame.K_y, pygame.K_n, pygame.K_p))
+            if self.g.state == "profiles" and e.key in (
+                    pygame.K_ESCAPE, pygame.K_TAB, pygame.K_RETURN, pygame.K_KP_ENTER,
+                    pygame.K_F1, pygame.K_F2, pygame.K_F11):
+                menu_action = True
             quest_action = self.g.state == "quest" and e.key in (
                 pygame.K_RETURN, P1_KEYS["action"], P2_KEYS["action"],
                 pygame.K_x, pygame.K_DELETE, pygame.K_BACKSPACE)
@@ -286,6 +318,9 @@ class Menu:
     def handle_event(self, e):
         if self.page == "booth":
             self.booth.handle_event(e)
+            return
+        if self.page == "slot_confirm":
+            self.slots.confirm(e)
             return
         if self.page in ("confirm", "reload"):
             self._confirm_event(e)
@@ -386,7 +421,7 @@ class Menu:
                 elif self.g.started:
                     self.g.state = "play"
                 return
-            if self.page=="main" and e.key in (pygame.K_LEFT,pygame.K_RIGHT,pygame.K_a,pygame.K_d):
+            if self.page in ("main", "slots") and e.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d):
                 delta=-1 if e.key in (pygame.K_LEFT,pygame.K_a) else 1
                 self.sel=(self.sel+delta)%len(rows)
                 self.g.audio.play("ui_move")
@@ -444,12 +479,15 @@ class Menu:
         if row["kind"] == "slider":
             self._set_slider(row["which"], self._slider_val(row["which"]) + delta)
             self.g.audio.play("ui_move")
-        elif row["kind"] == "toggle" and self.g.fullscreen != (delta > 0):
+        elif row["kind"] == "toggle" and row["enabled"] != (delta > 0):
             self._activate(row)
 
     def _activate(self, row):
-        if row["kind"] == "toggle":
-            self._toggle_display()
+        if row.get("action") == "reduce_motion":
+            self.g.reduce_motion = not row["enabled"]
+            self.focus.clear()
+            self._persist_settings()
+            self.g.audio.play("ui_toggle")
             return
         if row["kind"] == "slider":
             return
@@ -462,6 +500,15 @@ class Menu:
             self._toggle_display()
             return
         self.g.audio.play("ui_select")
+        if act == "profiles":
+            self.g.open_profiles()
+            return
+        if act == "slots":
+            self.slots.open()
+            return
+        if self.page == "slots":
+            self.slots.choose(row)
+            return
         if act == "online":
             from .net.transport import local_ip
             self.lan_ip = local_ip()
@@ -501,8 +548,12 @@ class Menu:
             else:
                 self._new_game()
         elif act == "new":
-            self.page = "confirm"
-            self.sel = 0
+            if self.g.load_failed:
+                self.slots.open()
+                self._notice("当前存档受保护，请选择其他空存档。")
+            else:
+                self.page = "confirm"
+                self.sel = 0
         elif act == "leave":
             if hasattr(self.g, "net_leave"):
                 self.g.net_leave()
@@ -542,6 +593,8 @@ class Menu:
             self._gallery.draw(surf)
         elif self.page == "main":
             draw_title(self, surf)
+        elif self.page in ("slots", "slot_confirm"):
+            self.slots.draw(surf)
         elif self.page in ("confirm", "reload"):
             draw_confirm(self, surf)
         elif self.page == "help":

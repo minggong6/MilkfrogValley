@@ -10,14 +10,14 @@ import pygame
 
 from . import assets, fishing, wood
 from . import ui_kit as K
-from .character_images import HEROES, portrait
+from .character_images import portrait
+from .player_profiles import model_key, short_name
 from .crops import CROPS
 from .farm_hud import ACCENT, TINT, SEASONS, binding, draw_balance, inset, quantity
 from .inventory import HOTBAR_SIZE as HOT, Inventory
 from .settings import P1_KEYS, P2_KEYS, SCREEN_W
 from .systems.shop_system import unit_sell_value
 from .valley import item_name
-from .farmbook import NAMES
 
 CELL = 46
 STRIDE = 53
@@ -238,14 +238,15 @@ class _Pane:
 
     def _header(self, surf, lift):
         x, y = self.x, self.y0
-        skin = self.g.skin(self.pi)
+        owner = self.g.players[self.pi]
         inset(surf, (x+36, y+22, 74, 74), TINT[self.pi])
         # Leave room above the ears throughout the idle bounce.
         pygame.draw.ellipse(surf, "#d6a75c", (x+48+lift, y+84, 51-2*lift, 6))
-        surf.blit(portrait(HEROES[skin], 64), (x+41, y+28-lift))
-        wood.text(surf, NAMES[skin], (x+125, y+42), 25, wood.INK, "midleft", True)
-        wood.bevel(surf, (x+193, y+32, 40, 24), ACCENT[self.pi])
-        wood.text(surf, f"P{self.pi+1}", (x+213, y+43), 16, wood.CREAM, "center", True)
+        surf.blit(portrait(model_key(owner), 64), (x+41, y+28-lift))
+        label = short_name(owner, 128, 22)
+        title = wood.text(surf, label, (x+125, y+42), 22, wood.INK, "midleft", True)
+        wood.bevel(surf, (title.right+11, y+32, 40, 24), ACCENT[self.pi])
+        wood.text(surf, f"P{self.pi+1}", (title.right+31, y+43), 16, wood.CREAM, "center", True)
         labels = [binding(self.keys[a]) for a in ("up", "left", "down", "right")]
         moves = "方向键" if labels == ["UP", "LEFT", "DOWN", "RIGHT"] else " ".join(labels)
         action = binding(self.keys["action"])

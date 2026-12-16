@@ -97,7 +97,8 @@ def dialogue_pages(body, size, width, page_rows):
 
 def postcard(g, *, image, name, title, status, line, t, player, phase, choices=(),
              selected=0, note="", next_label="知道啦", task=None, wait=None):
-    from ..farmbook import NAMES, keyname
+    from ..farmbook import keyname
+    from ..player_profiles import model_key, short_name
 
     s = g.screen
     dim(s, 102)
@@ -136,6 +137,6 @@ def postcard(g, *, image, name, title, status, line, t, player, phase, choices=(
         text(s, note, (410, 519), 18, RED, "midleft", True)
         button(s, NEXT, next_label, True, 20)
     text(s, hint + "     Esc  离开", (410, 579), 16, LEAF, "midleft")
-    skin = g.skin(player)
-    s.blit(portrait(("naiwa", "naifen")[skin], 40), (982, 557))
-    text(s, f"P{player + 1}  {NAMES[skin]}", (1113, 579), 17, LEAF, "midright", True)
+    owner = g.players[player]
+    s.blit(portrait(model_key(owner), 40), (912, 557))
+    text(s, f"P{player + 1}  {short_name(owner, 118, 17)}", (1113, 579), 17, LEAF, "midright", True)

@@ -80,7 +80,8 @@ def portrait(key, size=128):
 
 @lru_cache(maxsize=320)
 def _base(key, facing, height):
-    mirror = facing == ("right" if key == "naigou" else "left")
+    faces_left = key in ("naigou", "naidan", "naishu", "naimao", "naiyu", "naitianshi")
+    mirror = facing == ("right" if faces_left else "left")
     if key in HEROES:
         facing = "right" if mirror else facing
         if facing in ("right", "up") or key == "naiwa":

@@ -250,15 +250,17 @@ class UI:
         fx, fy = x + 26, y + 30
         pygame.draw.circle(surf, (24, 20, 32), (fx, fy), 19)
         from ..character_images import portrait
-        key = "naifen" if player.appearance.get("naiwa", side) else "naiwa"
-        face = portrait(key, 34)
+        from ..player_profiles import model_key, short_name
+        from ..wood import font as name_font
+        face = portrait(model_key(player), 34)
         surf.blit(face, face.get_rect(center=(fx, fy)))
         pygame.draw.circle(surf, pcol, (fx, fy), 19, 2)
         tagr = pygame.Rect(fx - 11, fy + 13, 22, 13)
         pygame.draw.rect(surf, pcol, tagr, border_radius=6)
         _kit.blit_text(surf, self.tiny, f"P{side + 1}", (30, 22, 20), tagr.center)
         # name + bars with icons
-        surf.blit(self.font.render(str(player.name)[:14], True, WHITE), (x + 52, y + 5))
+        label = short_name(player, 190, 16)
+        surf.blit(name_font(16, True).render(label, True, WHITE), (x + 52, y + 4))
         maxhp = max(1, getattr(player, "max_health", MAX_HEALTH))
         er = player.energy / MAX_ENERGY
         hr = player.health / maxhp

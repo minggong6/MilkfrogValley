@@ -8,6 +8,7 @@ import pygame as pg
 from . import assets
 from .farm_hud import ACCENT, SEASONS, WEATHERS
 from .naiwa_poses import large_pose
+from .player_profiles import LABELS, model_index, short_name
 from .settings import DAYS_PER_SEASON, P1_KEYS, P2_KEYS, SCREEN_W, SCREEN_H
 from .settings import SEASONS as SEASON_ORDER
 from .wood import INK, RED, CREAM, GOLD, LEAF, panel, text, font
@@ -131,10 +132,13 @@ def _farmer(s,side,rows,t,passed_out,skin):
         for y in (207,272):
             x = cx+sign*(72 if y==207 else 81)
             _spark(s,x,y+round(math.sin(t*3+y+side)*4))
+    if isinstance(skin, int):
+        name = LABELS[skin]
+    else:
+        name, skin = short_name(skin, 67, 17), model_index(skin)
     spr = large_pose(skin,pose,t+side*.19)
     s.blit(spr,(cx-96,164))
-    name = ("奶娃","奶粉")[skin]
-    text(s,name,(cx-54,386),20,INK,"center",True)
+    text(s,name,(cx-61,386),17,INK,"center",True)
     text(s,title,(cx+24,386),16,INK,"center")
 
 

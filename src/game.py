@@ -91,6 +91,10 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
     """The game controller. Behaviour is supplied by the system mixins above;
     only lifecycle/loop/glue lives directly on this class."""
 
+    @staticmethod
+    def default_looks():
+        return [dict(look) for look in DEFAULT_LOOK]
+
     def __init__(self):
         pygame.init()
         try:
@@ -115,7 +119,7 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
         self._net_init_fields()    # net=None until a LAN host/join is started
         self.audio = Audio()
         self.init_presentation()
-        self.look = [dict(DEFAULT_LOOK[0]), dict(DEFAULT_LOOK[1])]
+        self.look = self.default_looks()
         self.reset()
         self.menu = Menu(self)
         self.build = BuildMode(self)
@@ -204,6 +208,23 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
 
     def new_game(self):
         return self._new_farm(self.look)
+
+    def open_profiles(self):
+        from .profile_editor import ProfileEditor
+        from .title_valley import can_use_slots
+        if not can_use_slots(self) or self.load_failed:
+            self.menu._notice("此农场当前受保护，暂不能修改玩家。")
+            return False
+        self.profiles = ProfileEditor(self)
+        self.state = "profiles"
+        self._set_text_input()
+        return True
+
+    def _state_event_profiles(self, event):
+        self.profiles.handle_event(event)
+
+    def _state_update_profiles(self, dt):
+        self.profiles.t += dt
 
     def open_creator(self):
         self.creator.load(self.look)
@@ -473,7 +494,8 @@ class Game(ShowcaseMixin, GuestMixin, PetMixin, DanceMixin, VillagerMixin, Valle
     def _set_text_input(self):
         # Windows IME can capture letters while SDL text input is enabled.
         # Keep it available in overlays (names, LAN addresses and notes).
-        enabled = self.state != "play"
+        enabled = self.state != "play" and (
+            self.state != "profiles" or self.profiles.focus is not None)
         if self._text_input_enabled != enabled:
             (pygame.key.start_text_input if enabled else pygame.key.stop_text_input)()
             self._text_input_enabled = enabled

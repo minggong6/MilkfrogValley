@@ -1,6 +1,7 @@
 """Harvest Duo menu and house adapters for the original 2D character set."""
 from ..naiwa_art import frames
 from ..naiwa_poses import seated
+from ..player_profiles import model_index
 
 SEATED_HIP_Y = 45
 
@@ -10,7 +11,7 @@ def player_frames(skin, style, hair, shirt, arms=True):
 
 
 def frames_for(appearance, arms=True):
-    return frames(int(bool(appearance.get("naiwa"))), arms)
+    return frames(model_index(appearance), arms)
 
 
 def player_sprite(appearance):
@@ -18,4 +19,4 @@ def player_sprite(appearance):
 
 
 def seated_frames(appearance):
-    return seated(int(bool(appearance.get("naiwa"))))
+    return seated(model_index(appearance))

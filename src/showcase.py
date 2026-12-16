@@ -21,7 +21,6 @@ PAGE_COUNT = (len(CLIPS) + PAGE_SIZE - 1) // PAGE_SIZE
 PREV_PAGE = pg.Rect(175, 587, 158, 50)
 NEXT_PAGE = pg.Rect(945, 587, 158, 50)
 END_DEMO = pg.Rect(711, 612, 202, 34)
-FACES = ("奶娃", "奶粉")
 AREA_NAMES = {"town": "村庄", "forest": "森林", "farm": "农场", "meadow": "花甸", "beach": "海滩"}
 GUEST_TAB = pg.Rect(350, 113, 277, 54)
 GIF_TAB = pg.Rect(653, 113, 277, 54)
@@ -90,7 +89,8 @@ class ShowcaseMixin:
             p.set_appearance(self.look[idx], self.look[idx]["name"])
             p.hop()
         self.audio.play("emote")
-        self.ui.log("一号玩家换装成功 · " + FACES[self.skin()])
+        from .player_profiles import display_name
+        self.ui.log("已交换形象与名字，P1 为 " + display_name(self.players[0]))
 
     def open_showcase(self, movies):
         self.show_origin = self.state

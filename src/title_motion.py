@@ -137,8 +137,15 @@ def _frame(side, key, t, size, expiry=0):
     return pg.image.frombuffer(layer.tobytes(), layer.size, "RGBA")
 
 
+@lru_cache(maxsize=4)
+def _resting_frame(side, key, size):
+    # Reduced motion should not rebuild the same Pillow mesh every frame.
+    return _frame(side, key, 0., size)
+
+
 def draw_mascot(surface, side, key, t, x, floor, size, expiry):
     shadow = soft_shadow(int(size*.68), int(size*.115), 110)
     surface.blit(shadow, shadow.get_rect(center=(x, floor-4)))
-    frame = _frame(side, key, t, size, expiry)
+    frame = (_resting_frame(side, key, size) if not t and not expiry
+             else _frame(side, key, t, size, expiry))
     surface.blit(frame, frame.get_rect(midbottom=(x, floor)), special_flags=pg.BLEND_PREMULTIPLIED)

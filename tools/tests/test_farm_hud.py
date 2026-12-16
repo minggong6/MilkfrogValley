@@ -271,6 +271,26 @@ def run(g, check, H):
             assert pg.image.tobytes(hud._keycap(pg.K_PAGEUP, 0, False, 30), "RGB") != \
                 pg.image.tobytes(hud._keycap(pg.K_PAGEDOWN, 0, False, 30), "RGB")
 
+    def hud_profiles():
+        first, second = g.players
+        name = "小麦农场里的第一位居民"
+        with fresh(), patch.object(g, "_controls_expanded", True, create=True), \
+                patch.object(first, "appearance", {"naiwa": 1, "style": 2}), \
+                patch.object(first, "name", name), patch.object(second, "name", "松子"), \
+                patch.object(hud, "portrait", wraps=hud.portrait) as portraits, \
+                patch.object(hud, "text", wraps=hud.text) as labels:
+            hud.status(g, g.screen)
+            hud.controls_card(g, g.screen, hud.controls_rect(g))
+            assert portraits.call_args_list[0].args == ("naimao", 44)
+            drawn = [call.args[1] for call in labels.call_args_list]
+            assert "松子" in drawn and "P2 · 松子" in drawn
+            player = next(label for label in drawn if label.startswith("小麦"))
+            heading = next(label for label in drawn if label.startswith("P1 · "))
+            assert player.endswith("…") and heading.endswith("…")
+            assert hud.font(17, True).size(player)[0] <= 90
+            assert hud.font(14, True).size(heading)[0] <= 78
+            assert first.name == name
+
     check("hotbar consumes tray clicks only during local play", trays)
     check("number keys cycle every stack despite a full hotbar", full_bar_cycle)
     check("last-row navigation and hover preview preserve co-op selections", keyboard_and_preview)
@@ -280,3 +300,4 @@ def run(g, check, H):
     check("late clock, large stack and exact shared balance", gold)
     check("control card tracks rebindings, collapses and consumes only UI clicks", controls)
     check("control card shows simultaneous input and clears pressed keys on focus loss", live_controls)
+    check("HUD portraits and player names follow the active profile without overwriting it", hud_profiles)

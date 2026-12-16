@@ -7,9 +7,9 @@ import random
 import pygame as pg
 from .wood import panel, text, dim, button, font, bevel, CREAM, INK, LEAF
 from .naiwa_poses import large_pose
-from .character_images import HEROES
+from .player_profiles import model_key, model_index, short_name
 from .title_motion import draw_mascot
-from . import assets
+from . import assets, savegame
 
 
 @lru_cache(1)
@@ -149,12 +149,12 @@ def title_rows(menu):
         if g.started and can_use_slots(g):
             add("save", "保存   F5", 464, 407, 170, 54)
             add("reload", "读档   F6", 646, 407, 170, 54)
-            add("new", "新建农场", 464, 478, 170, 54)
+            add("new", "重新开局", 464, 478, 170, 54)
             add("dance", "村口斗舞", 646, 478, 170, 54)
         elif g.net_mode:
             add("leave", "退出联机" if g.net_mode == "client" else "停止联机", 490, 412, 300, 56)
         elif can_use_slots(g):
-            add("new", "新建农场", 490, 412, 300, 56)
+            add("new", "重新开局", 490, 412, 300, 56)
             add("dance", "村口斗舞", 490, 484, 300, 56)
     else:
         add("start", "开始游戏", 472, 317, 336, 78)
@@ -163,6 +163,10 @@ def title_rows(menu):
                  ("settings", "设置"), ("quit", "退出"))
     for idx, (action, label) in enumerate(shortcuts):
         add(action, label, 291 + 141 * idx, 584, 134, 58)
+    if can_use_slots(g):
+        label = f"切换存档  {savegame.active_slot():02}" if _has_progress(g) else "选择存档"
+        add("slots", label, 33, 24, 174, 47)
+        add("profiles", "玩家设置", 33, 82, 174, 47)
     add("fullscreen", "F11  退出全屏" if g.fullscreen else "F11  全屏", 1073, 24, 174, 47)
     return rows
 
@@ -197,8 +201,7 @@ def _farm_pass(menu, s):
 
 
 def draw_title(menu, s):
-    from .farmbook import NAMES
-    t, g = menu.t, menu.g
+    t, g = menu.motion_t, menu.g
     s.blit(landscape(), (0, 0))
     petals(s, t)
     lift = round(3 * math.sin(1.4 * t))
@@ -209,10 +212,13 @@ def draw_title(menu, s):
         s.blit(orchard_sign(), (230, 7 + lift))
 
     for side, x in enumerate((308, 972)):
-        draw_mascot(s, side, HEROES[g.skin(side)], t, x, 523, 245, menu.greet[side])
-        tag = pg.Rect(x - 77, 528, 154, 41)
+        expiry = 0 if getattr(g, "reduce_motion", False) else menu.greet[side]
+        draw_mascot(s, side, model_key(g.players[side]), t, x, 523, 245, expiry)
+        name = short_name(g.players[side], 174, 18)
+        width = max(154, 78 + font(18, True).size(name)[0])
+        tag = pg.Rect(x - width//2, 528, width, 41)
         panel(s, tag, "paper")
-        text(s, f"P{side+1}    {NAMES[g.skin(side)]}", tag.center, 18, INK, "center", True)
+        text(s, f"P{side+1}    {name}", tag.center, 18, INK, "center", True)
 
     icons = {"help": "carrot", "gallery": "sunflower", "online": "strawberry",
              "settings": "wood", "quit": "tomato"}
@@ -220,7 +226,7 @@ def draw_title(menu, s):
         action = row["action"]
         r = row["hit"].move(0, -round(4 * menu.focus.get(action, 0)))
         active = menu.sel == i
-        if action == "fullscreen":
+        if action in ("fullscreen", "slots", "profiles"):
             panel(s, r, "active" if active else "green")
             text(s, row["label"], r.center, 18, INK if active else CREAM, "center", True)
         elif action not in icons:
@@ -236,14 +242,17 @@ def draw_title(menu, s):
             text(s, label, rect.center, 21, CREAM, "center", True)
 
     for side, expiry in enumerate(menu.greet):
-        if expiry > t:
+        if expiry > menu.t:
             y = round(225 + 3 * math.sin(4 * t))
             bubble = pg.Rect(195 + side * 664, y, 226, 47)
             panel(s, bubble, "paper")
-            text(s, ("这块地，转让！", "我才是正经粉。")[g.skin(side)],
+            model = model_index(g.players[side])
+            lines = ("这块地，转让！", "我才是正经粉。", "等我破壳！", "粮仓就交给我。",
+                     "田埂巡逻中！", "先晒会儿太阳。", "浇水，我很在行。", "给你一场好收成！")
+            text(s, lines[model],
                  bubble.center, 19, INK, "center")
     note = "方向键选择     回车确认     Tab 换主角     点击两只大肚子试试"
-    if menu.notice_until > t:
+    if menu.notice_until > menu.t:
         note = menu.notice
     elif g.net_mode:
         note = "联机仍在进行     Esc 返回农场     本地存读档暂不可用"
@@ -260,18 +269,31 @@ def draw_title(menu, s):
 def draw_confirm(menu, s):
     loading = menu.page == "reload"
     s.blit(landscape(), (0, 0))
-    petals(s, menu.t)
+    petals(s, menu.motion_t)
     dim(s, 147)
     panel(s, (354, 284, 572, 296))
-    actor(s, menu.g.skin(0), "idle", menu.t, 640, 260, 125)
+    actor(s, model_index(menu.g.players[0]), "idle", menu.motion_t, 640, 260, 125)
     panel(s, (500, 258, 280, 58), "green")
-    text(s, "读取存档" if loading else "新建农场", (640, 287), 24, CREAM, "center", True)
-    action = "读取最近一次存档？" if loading else "确定要重新开始吗？"
-    note = "当前未保存的更改将丢失。" if loading else "新农场会替换当前进度，两位玩家将一起重新开始。"
+    text(s, "读取存档" if loading else "重新开局", (640, 287), 24, CREAM, "center", True)
+    slot = savegame.active_slot()
+    action = f"重新读取存档 {slot:02}？" if loading else f"覆盖存档 {slot:02} 并重新开始？"
+    note = "当前未保存的更改将丢失。" if loading else "想保留原农场？取消后在左上角选择空存档。"
     text(s, action, (640, 372), 25, INK, "center", True)
     text(s, note, (640, 421), 18, INK, "center")
     button(s, CANCEL, "取消    Esc", True, 19)
     button(s, CONFIRM, "读取    Y" if loading else "新建    Y", False, 19)
+
+
+def _switch(s, rect, enabled):
+    """A wooden latch with position and text cues, not just a colour change."""
+    panel(s, rect, "green" if enabled else "dark")
+    knob = pg.Rect(0, 0, 22, 22)
+    knob.center = (rect.right-20 if enabled else rect.left+20, rect.centery)
+    bevel(s, knob, INK)
+    bevel(s, knob.inflate(-3, -3), CREAM)
+    bevel(s, knob.inflate(-9, -9), "#ffcb64" if enabled else "#b88454")
+    label_x = rect.centerx + (-12 if enabled else 12)
+    text(s, "开启" if enabled else "关闭", (label_x, rect.centery), 16, CREAM, "center", True)
 
 
 def draw_options(menu,s,box):
@@ -287,10 +309,9 @@ def draw_options(menu,s,box):
         for edge, sign in ((box.left + 17, 1), (box.right - 17, -1)):
             sprig(s, edge, box.top + 26, sign)
     if menu.page == "controls":
-        from .farmbook import NAMES
         for side, x in enumerate((box.centerx - 173, box.centerx + 173)):
-            actor(s, menu.g.skin(side), "idle", menu.t, x-68, box.y+104, 55)
-            text(s, f"{NAMES[menu.g.skin(side)]}  P{side+1}", (x+20, box.y+82), 21,
+            actor(s, model_index(menu.g.players[side]), "idle", menu.motion_t, x-96, box.y+104, 55)
+            text(s, f"{short_name(menu.g.players[side], 118, 21)}  P{side+1}", (x+20, box.y+82), 21,
                  LEAF, "center", True)
     if menu.page=="online":
         from .net import PORT
@@ -313,7 +334,7 @@ def draw_options(menu,s,box):
             text(s,row["label"],(640,r.y-27),17,INK,"center")
             panel(s,r,"active" if sel or menu.editing_ip else "paper")
             value = menu.ip_text or ("请输入房主 IP" if menu.editing_ip else "点击输入房主 IP")
-            text(s, value + ("|" if menu.editing_ip and int(menu.t*2)%2 else ""),
+            text(s, value + ("|" if menu.editing_ip and (getattr(menu.g, "reduce_motion", False) or int(menu.t*2)%2) else ""),
                  (640, r.centery), 18, INK, "center")
         else:
             if sel:
@@ -323,9 +344,8 @@ def draw_options(menu,s,box):
                 bevel(s, r.inflate(20, 13), "#f9d998", 6)
             if kind=="toggle":
                 text(s, row["label"], (r.x + 9, r.centery), 20, INK, "midleft")
-                text(s, "F11", (r.x + 138, r.centery), 16, LEAF, "midleft", True)
-                panel(s,row["ctrl"],"green" if menu.g.fullscreen else "dark")
-                text(s,"开" if menu.g.fullscreen else "关",row["ctrl"].center,18,CREAM,"center")
+                text(s, row["hint"], (r.x + 199, r.centery), 16, LEAF, "midleft")
+                _switch(s, row["ctrl"], row["enabled"])
             else:
                 text(s, row["label"], (r.x + 9, r.centery), 20, INK, "midleft")
                 track=row["track"]

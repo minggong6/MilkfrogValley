@@ -11,13 +11,15 @@ First launch imports a copy of the previous Naiwa Valley farm.
 
 FILES
 -----
-  savegame.json      : full game state
+  savegame.json      : full game state (slot 1, unchanged for existing farms)
   savegame.bak       : the PREVIOUS good save, kept automatically on every write
   savegame.corrupt   : a copy of a save that failed to load (kept for recovery)
   savegame_error.txt : traceback of the last failed load (for diagnosis)
-  settings.json      : audio volumes + fullscreen
+  savegame-2.* / savegame-3.* : independent farms with the same recovery policy
+  last_slot.json     : last successfully opened slot, not the menu cursor
+  settings.json      : audio, keys and fullscreen shared by all slots
 
-Both writes use a same-directory temporary file, fsync and os.replace.
+Farm and preference writes use a same-directory temporary file, fsync and os.replace.
 Loading falls back to .bak if the main file is missing or invalid. A newer
 schema is not corruption: keep the file and refuse to overwrite it.
 """
@@ -45,11 +47,16 @@ def _user_dir():
 
 
 _DIR = _user_dir()
-SAVE_PATH = os.path.join(_DIR, "savegame.json")
-BAK_PATH = os.path.join(_DIR, "savegame.bak")
-CORRUPT_PATH = os.path.join(_DIR, "savegame.corrupt")
-ERROR_LOG = os.path.join(_DIR, "savegame_error.txt")
 SETTINGS_PATH = os.path.join(_DIR, "settings.json")
+SLOT_IDS = (1, 2, 3)
+
+
+def _slot_paths(slot):
+    """Slot IDs are fixed integers; never turn a player-supplied name into a path."""
+    if type(slot) is not int or slot not in SLOT_IDS:
+        raise ValueError("invalid save slot")
+    stem = os.path.join(_DIR, "savegame" if slot == 1 else f"savegame-{slot}")
+    return stem + ".json", stem + ".bak", stem + ".corrupt", stem + "_error.txt"
 
 
 def _migrate_once():
@@ -61,7 +68,7 @@ def _migrate_once():
     try:
         # Opening settings alone does not start a farm. Select their sources
         # independently, but never mix one farm's primary with another's backup.
-        for group in ((SAVE_PATH, BAK_PATH), (SETTINGS_PATH,)):
+        for group in (_slot_paths(1)[:2], (SETTINGS_PATH,)):
             # A group's last file marks it complete. In particular, never
             # hide an existing backup-only farm with an older primary.
             if os.path.exists(group[-1]):
@@ -114,8 +121,16 @@ def _atomic_write(path, raw, *, backup=None):
         # Stage the new farm before touching either of the existing files.
         # Windows needs the temporary file closed before the replacement.
         if backup is not None:
-            _atomic_write(*backup)
-        os.replace(temp.name, path)
+            target, staged, previous = backup
+            _atomic_write(target, staged)
+        try:
+            os.replace(temp.name, path)
+        except OSError:
+            # A lock on the primary can reject only the final rename. The
+            # current farm is intact; restore its *distinct* previous backup.
+            if backup is not None and previous is not None and previous != staged:
+                _atomic_write(target, previous)
+            raise
     except BaseException:
         try:
             os.unlink(temp.name)
@@ -149,6 +164,8 @@ def _validate_player(player):
     _check(isinstance(look.get("name", ""), str))
     if "naiwa" in look:
         _check(type(look["naiwa"]) is int and look["naiwa"] in (0, 1))
+    if "style" in look:
+        _check(type(look["style"]) is int and 0 <= look["style"] <= 3)
     inv = player.get("inv", {})
     items = inv.get("items", {})
     _check(isinstance(items, dict))
@@ -162,6 +179,40 @@ def _validate_player(player):
     for entry in hotbar:
         _check(isinstance(entry, list) and len(entry) == 2
                and entry[0] in ("item", "tool") and isinstance(entry[1], str))
+
+
+def _validate_tile(key):
+    """Check every plot before choosing a candidate, not just planted ones."""
+    _check(isinstance(key, str))
+    area, x, y = key.split("|")
+    _check(area and x.isdecimal() and y.isdecimal())
+    # Match the loader's integer conversion (including its length limit).
+    _validate_cell(int(x), int(y))
+
+
+def _validate_cell(x, y):
+    _check(type(x) is int and type(y) is int and x >= 0 and y >= 0)
+
+
+def _validate_farm_tiles(data):
+    for field in ("tilled", "watered"):
+        tiles = data.get(field, [])
+        _check(isinstance(tiles, list))
+        for key in tiles:
+            _validate_tile(key)
+    idle = data.get("tilled_idle", {})
+    _check(isinstance(idle, dict))
+    for key, days in idle.items():
+        _validate_tile(key)
+        # A malformed counter can survive loading and crash the next dawn.
+        _check(type(days) is int and days >= 0)
+    objects = data.get("farm_objects", [])
+    _check(isinstance(objects, list))
+    for obj in objects:
+        _check(isinstance(obj, list) and len(obj) == 3)
+        x, y, kind = obj
+        _validate_cell(x, y)
+        _check(isinstance(kind, str) and kind)
 
 
 def _decode(raw):
@@ -206,8 +257,8 @@ def _decode(raw):
     for crop in data.get("crops", []):
         _check(isinstance(crop.get("name"), str) and isinstance(crop.get("k"), str)
                and type(crop.get("age", 0)) is int and crop.get("age", 0) >= 0)
-        area, x, y = crop["k"].split("|")
-        _check(area and x.isdecimal() and y.isdecimal())
+        _validate_tile(crop["k"])
+    _validate_farm_tiles(data)
     return data
 
 
@@ -219,7 +270,46 @@ def _read_bytes(path):
         return None
 
 
+def _last_slot():
+    """A missing or damaged preference must never hide an existing farm."""
+    try:
+        raw = _read_bytes(os.path.join(_DIR, "last_slot.json"))
+    except OSError:
+        raw = None
+    occupied = [slot for slot in SLOT_IDS if any(map(os.path.exists, _slot_paths(slot)[:2]))]
+    for slot in occupied:
+        if raw == str(slot).encode("ascii"):
+            return slot
+    return occupied[0] if occupied else SLOT_IDS[0]
+
+
+def active_slot():
+    return _active_slot
+
+
+def remember_slot(slot):
+    """Commit the resume preference only after a farm was successfully opened."""
+    _slot_paths(slot)  # Validate independently from select_slot.
+    try:
+        _atomic_write(os.path.join(_DIR, "last_slot.json"), str(slot).encode("ascii"))
+        return True
+    except OSError:
+        return False
+
+
+def select_slot(slot, *, persist=False):
+    """Switch the I/O target, not the farm in memory. Browsing never calls this."""
+    global _active_slot, SAVE_PATH, BAK_PATH, CORRUPT_PATH, ERROR_LOG
+    paths = _slot_paths(slot)
+    if persist and not remember_slot(slot):
+        return False
+    _active_slot = slot
+    SAVE_PATH, BAK_PATH, CORRUPT_PATH, ERROR_LOG = paths
+    return True
+
+
 _migrate_once()
+select_slot(_last_slot())
 
 
 def has_save():
@@ -237,12 +327,57 @@ def _candidate(raw):
         return None
 
 
+def _read_pair(main, backup):
+    # A newer backup also prevents saving. Check the pair before offering
+    # an apparently playable but unwritable farm, even if its primary is valid.
+    raw, old = _read_bytes(main), _read_bytes(backup)
+    if raw is None and old is None:
+        return None
+    return _candidate(raw), _candidate(old)
+
+
+def slot_info(slot):
+    """Read a menu preview without changing slots, applying hooks or writing files."""
+    main, backup, _, _ = _slot_paths(slot)
+    info = dict(id=slot, status="empty", season=SEASONS[0], season_idx=0,
+                day=1, year=1, gold=0, mtime=0.0, players=[])
+    try:
+        pair = _read_pair(main, backup)
+        if pair is None:
+            return info
+        current, previous = pair
+        if current is None and previous is None:
+            info["status"] = "corrupt"
+            return info
+        data = current or previous
+        t = data.get("time", {})
+        season_idx = t.get("season_idx", 0)
+        info.update(status="valid" if current else "backup",
+                    season=SEASONS[season_idx], season_idx=season_idx,
+                    day=t.get("day", 1), year=t.get("year", 1), gold=data["gold"],
+                    mtime=os.path.getmtime(main if current else backup))
+        for i, player in enumerate(data.get("players", [])):
+            look = player.get("look", {})
+            name = player.get("name") or look.get("name", "")
+            name = "".join(c for c in name if c.isprintable()).strip()[:12]
+            profile = dict(name=name or f"P{i + 1}", avatar=look.get("naiwa", i),
+                           style=look.get("style", 0))
+            if look.get("custom_name") is True:
+                profile["custom_name"] = True
+            info["players"].append(profile)
+    except UnsupportedVersion:
+        info["status"] = "future"
+    except OSError:
+        # An unreadable slot is not an empty slot.
+        info["status"] = "corrupt"
+    return info
+
+
 def candidates():
     """Try both files in turn, including when a domain cannot apply valid JSON."""
-    for path in (SAVE_PATH, BAK_PATH):
-        data = _candidate(_read_bytes(path))
+    for backup, data in enumerate(_read_pair(SAVE_PATH, BAK_PATH) or ()):
         if data is not None:
-            yield data, path == BAK_PATH
+            yield data, bool(backup)
 
 
 def load_game():
@@ -260,15 +395,19 @@ def save_game(data, *, preserve_primary=False):
                          ensure_ascii=False).encode("utf-8")
         _decode(raw)
         old = _read_bytes(SAVE_PATH)
-        if old == raw:
-            return True
         # The only remaining copy of a newer save may be the backup. Don't
         # replace it on the next autosave after a confirmed new game.
-        _candidate(_read_bytes(BAK_PATH))
+        previous = _read_bytes(BAK_PATH)
+        _candidate(previous)
+        if old == raw:
+            return True
         backup = None
         if old is not None:
             invalid = _candidate(old) is None
-            backup = (CORRUPT_PATH if preserve_primary or invalid else BAK_PATH, old)
+            if preserve_primary or invalid:
+                backup = (CORRUPT_PATH, old, _read_bytes(CORRUPT_PATH))
+            else:
+                backup = (BAK_PATH, old, previous)
         _atomic_write(SAVE_PATH, raw, backup=backup)
         return True
     except (OSError, ValueError, TypeError, RecursionError, OverflowError):

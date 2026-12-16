@@ -6,8 +6,10 @@ from functools import lru_cache
 import pygame as pg
 
 from . import assets
+from .character_images import portrait
 from .crops import CROPS
 from .inventory import HOTBAR_SIZE, Inventory
+from .player_profiles import model_key, short_name
 from .settings import (MAX_ENERGY, MAX_HEALTH, AREA_FARM, AREA_MINE, AREA_HOME,
                        DAY_START_MIN, DAY_END_MIN, SCREEN_W, SCREEN_H,
                        P1_KEYS, P2_KEYS, JOURNAL_KEY, BUILD_KEY)
@@ -67,12 +69,6 @@ def inset(s, rect, fill, rim="#874424"):
     pg.draw.rect(s, fill, r.inflate(-4, -4))
 
 
-@lru_cache(None)
-def portrait(side):
-    from .character_images import HEROES, portrait as headshot
-    return headshot(HEROES[side], 44)
-
-
 def meter(s, x, y, fraction, bright, shadow):
     pg.draw.rect(s, "#633822", (x, y, 108, 10))
     pg.draw.rect(s, "#945530", (x+2, y+2, 104, 6))
@@ -100,14 +96,13 @@ def quantity(s, count, slot):
 
 
 def status(g, s):
-    from .farmbook import NAMES
     panel(s, (13, 13, 220, 141))
     pg.draw.line(s, "#d79b55", (29, 83), (216, 83), 2)
     for i, p in enumerate(g.players):
         y = 27 + i * 59
         inset(s, (27, y+2, 50, 50), TINT[i])
-        s.blit(portrait(g.skin(i)), (30, y+6))
-        text(s, NAMES[g.skin(i)], (84, y+8), 17, INK, "midleft", True)
+        s.blit(portrait(model_key(p), 44), (30, y+6))
+        text(s, short_name(p, 90, 17), (84, y+8), 17, INK, "midleft", True)
         pg.draw.rect(s, ACCENT[i], (180, y, 30, 17), border_radius=4)
         text(s, f"P{i+1}", (195, y+7), 13, PALE, "center", True)
         s.blit(assets.hud.heart_icon(15), (82, y+19))
@@ -278,8 +273,6 @@ def _shared_controls(width, demo):
 
 
 def controls_card(g, s, rect):
-    from .farmbook import NAMES
-
     x, y, w, _ = rect
     is_open = _controls_open(g)
     panel(s, rect)
@@ -307,7 +300,9 @@ def controls_card(g, s, rect):
     pressed = g.movement.sample()
     for i, cx in enumerate(cols):
         pg.draw.rect(s, TINT[i], (cx-42, head.centery-9, 84, 18), border_radius=4)
-        text(s, f"P{i+1} · {NAMES[g.skin(i)]}", (cx, head.centery), 14, ACCENT[i], "center", True)
+        prefix = f"P{i+1} · "
+        name = short_name(g.players[i], 78-font(14, True).size(prefix)[0], 14)
+        text(s, prefix+name, (cx, head.centery), 14, ACCENT[i], "center", True)
         # Inverted T: the same layout works after either player rebinds.
         _control_row(s, cx, y+45, i, ("up",), pressed)
     for row, (label, fields) in enumerate(_CONTROLS_ROWS):
