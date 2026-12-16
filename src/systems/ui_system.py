@@ -278,7 +278,7 @@ class UIMixin:
     def _ui_draw_toasts(self):
         y = _TOAST_Y0
         prev_bottom = -999
-        reserved = self.hud_reserved()
+        reserved = sorted(self.hud_reserved(), key=lambda rect: rect.top)
         self._toast_rects_last = []
         for t in self.toasts[:3]:
             while len(t) < 8:
@@ -295,21 +295,17 @@ class UIMixin:
             out = 1.0 - ttl / _TOAST_OUT if ttl < _TOAST_OUT else 0.0
             x = SCREEN_W - w - 12 + int(slide * (w + 24))      # leaves by fading in place
             a = int(255 * max(0.0, min(1.0, (1.0 - slide) * (1.0 - out))))
-            # cards below one that leaves glide up instead of jumping
-            ty = t[7] if t[7] is not None else y
-            ty += (y - ty) * 0.25
-            if abs(ty - y) < 0.5:
-                ty = y
-            # never over the card above it (while the stack re-shuffles), nor
-            # over a reserved HUD element (e.g. the boss plate): step below it
-            ty = max(ty, prev_bottom + 8)
-            slot = pygame.Rect(SCREEN_W - w - 12, int(ty), w, h)
-            for _ in range(4):
-                hit = next((r for r in reserved if slot.colliderect(r)), None)
-                if hit is None:
-                    break
-                slot.top = hit.bottom + 8
-            ty = max(ty, slot.top)
+            # Resolve the destination before easing. Otherwise the clock pushes
+            # the card down every time it drifts back toward the nominal top.
+            slot = pygame.Rect(SCREEN_W - w - 12, max(y, prev_bottom + 8), w, h)
+            for rect in reserved:
+                if slot.colliderect(rect):
+                    slot.top = rect.bottom + 8
+            ty = slot.top
+            if t[7] is not None and t[7] > ty + 0.5:
+                candidate = ty + (t[7] - ty) * 0.75
+                if slot.move(0, int(candidate) - ty).collidelist(reserved) == -1:
+                    ty = candidate
             t[7] = ty
             ty = int(ty)
             prev_bottom = ty + h
