@@ -1,52 +1,45 @@
 @echo off
-title Harvest Duo - Launcher
-cd /d "%~dp0"
+setlocal DisableDelayedExpansion
+chcp 65001 >nul
+pushd "%~dp0" || goto :folder_error
 
-echo ============================================
-echo            HARVEST DUO  - Launcher
-echo   Two-player co-op farm (Stardew-style)
-echo ============================================
-echo.
-
-REM --- find Python ---
-set "PY="
-where py >nul 2>nul && set "PY=py"
-if not defined PY (
-    where python >nul 2>nul && set "PY=python"
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" -c "import sys; sys.exit(sys.version_info < (3,11))" >nul 2>&1
+    if not errorlevel 1 goto :project_python
 )
-if not defined PY (
-    echo [!] Python was not found on this computer.
-    echo     Please install Python 3 from https://www.python.org/downloads/
-    echo     During install, tick "Add Python to PATH".
-    echo.
-    pause
-    exit /b 1
+if exist ".milkfrog-venv\Scripts\python.exe" (
+    ".milkfrog-venv\Scripts\python.exe" -c "import sys; sys.exit(sys.version_info < (3,11))" >nul 2>&1
+    if not errorlevel 1 goto :managed_python
 )
+py -3 -c "import sys; sys.exit(sys.version_info < (3,11))" >nul 2>&1
+if not errorlevel 1 goto :py_launcher
+python -c "import sys; sys.exit(sys.version_info < (3,11))" >nul 2>&1
+if not errorlevel 1 goto :path_python
+echo 未找到 Python 3.11 或更高版本。请从 https://www.python.org/downloads/ 安装后重新双击。
+set "rc=1"
+goto :finish
 
-echo Using Python command: %PY%
-echo.
-
-REM --- make sure pygame is installed ---
-%PY% -c "import pygame" >nul 2>nul
-if errorlevel 1 (
-    echo Installing pygame ^(first run only^)...
-    %PY% -m pip install --upgrade pip >nul 2>nul
-    %PY% -m pip install pygame
-    if errorlevel 1 (
-        echo.
-        echo [!] Failed to install pygame. Check your internet connection.
-        pause
-        exit /b 1
-    )
-)
-
-echo.
-echo Starting the game... have fun!  (close this window to quit)
-echo.
-%PY% main.py
-
-if errorlevel 1 (
-    echo.
-    echo [!] The game exited with an error. Screenshot the message above if you need help.
-    pause
-)
+:project_python
+".venv\Scripts\python.exe" -X utf8 launcher.py %*
+goto :result
+:managed_python
+".milkfrog-venv\Scripts\python.exe" -X utf8 launcher.py %*
+goto :result
+:py_launcher
+py -3 -X utf8 launcher.py %*
+goto :result
+:path_python
+python -X utf8 launcher.py %*
+:result
+set "rc=%errorlevel%"
+:finish
+popd
+if not "%rc%"=="0" goto :error
+exit /b 0
+:folder_error
+echo 无法访问游戏目录。请先完整解压项目。
+set "rc=1"
+:error
+echo 启动失败，错误信息见上方。
+if not defined MILKFROG_NO_PAUSE pause
+exit /b %rc%

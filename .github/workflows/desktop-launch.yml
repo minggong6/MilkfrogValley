@@ -1,0 +1,51 @@
+name: Desktop launcher
+on:
+  pull_request:
+    paths:
+      - '*.bat'
+      - '*.cmd'
+      - '*.command'
+      - 'launcher.py'
+      - 'main.py'
+      - 'requirements.txt'
+      - 'tools/test_desktop_launcher.py'
+      - '.github/workflows/desktop-launch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      MILKFROG_NO_PAUSE: '1'
+      PYTHONUTF8: '1'
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/test_desktop_launcher.py
+      - name: Prepare clean Python 3.12 bootstrap
+        run: python -m venv .venv
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & '.\启动奶娃谷物语.cmd' --check-assets
+          exit $LASTEXITCODE
+      - if: runner.os == 'macOS'
+        run: ./启动奶娃谷物语.command --check-assets
+      - name: Check warm start and draw the menu using a disposable save profile
+        env:
+          HTTPS_PROXY: http://127.0.0.1:1
+          HTTP_PROXY: http://127.0.0.1:1
+          NO_PROXY: ''
+        run: python -c "import launcher, subprocess; p=str(launcher.game_python()); subprocess.run([p,'tools/member5_smoke.py'],check=True)"

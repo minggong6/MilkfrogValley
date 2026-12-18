@@ -41,3 +41,6 @@ HarvestDuo_for_girlfriend.zip
 /assets/raw/
 /src/art/frog/
 /src/art/pink/
+
+# Local game launcher (never committed)
+.milkfrog-venv/
