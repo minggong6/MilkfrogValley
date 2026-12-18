@@ -1,3 +1,2 @@
 @echo off
-cd /d "%~dp0"
-start "" ".venv\Scripts\pythonw.exe" -X utf8 main.py
+"%~dp0start_game.bat" %*

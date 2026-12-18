@@ -1,0 +1,4 @@
+start_game.bat text eol=crlf
+"Play HarvestDuo.bat" text eol=crlf
+"启动奶娃谷物语.cmd" text eol=crlf
+*.command text eol=lf

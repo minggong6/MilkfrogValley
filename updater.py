@@ -1,6 +1,7 @@
 """Auto-updater for Harvest Duo.
 
-Run automatically by "Play HarvestDuo.bat" before the game starts. Asks GitHub
+Legacy upstream packaging utility; the Milkfrog game launchers do not run it.
+It targets the original Harvest Duo project unless deliberately reconfigured. Asks GitHub
 for the latest commit; only if it differs from the local copy does it download
 the repo zip and copy it over the local files. Saves are NOT touched (they live
 in %APPDATA%\\HarvestDuo), and neither are the personal files (memories/,
