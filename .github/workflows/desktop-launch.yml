@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 12
     env:
       MILKFROG_NO_PAUSE: '1'
+      PYTHONUTF8: '1'
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
     steps:

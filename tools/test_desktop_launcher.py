@@ -1,4 +1,5 @@
 """Exercise native shell entry points without opening a window or touching saves."""
+import io
 import os
 from pathlib import Path
 import shutil
@@ -28,7 +29,9 @@ class DesktopLauncher(unittest.TestCase):
             occupied.mkdir()
             keep = occupied / "keep.txt"
             keep.write_text("untouched")
-            with patch.object(launcher, "MANAGED", occupied), patch.object(launcher, "ready", return_value=False):
+            with (patch.object(launcher, "MANAGED", occupied),
+                  patch.object(launcher, "ready", return_value=False),
+                  patch("sys.stdout", new_callable=io.StringIO)):
                 with self.assertRaisesRegex(RuntimeError, "占用"):
                     launcher.game_python()
             self.assertEqual(keep.read_text(), "untouched")
@@ -45,7 +48,7 @@ class DesktopLauncher(unittest.TestCase):
             # run in CI. Nonzero game exit must survive both wrapper levels.
             (project / "launcher.py").write_text(
                 "from pathlib import Path\nimport sys\n"
-                "assert Path.cwd() == Path(__file__).resolve().parent\n"
+                "assert Path.cwd().samefile(Path(__file__).resolve().parent)\n"
                 "assert sys.argv[1] == 'two words'\n"
                 "print('reached-game')\nraise SystemExit(int(sys.argv[2]))\n")
             env = dict(os.environ, MILKFROG_NO_PAUSE="1", PYTHONIOENCODING="utf-8")
@@ -63,7 +66,7 @@ class DesktopLauncher(unittest.TestCase):
     def test_all_entries_launch_only_local_source(self):
         for name in (*WIN, MAC, "launcher.py"):
             with self.subTest(name=name):
-                s = (ROOT / name).read_text()
+                s = (ROOT / name).read_text(encoding="utf-8")
                 self.assertNotIn("updater.py", s)
                 self.assertNotIn("pythonw.exe", s)
 
